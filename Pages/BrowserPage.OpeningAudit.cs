@@ -12,7 +12,9 @@ public sealed partial class BrowserPage
         var settings = SettingsService.Instance;
         var source = SmokeSelectedTab ?? throw new InvalidOperationException();
         var origin = (TabViewItem)BrowserTabView.SelectedItem;
-        await source.NavigateAuditAsync(fixture.Address + "/popup");
+        // Timed popup creation is covered by the separate popup audit.
+        string manualPage = fixture.Address + "/popup?manual-only";
+        await source.NavigateAuditAsync(manualPage);
         await source.CheckNativeLinkMenuAsync();
         string url = fixture.Address + "/bookmark";
         int tabs = BrowserTabView.TabItems.Count;
@@ -48,7 +50,7 @@ public sealed partial class BrowserPage
         await WaitAuditAsync(() => attachment.State == Microsoft.Web.WebView2.Core.CoreWebView2DownloadState.Completed, 30_000);
         AuditRequire(new FileInfo(attachment.ResultFilePath).Length == 4_194_304, "closing independent window preserves its active shared download");
         settings.Data.ActivateNewBrowserTabs = false;
-        await source.NavigateAuditAsync(fixture.Address + "/popup");
+        await source.NavigateAuditAsync(manualPage);
         await source.ClickWindowLinkForAuditAsync("post");
         await WaitAuditAsync(() => BrowserWindow.All.FirstOrDefault()?.Page.SmokeSelectedTab?.CurrentTitle == "Child fixture", 20000);
         AuditRequire(fixture.LastPopupMethod == "POST", "standalone form keeps POST submission");

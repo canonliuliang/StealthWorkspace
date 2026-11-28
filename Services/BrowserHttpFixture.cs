@@ -110,7 +110,7 @@ internal sealed partial class BrowserHttpFixture : IAsyncDisposable
                         <button id="blank" onclick="window.child=window.open('about:blank');child.document.write('<title>Written child</title><h1 id=written>Written content</h1>')">Write child</button>
                         <form action="/child" method="post" target="_blank"><input name="value" value="fixture"><button id="post">Submit to new tab</button></form>
                         <a id="background" href="/child" target="_blank">Open background</a>
-                        <script>sessionStorage.setItem('popup-context','kept');window.received=0;addEventListener('message',e=>{if(e.origin===location.origin&&e.data==='child-ready')window.received++});setTimeout(()=>window.open('/child','automatic'),300);</script>
+                        <script>sessionStorage.setItem('popup-context','kept');window.received=0;addEventListener('message',e=>{if(e.origin===location.origin&&e.data==='child-ready')window.received++});if(!new URLSearchParams(location.search).has('manual-only'))setTimeout(()=>window.open('/child','automatic'),300);</script>
                         """,
                     "/child" => "<!doctype html><title>Child fixture</title><h1>Child</h1><input id=check><script>if(window.opener)window.opener.postMessage('child-ready',location.origin);</script>",
                     "/download" => "synthetic download check",
