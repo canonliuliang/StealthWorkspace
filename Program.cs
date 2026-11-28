@@ -111,8 +111,11 @@ public static class Program
         }
         catch (Exception ex)
         {
-            AppLog.Error("应用启动失败", ex);
-            ShowFatalStartupError();
+            // Resolving a log path can initialize or migrate storage. Only its owner may do that.
+            if (ownsInstance) AppLog.Error("应用启动失败", ex);
+            else System.Diagnostics.Debug.WriteLine("Workspace startup failed before ownership: " + ex.GetType().Name);
+            Environment.ExitCode = 2;
+            ShowFatalStartupError(hasWorkspace: ownsInstance);
         }
         finally
         {
@@ -120,8 +123,8 @@ public static class Program
             // Keep instance ownership until any storage migration or recovery has finished.
             try { WorkspaceReady.GetAwaiter().GetResult(); }
             catch (Exception ex) { AppLog.Error("读取工作区失败", ex); }
-            SingleInstance.Shutdown();
             if (ownsInstance) AppLog.FlushAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+            SingleInstance.Shutdown();
             if (SmokeTest.CheckingPackageStartup)
             {
                 Environment.ExitCode = SmokeTest.FinishPackageStartup() ? 0 : 2;
@@ -133,7 +136,7 @@ public static class Program
         }
     }
 
-    internal static void ShowFatalStartupError()
+    internal static void ShowFatalStartupError(bool hasWorkspace = true)
     {
         // Automated launch checks have a separate data root and a file report.
         // A modal message here would keep a broken candidate alive during an update.
@@ -142,7 +145,8 @@ public static class Program
         {
             NativeMethods.MessageBoxW(
                 IntPtr.Zero,
-                "工作台启动失败。诊断信息已加密记录到本地日志。\n\n如问题持续，请尝试重新启动系统后再打开。",
+                hasWorkspace ? "工作台启动失败。诊断信息已加密记录到本地日志。\n\n如问题持续，请尝试重新启动系统后再打开。"
+                    : "工作台启动失败。请稍后重试。如问题持续，请重新启动系统后再打开。",
                 "StealthWorkspace",
                 0x00000010 /* MB_ICONERROR */);
         }
