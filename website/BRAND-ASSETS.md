@@ -27,5 +27,5 @@ Third-party marks are secondary to the Stealth brand. No affiliation or endorsem
 
 ## Release and claims
 
-Both architecture links target the versioned x64 and ARM64 archives in `v2026.11.21-r16.1-preview.2.2`. The Pages workflow checks for both ZIPs and the checksum manifest before deploying the download page.
+The public download page uses the x64 and ARM64 archives and checksum manifest from the approved GitHub release. Its RC1.0.0 light and dark screenshots show the original c7cbc160 build with three images selected in the isolated Tidal Studies gallery. The 40-second film was recorded on the same version.
 r161-site-storage.png 是 r16.1 的真实 WinUI 站点面板，来自隔离的本机测试来源。
