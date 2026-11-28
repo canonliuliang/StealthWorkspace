@@ -62,10 +62,14 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with: {ref: 'refs/tags/${{ inputs.version }}', fetch-depth: 0, persist-credentials: false}
+      - name: Read the reviewed SDK version
+        id: sdk
+        shell: pwsh
+        run: '"version=" + (Get-Content global.json -Raw | ConvertFrom-Json).sdk.version >> $env:GITHUB_OUTPUT'
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         env:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/stealth-release-sdk
-        with: {global-json-file: global.json}
+        with: {dotnet-version: '${{ steps.sdk.outputs.version }}'}
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: {name: publication-snapshot, path: '${{ runner.temp }}/publication'}
       - name: Verify the locked SDK and restore the reviewed dependencies
