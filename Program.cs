@@ -14,6 +14,8 @@ public static class Program
     /// <summary>Strong reference to the Application object; required so it is not collected.</summary>
     public static App? CurrentApp { get; private set; }
 
+    internal static Task WorkspaceReady { get; private set; } = Task.CompletedTask;
+
     [STAThread]
     private static void Main(string[] args)
     {
@@ -91,7 +93,13 @@ public static class Program
                 if (!SmokeTest.CheckingPackageStartup) SingleInstance.SignalExistingInstance();
                 return;
             }
-            // Resolve the persistent vault only after claiming the single-instance mutex.
+            // Read storage in parallel with XAML startup while this process owns the workspace.
+            WorkspaceReady = Task.Run(static () =>
+            {
+                AppLog.Initialize();
+                _ = VaultService.Instance;
+                _ = SettingsService.Instance;
+            });
 
             Application.Start((p) =>
             {
@@ -108,6 +116,10 @@ public static class Program
         }
         finally
         {
+            // A failed window constructor can exit before OnRootLoaded observes the read.
+            // Keep instance ownership until any storage migration or recovery has finished.
+            try { WorkspaceReady.GetAwaiter().GetResult(); }
+            catch (Exception ex) { AppLog.Error("读取工作区失败", ex); }
             SingleInstance.Shutdown();
             if (ownsInstance) AppLog.FlushAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
             if (SmokeTest.CheckingPackageStartup)

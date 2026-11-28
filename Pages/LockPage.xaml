@@ -82,7 +82,7 @@
                 </StackPanel>
 
                 <!-- State C: Config corrupted / unreadable -->
-                <StackPanel x:Name="CorruptPanel" x:Load="False" Spacing="14" Visibility="Collapsed">
+                <StackPanel x:Name="CorruptPanel" Spacing="14" Visibility="Collapsed">
                     <TextBlock Text="保险箱数据不可用" Style="{ThemeResource BodyStrongTextBlockStyle}" />
                     <TextBlock x:Name="CorruptDetailText"
                                Text="加密配置无法解密或已损坏。为避免覆盖数据，应用不会自动进入首次设置。"

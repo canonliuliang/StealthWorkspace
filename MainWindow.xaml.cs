@@ -21,14 +21,6 @@ public sealed partial class MainWindow : Window
     public static new MainWindow? Current { get; private set; }
     public static IntPtr CurrentHandle { get; private set; } = IntPtr.Zero;
 
-    // The single-instance mutex and data root are established before this window is created.
-    // Read the vault and settings on a worker while XAML constructs the first window.
-    private readonly Task _loadWorkspaceServices = Task.Run(static () =>
-    {
-        AppLog.Initialize();
-        _ = VaultService.Instance;
-        _ = SettingsService.Instance;
-    });
     private readonly DispatcherTimer _idleTimer = new();
     private bool _rootLoaded;
     private bool _isLocked;
@@ -59,8 +51,6 @@ public sealed partial class MainWindow : Window
     {
         Current = this;
         InitializeComponent();
-        NavView.IsEnabled = false;
-        NavView.IsPaneVisible = false;
         VaultWork.Changed += RefreshStatusBadge;
 
         try
@@ -166,7 +156,7 @@ public sealed partial class MainWindow : Window
         UpdateTitleLayout();
         try
         {
-            await _loadWorkspaceServices;
+            await Program.WorkspaceReady;
             if (_shutdownStarted || _windowClosed) return;
             VaultService.Instance.BindToUiContext(SynchronizationContext.Current
                 ?? new Microsoft.UI.Dispatching.DispatcherQueueSynchronizationContext(DispatcherQueue));
@@ -737,7 +727,7 @@ public sealed partial class MainWindow : Window
 
     internal void RefreshStatusBadge()
     {
-        if (_shutdownStarted || _windowClosed || StatusBadge == null) return;
+        if (_shutdownStarted || _windowClosed) return;
         var work = VaultWork.Current;
         bool busy = work != null && !_isLocked;
         StatusShield.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
@@ -1110,7 +1100,7 @@ public sealed partial class MainWindow : Window
             NavView.IsPaneOpen = false;
             NavView.IsPaneVisible = false;
             AppTitleBar.IsPaneToggleButtonVisible = false;
-            if (StatusBadge != null) StatusBadge.Visibility = Visibility.Collapsed;
+            StatusBadge.Visibility = Visibility.Collapsed;
 
             if (NavFrame.CurrentSourcePageType != typeof(LockPage))
             {
@@ -1147,7 +1137,6 @@ public sealed partial class MainWindow : Window
         RefreshIdleDeadline();
         NavView.IsPaneVisible = true;
         AppTitleBar.IsPaneToggleButtonVisible = true;
-        if (StatusBadge == null) RootGrid.FindName(nameof(StatusBadge));
         StatusBadge.Visibility = Visibility.Visible;
         RefreshStatusBadge();
 
