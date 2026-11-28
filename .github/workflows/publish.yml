@@ -79,7 +79,23 @@ jobs:
           $expected = (Get-Content global.json -Raw | ConvertFrom-Json).sdk.version
           if ((dotnet --version) -ne $expected) { throw "Expected SDK $expected" }
           dotnet restore StealthWorkspace.csproj --runtime $env:TARGET_RUNTIME --locked-mode --verbosity normal
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($LASTEXITCODE) {
+            $graph = Get-Content obj/project.assets.json -Raw | ConvertFrom-Json
+            $graph.logs | ConvertTo-Json -Depth 6 | Write-Output
+            # Resolve the cold runner's framework packs into its cache, then use the
+            # unchanged, reviewed lock file for the restore and both final builds.
+            $scratch = Join-Path $env:RUNNER_TEMP 'framework-bootstrap.lock.json'
+            dotnet restore StealthWorkspace.csproj --runtime $env:TARGET_RUNTIME "-p:NuGetLockFilePath=$scratch" -p:RestoreLockedMode=false
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            dotnet restore StealthWorkspace.csproj --runtime $env:TARGET_RUNTIME --locked-mode --force
+            if ($LASTEXITCODE) {
+              $graph = Get-Content obj/project.assets.json -Raw | ConvertFrom-Json
+              $graph.logs | ConvertTo-Json -Depth 6 | Write-Output
+              $approved = "build/packages.$env:TARGET_RUNTIME.lock.json"
+              git diff --no-index -- $approved $scratch
+              exit 1
+            }
+          }
       - name: Produce and test the native package from the reviewed source
         shell: pwsh
         env: {TARGET_RUNTIME: '${{ matrix.runtime }}'}
