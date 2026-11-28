@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f7f8f3" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#121a17" media="(prefers-color-scheme:dark)">
+<title>Stealth {{version}} · Windows 私密浏览器</title>
+<meta name="description" content="在网页上预览、选择图片，直接保存到本机加密媒体库。下载 Stealth Windows 11 版。">
+<meta property="og:title" content="Stealth {{version}} · Windows 私密浏览器"><meta property="og:type" content="website"><meta property="og:image" content="{{official}}release/rc110-dark.webp"><meta property="og:url" content="{{official}}">
+<link rel="canonical" href="{{official}}"><link rel="icon" href="assets/app-icon.svg"><link rel="stylesheet" href="release/site.css">
+</head><body>
+<a class="skip" href="#main">跳到正文</a>
+<header><div class="shell bar"><a class="brand" href="./"><img alt="" src="assets/app-icon.svg" width="32" height="32">Stealth</a><nav aria-label="主导航">{{filmNav}}<a class="extra" href="#changes">更新</a><a class="nav-download" href="#download">下载 <span aria-hidden="true">↓</span></a></nav></div></header>
+<main id="main">
+<section class="intro"><div class="shell intro-grid">
+<div class="copy"><p class="eyebrow">Windows 11 私密浏览器</p><h1>从网页选图，<br>存进加密库。</h1><p class="lede">边浏览边挑选图片，将原图或页面提供的版本加密保存到本机收藏集。</p><div class="actions"><a class="primary" href="#download">下载 Windows 版 <span aria-hidden="true">↓</span></a>{{filmLink}}</div><p class="version">{{version}} <span aria-hidden="true">·</span> x64 / ARM64</p></div>
+<figure class="product-shot"><picture><source media="(prefers-color-scheme: dark)" srcset="release/rc110-dark-840.webp 840w, release/rc110-dark.webp 1600w" sizes="(min-width: 820px) 55vw, 94vw"><img class="screenshot" src="release/rc110-light.webp" srcset="release/rc110-light-840.webp 840w, release/rc110-light.webp 1600w" sizes="(min-width: 820px) 55vw, 94vw" width="1600" height="1038" alt="RC1.1.0 浏览器正在浏览潮间图册，右侧已勾选三张图片，可以加密保存。" fetchpriority="high"></picture>
+<figcaption><span>网页资源收藏 · RC1.1.0 实机</span><a class="full-light" href="release/rc110-light.webp" aria-label="查看浅色界面原图">查看大图 ↗</a><a class="full-dark" href="release/rc110-dark.webp" aria-label="查看深色界面原图">查看大图 ↗</a></figcaption></figure>
+</div></section>
+<section id="download" class="shell block"><div class="heading"><h2>下载 Windows 版</h2><p>{{version}} · <time datetime="{{dateTime}}">{{date}}</time></p></div>
+<div class="downloads">{{downloads}}</div>
+<details class="verify"><summary>如何选择版本与校验文件</summary><p>在 Windows「设置 → 系统 → 系统信息」查看系统类型。Intel 或 AMD 的 64 位电脑选 x64，基于 ARM 的电脑选 ARM64。下载后完整解压 ZIP，再打开 StealthWorkspace.exe。</p><dl>{{hashes}}</dl><p><a href="{{checksums}}">下载 SHA-256 清单</a> · <a href="{{install}}">安装与升级指南</a></p></details></section>
+{{film}}
+<section id="changes" class="shell block"><div class="heading"><h2>本版更新</h2><a href="{{github}}">完整发行记录 ↗</a></div><ul class="changes">{{changes}}</ul></section>
+<section class="shell block help"><div class="heading"><h2>使用指南</h2></div>
+<details id="guide"><summary>第一次使用和升级</summary><p>首次启动时可新建保险箱，也可从备份恢复。升级前在设置中创建并校验备份，再正常退出旧版。<a href="{{install}}">查看完整步骤</a></p></details>
+<details id="privacy"><summary>网站登录、下载和保险箱分别保存什么？</summary><p>主空间按设置保留网站登录。网页收藏可直接加密入库，选择普通文件下载时会产生明文。备份依赖原 Windows 用户，换机前请核对恢复条件。<a href="{{privacy}}">隐私与数据说明</a></p></details>
+<details id="workflow"><summary>怎样找回本次会话里的网页？</summary><p>按 Ctrl+Shift+A 搜索打开的标签或查看最近关闭的网页。按 Ctrl+Shift+T 重新打开最近关闭的一项。</p></details>
+{{faq}}
+</section></main><footer><div class="shell foot"><a class="brand" href="./"><img src="assets/app-icon.svg" alt="" width="26" height="26">Stealth</a><nav aria-label="页脚"><a href="history.html">历史版本</a><a href="{{project}}">GitHub</a><a href="{{project}}/issues">问题反馈</a></nav></div></footer>
+</body></html>

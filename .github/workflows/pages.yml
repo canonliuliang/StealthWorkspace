@@ -82,18 +82,17 @@ jobs:
           name=Stealth-RC1.0.0-Fluent-1080p60.mp4
           gh release download "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$output"
           echo "ae00cd545bf117f55d3183035607deaa69d725f600be2126f4ab801760979bc4  $output/$name" | sha256sum --check
-          python - "$output/index.html" <<'PY'
-          from pathlib import Path
-          import sys
-          page = Path(sys.argv[1])
-          html = page.read_text()
-          anchor = '<section id="changes"'
-          assert html.count(anchor) == 1
-          film = '''<section id="film" class="section wrap"><div class="section-heading"><h2>把喜欢的留下</h2></div>
-          <figure style="margin:0"><video controls playsinline preload="metadata" width="1920" height="1080" style="width:100%;height:auto" aria-label="把喜欢的留下，40 秒产品短片" src="Stealth-RC1.0.0-Fluent-1080p60.mp4"></video>
-          <figcaption>40 秒 · 拍摄版本 RC1.0.0。三张网页图片从选择、加密入库到锁定工作空间。</figcaption></figure></section>'''
-          page.write_text(html.replace(anchor, film + anchor))
-          PY
+      - name: Check out the website presentation for this deployment
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          path: artifacts/site-presentation
+          sparse-checkout: website/presentation
+          persist-credentials: false
+      - name: Render the responsive download page from the verified release
+        shell: bash
+        run: |
+          node artifacts/site-presentation/website/presentation/render.mjs "$RUNNER_TEMP/stealth-pages" "$RUNNER_TEMP/stealth-site-snapshot.json" "$RUNNER_TEMP/stealth-site-SHA256SUMS.txt"
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
           path: ${{ runner.temp }}/stealth-pages
