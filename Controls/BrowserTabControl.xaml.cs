@@ -95,6 +95,10 @@ public sealed partial class BrowserTabControl : UserControl
     private bool _focusAddressOnLoad;
     private bool _settingsSubscribed;
     private bool _environmentAcquired;
+    private CancellationTokenSource? _initializationLifetime;
+    private Task? _ownedEntryCleanup;
+    internal bool WaitingForEntryHistory { get; private set; }
+    internal bool HasControllerLease => _environmentAcquired;
     private bool _isUpdatingToggles;
     private string _hubStatus = "防跟踪采用平衡保护，限制已知的跨站跟踪器。";
     private int _blockedCounter;
@@ -419,6 +423,7 @@ public sealed partial class BrowserTabControl : UserControl
             }
 
             _isDisposed = true;
+            _initializationLifetime?.Cancel();
 
             completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             result = completion.Task;
@@ -498,8 +503,9 @@ public sealed partial class BrowserTabControl : UserControl
                 _backgroundTimer.Tick -= BackgroundTimer_Tick;
                 _backgroundTimer = null;
             }
-            // Never touch the WebView2 in the middle of its initialization handshake.
+            // Never close a WebView2 during controller creation or its own native profile recovery.
             await WaitForInitializationAsync();
+            await DrainOwnedEntryCleanupAsync();
 
             foreach (var download in _activeDownloads.ToArray())
             {
@@ -589,12 +595,23 @@ public sealed partial class BrowserTabControl : UserControl
         }
     }
 
+    // A profile operation is attached to the actual controller which issued it.
+    // Another tab or a new controller in the same browser cannot stand in for it.
+    private async Task DrainOwnedEntryCleanupAsync()
+    {
+        if (_ownedEntryCleanup is not { } native) return;
+        try { await native; }
+        catch { /* The shared entry gate propagates failures to every waiting navigation. */ }
+        if (ReferenceEquals(_ownedEntryCleanup, native)) _ownedEntryCleanup = null;
+    }
+
     private async Task WaitForInitializationAsync()
     {
         Task? initialization = _initializationTask;
         if (initialization == null || initialization.IsCompleted) return;
 
-        await Task.WhenAny(initialization, Task.Delay(InitializationWaitTimeoutMs));
+        if (_environmentAcquired) await initialization;
+        else await Task.WhenAny(initialization, Task.Delay(InitializationWaitTimeoutMs));
     }
 
     private static void RegisterLiveTab(BrowserTabControl tab)
@@ -662,30 +679,12 @@ public sealed partial class BrowserTabControl : UserControl
 
         if (_isInitializing) return;
 
-        if (_needsRecreate)
+        using var lifetime = new CancellationTokenSource();
+        lock (_disposeSync)
         {
-            DetachCoreWebView2Handlers();
-            foreach (var download in _activeDownloads.ToArray())
-            {
-                try { download.Cancel(); } catch { }
-                DetachDownloadStateHandler(download);
-            }
-            _backgroundMemoryReduced = false;
-            if (_browserControl is { } failedBrowser)
-            {
-                failedBrowser.GotFocus -= WebView_GotFocus;
-                DetachKeyWindow();
-                failedBrowser.NavigationStarting -= BrowserControl_NavigationStarting;
-                failedBrowser.NavigationCompleted -= BrowserControl_NavigationCompleted;
-                failedBrowser.RemoveHandler(PointerPressedEvent, new PointerEventHandler(BrowserPointerPressed));
-                failedBrowser.RemoveHandler(PointerReleasedEvent, new PointerEventHandler(BrowserPointerReleased));
-                try { failedBrowser.Close(); } catch { }
-                BrowserHost.Children.Remove(failedBrowser);
-                _browserControl = null;
-            }
-            _needsRecreate = false;
+            if (_isDisposed) return;
+            _initializationLifetime = lifetime;
         }
-
         _isInitializing = true;
         _isInitialized = false;
         _initializationCompletion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -693,6 +692,32 @@ public sealed partial class BrowserTabControl : UserControl
 
         try
         {
+            if (_needsRecreate)
+            {
+                DetachCoreWebView2Handlers();
+                foreach (var download in _activeDownloads.ToArray())
+                {
+                    try { download.Cancel(); } catch { }
+                    DetachDownloadStateHandler(download);
+                }
+                _backgroundMemoryReduced = false;
+                if (_browserControl is { } failedBrowser)
+                {
+                    await DrainOwnedEntryCleanupAsync();
+                    if (_isDisposed) return;
+                    failedBrowser.GotFocus -= WebView_GotFocus;
+                    DetachKeyWindow();
+                    failedBrowser.NavigationStarting -= BrowserControl_NavigationStarting;
+                    failedBrowser.NavigationCompleted -= BrowserControl_NavigationCompleted;
+                    failedBrowser.RemoveHandler(PointerPressedEvent, new PointerEventHandler(BrowserPointerPressed));
+                    failedBrowser.RemoveHandler(PointerReleasedEvent, new PointerEventHandler(BrowserPointerReleased));
+                    try { failedBrowser.Close(); } catch { }
+                    BrowserHost.Children.Remove(failedBrowser);
+                    _browserControl = null;
+                }
+                _needsRecreate = false;
+            }
+
             BrowserErrorBar.IsOpen = false;
             BrowserProgressBar.Visibility = Visibility.Visible;
             StartMessage.Visibility = Visibility.Visible;
@@ -700,6 +725,7 @@ public sealed partial class BrowserTabControl : UserControl
             SearchHomeBtn.IsEnabled = false;
 
             CoreWebView2Environment environment = await BrowserProfileManager.GetSharedEnvironmentAsync(_workspace);
+
             if (_isDisposed) return;
 
             if (!_environmentAcquired)
@@ -712,7 +738,9 @@ public sealed partial class BrowserTabControl : UserControl
             browser.Visibility = Visibility.Visible;
             if (browser.CoreWebView2 == null)
             {
+
                 await browser.EnsureCoreWebView2Async(environment);
+
             }
 
             if (_isDisposed)
@@ -728,11 +756,15 @@ public sealed partial class BrowserTabControl : UserControl
                 throw new InvalidOperationException("CoreWebView2 初始化后仍为空");
             }
 
+            WaitingForEntryHistory = true;
+
             await BrowserProfileManager.PrepareForNavigationAsync(core, environment, _workspace, () =>
             {
                 if (!_isDisposed) StartMessage.Text = "正在清理上次浏览记录，完成后会自动打开网页…";
-            });
+            }, lifetime.Token, native => _ownedEntryCleanup = native);
+            WaitingForEntryHistory = false;
             if (_isDisposed) return;
+
             ConfigureCoreWebView2(core);
             AttachCoreWebView2Handlers(core);
             // Apply the current policy before the new (or recreated) core can navigate.
@@ -768,34 +800,52 @@ public sealed partial class BrowserTabControl : UserControl
         }
         finally
         {
-            _isInitializing = false;
-            if (_isDisposed && _browserControl is { } lateBrowser)
+            WaitingForEntryHistory = false;
+            lock (_disposeSync) _initializationLifetime = null;
+
+            try
             {
-                try
+                if (_isDisposed && _browserControl is { } lateBrowser)
                 {
-                    if (lateBrowser.CoreWebView2 is { } lateCore)
+                    await DrainOwnedEntryCleanupAsync();
+                    try
                     {
-                        if (_environmentAcquired) await BrowserProfileManager.PrepareLastControllerForShutdownAsync(lateCore);
-                        lateBrowser.GotFocus -= WebView_GotFocus;
-                        DetachKeyWindow();
-                        lateBrowser.Close();
+                        if (lateBrowser.CoreWebView2 is { } lateCore)
+                        {
+                            try
+                            {
+                                if (_environmentAcquired) await BrowserProfileManager.PrepareLastControllerForShutdownAsync(lateCore);
+                                lateBrowser.GotFocus -= WebView_GotFocus;
+                                DetachKeyWindow();
+                            }
+                            finally { lateBrowser.Close(); }
+                        }
+                    }
+                    finally
+                    {
+                        _browserControl = null;
+                        BrowserHost.Children.Remove(lateBrowser);
                     }
                 }
-                catch (Exception ex) { AppLog.Warn("释放正在初始化的网页失败", ex); }
-                BrowserHost.Children.Remove(lateBrowser);
-                _browserControl = null;
+                if (!_isDisposed)
+                {
+                    _isInitializing = false;
+                    SearchHomeBtn.IsEnabled = true;
+                    ScheduleBackgroundSleep();
+                }
             }
-            if ((_isDisposed || _needsRecreate) && _environmentAcquired)
+            catch (Exception ex) { AppLog.Warn("浏览标签初始化收尾失败", ex); }
+            finally
             {
-                _environmentAcquired = false;
-                BrowserProfileManager.ReleaseEnvironmentUse();
+                _isInitializing = false;
+                if ((_isDisposed || _needsRecreate) && _environmentAcquired)
+                {
+                    _environmentAcquired = false;
+                    BrowserProfileManager.ReleaseEnvironmentUse();
+                }
+                if (_ownedEntryCleanup is { IsCompleted: true }) _ownedEntryCleanup = null;
+                _initializationCompletion?.TrySetResult(true);
             }
-            if (!_isDisposed)
-            {
-                SearchHomeBtn.IsEnabled = true;
-                ScheduleBackgroundSleep();
-            }
-            _initializationCompletion?.TrySetResult(true);
         }
     }
 

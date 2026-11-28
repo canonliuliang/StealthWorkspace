@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using StealthWorkspace.Pages;
+using StealthWorkspace.Controls;
 using StealthWorkspace.Services;
 
 namespace StealthWorkspace
@@ -42,7 +43,11 @@ namespace StealthWorkspace
                 await Capture("tabs-" + count);
                 browser.ReportVisualAuditTabs();
             }
-            await browser.CheckVisualCloseAsync();
+            bool immediateExit = Environment.GetCommandLineArgs().Contains("--hold-close-lock");
+            if (immediateExit || Environment.GetCommandLineArgs().Contains("--hold-cold-tab"))
+                await browser.CheckColdTabCloseAsync(site, immediateExit);
+            else await browser.CheckVisualCloseAsync();
+            if (immediateExit) { SmokeTest.Report("visual audit complete"); return; }
             foreach (var (type, name) in new[] { (typeof(VaultPage), "vault"), (typeof(PlayerPage), "player"),
                 (typeof(CleanerPage), "cleaner"), (typeof(SettingsPage), "settings") })
             {
@@ -83,6 +88,84 @@ namespace StealthWorkspace.Pages
                 int index = BrowserTabView.TabItems.Count;
                 string title = new[] { "工作进度与待办事项", "Windows 界面设计参考", "家庭相册与周末安排" }[index % 3];
                 CreateNewTab(select: false, savedTab: new BookmarkItem { Title = title + " " + index, Url = $"{address}/visual/{index}" });
+            }
+        }
+
+        // Hold the shared operation before it issues a real native clear. The first tab
+        // must be able to retire while a second tab remains unable to navigate.
+        internal async Task CheckColdTabCloseAsync(BrowserHttpFixture site, bool immediateExit)
+        {
+            var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var proceed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var cleared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            int nativeClears = 0;
+            BrowserProfileManager.EntryHistoryAudit = async clear =>
+            {
+                if (++nativeClears != 1) throw new InvalidOperationException("Cold tabs did not share their history cleanup.");
+                reached.TrySetResult();
+                await proceed.Task;
+                await clear();
+                cleared.TrySetResult();
+            };
+            try
+            {
+                var origin = (TabViewItem)BrowserTabView.TabItems[^1];
+                string originPath = new Uri(TabAddress(origin)).AbsolutePath;
+                BrowserTabView.SelectedItem = origin;
+                await reached.Task.WaitAsync(TimeSpan.FromSeconds(12));
+                var retiring = (BrowserTabControl)origin.Content;
+                if (!retiring.HasControllerLease) throw new InvalidOperationException("Cold tab reached no controller lease.");
+                await CheckVisualCloseAsync();
+                var closing = retiring.DisposeTabAsync();
+                if (closing.IsCompleted || !retiring.HasControllerLease || cleared.Task.IsCompleted)
+                    throw new InvalidOperationException("The native recovery lost its issuing controller.");
+
+                if (immediateExit)
+                {
+                    MainWindow.Current!.LockWorkspace();
+                    Task all = BrowserTabControl.ShutdownAllAsync();
+                    DispatcherQueue.TryEnqueue(() => NativeMethods.SendMessage(MainWindow.CurrentHandle, NativeMethods.WM_CLOSE, 0, 0));
+                    // Cross the old 2.5 s early-dispose deadline with a real close already requested.
+                    await Task.Delay(3100);
+                    if (all.IsCompleted || closing.IsCompleted || !retiring.HasControllerLease || site.CountRequests(originPath) != 0)
+                        throw new InvalidOperationException("Window shutdown lost track of the retiring native controller.");
+                    proceed.TrySetResult();
+                    await cleared.Task.WaitAsync(TimeSpan.FromSeconds(12));
+                    await all.WaitAsync(TimeSpan.FromSeconds(8));
+                    if (retiring.HasControllerLease) throw new InvalidOperationException("Window shutdown retained a finished controller.");
+                    SmokeTest.Report("cold tab: original controller released after shared native history completed during immediate lock and window close");
+                    return;
+                }
+
+                var other = (TabViewItem)BrowserTabView.TabItems[^2];
+                string otherPath = new Uri(TabAddress(other)).AbsolutePath;
+                BrowserTabView.SelectedItem = other;
+                await WaitAuditAsync(() => other.Content is BrowserTabControl { WaitingForEntryHistory: true }, 10000);
+                var waiting = (BrowserTabControl)other.Content;
+                await CloseTabAsync(other).WaitAsync(TimeSpan.FromSeconds(5));
+                if (waiting.HasControllerLease || closing.IsCompleted || site.CountRequests(otherPath) != 0)
+                    throw new InvalidOperationException("A waiting tab canceled shared recovery or retained a released lease.");
+
+                var neighbor = (TabViewItem)BrowserTabView.TabItems[^1];
+                string expected = TabAddress(neighbor);
+                BrowserTabView.SelectedItem = neighbor;
+                await WaitAuditAsync(() => neighbor.Content is BrowserTabControl { WaitingForEntryHistory: true }, 10000);
+                var survivor = (BrowserTabControl)neighbor.Content;
+                string neighborPath = new Uri(expected).AbsolutePath;
+                if (survivor.IsSmokeNavigationComplete || nativeClears != 1 || site.CountRequests(neighborPath) != 0 || site.CountRequests(originPath) != 0)
+                    throw new InvalidOperationException("A second tab bypassed the shared history gate.");
+                proceed.TrySetResult();
+                await cleared.Task.WaitAsync(TimeSpan.FromSeconds(12));
+                await closing.WaitAsync(TimeSpan.FromSeconds(5));
+                if (retiring.HasControllerLease) throw new InvalidOperationException("The completed native recovery retained the closed tab.");
+                await WaitAuditAsync(() => survivor.IsSmokeNavigationComplete && survivor.CurrentUrl == expected && site.CountRequests(neighborPath) == 1, 12000);
+                if (site.CountRequests(originPath) != 0) throw new InvalidOperationException("A closed cold tab navigated.");
+                SmokeTest.Report("cold tab: original controller released after shared native history completed, surviving tab navigated");
+            }
+            finally
+            {
+                proceed.TrySetResult();
+                BrowserProfileManager.EntryHistoryAudit = null;
             }
         }
 

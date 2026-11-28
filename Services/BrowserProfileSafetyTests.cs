@@ -102,6 +102,14 @@ internal static class BrowserProfileSafetyTests
         }
         bool first = await WasHeldAsync();
         Task? native = gate.Current;
+        using var closedTab = new CancellationTokenSource();
+        var caller = gate.WaitAsync(11, First, TimeSpan.FromSeconds(5), closedTab.Token);
+        closedTab.Cancel();
+        bool canceled = false;
+        try { await caller; }
+        catch (OperationCanceledException) { canceled = true; }
+        report(canceled && requests == 1 && gate.Current == native && native is { IsCompleted: false } && !gate.WaitForDrainAsync().IsCompleted,
+            "Closing one tab cancels only its entry wait; the original native recovery remains active for the session", "");
         bool retry = await WasHeldAsync();
         report(first && retry && allowed == 0 && requests == 1 && ReferenceEquals(native,gate.Current) && !native!.IsCompleted,
             "A stalled first navigation reaches a bounded error and retries without submitting a second clear or opening a page", "");

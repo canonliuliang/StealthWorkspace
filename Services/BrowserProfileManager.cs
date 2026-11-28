@@ -510,6 +510,18 @@ public static partial class BrowserProfileManager
             await ShutdownLock.WaitAsync().ConfigureAwait(false);
             try
             {
+                // The origin of an ongoing profile clear must remain alive, even after
+                // it is removed from TabView. Observe that native task before counting
+                // down the short controller-release window. A timeout keeps ownership.
+                if (Volatile.Read(ref _environmentUsers) > 0 && _entryHistory.Current is { IsCompleted: false })
+                {
+                    try { await _entryHistory.WaitForDrainAsync().WaitAsync(TimeSpan.FromSeconds(12)).ConfigureAwait(false); }
+                    catch (TimeoutException)
+                    {
+                        AppLog.Warn("浏览记录仍在清理，保留当前环境所有权。");
+                        return false;
+                    }
+                }
                 // 1) Wait for the tab controls to release their environment leases.
                 int waitedRounds = 0;
                 while (Volatile.Read(ref _environmentUsers) > 0 && waitedRounds < ShutdownWaitRounds)
@@ -614,7 +626,14 @@ public static partial class BrowserProfileManager
         bool cleaned = false;
         try
         {
-            await closeTabs();
+            // A native handshake can be slow or its runtime can stop responding.
+            // Keep the real lease outstanding and allow a later shutdown to retry.
+            try { await closeTabs().WaitAsync(TimeSpan.FromSeconds(12)); }
+            catch (TimeoutException)
+            {
+                AppLog.Warn("浏览器控件仍在释放，保留环境并等待下一次清理。");
+                return false;
+            }
             cleaned = await ShutdownAsync();
             return cleaned;
         }

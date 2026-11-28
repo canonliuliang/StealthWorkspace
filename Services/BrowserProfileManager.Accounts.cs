@@ -36,7 +36,7 @@ public static partial class BrowserProfileManager
     }
 
     internal static async Task PrepareForNavigationAsync(CoreWebView2 core, CoreWebView2Environment environment, SettingsService.BookmarkSession? session,
-        Action? waitingForCleanup = null)
+        Action? waitingForCleanup = null, CancellationToken cancellationToken = default, Action<Task>? ownsRecovery = null)
     {
         RequireCurrentWorkspace(session);
         if (!ReferenceEquals(environment, _sharedEnvironment) || !ReferenceEquals(_environmentWorkspace, session) || _sessionEnding != null)
@@ -53,9 +53,12 @@ public static partial class BrowserProfileManager
                 RequireCurrentWorkspace(session);
                 if (_sessionEnding != null || !ReferenceEquals(environment,_sharedEnvironment) || core.BrowserProcessId != process)
                     throw new OperationCanceledException("浏览空间正在关闭。");
-                return core.Profile.ClearBrowsingDataAsync(SessionHistoryKinds).AsTask();
+                var profile = core.Profile;
+                return SmokeTest.UiSmoke && EntryHistoryAudit is { } audit
+                    ? audit(() => profile.ClearBrowsingDataAsync(SessionHistoryKinds).AsTask())
+                    : profile.ClearBrowsingDataAsync(SessionHistoryKinds).AsTask();
             }
-            try { await gate.WaitAsync(process, Clear, TimeSpan.FromSeconds(12)); }
+            try { await gate.WaitAsync(process, Clear, TimeSpan.FromSeconds(12), cancellationToken, ownsRecovery); }
             catch (BrowserHistoryUnavailableException ex) when (ex.InnerException is TimeoutException)
             {
                 RequireCurrentWorkspace(session);
@@ -63,7 +66,7 @@ public static partial class BrowserProfileManager
                     throw new OperationCanceledException("浏览空间正在关闭。");
                 waitingForCleanup?.Invoke();
                 // Keep the navigation pending while the shared native cleanup finishes on a cold start.
-                await gate.WaitAsync(process, Clear, TimeSpan.FromSeconds(30));
+                await gate.WaitAsync(process, Clear, TimeSpan.FromSeconds(30), cancellationToken, ownsRecovery);
             }
             RequireCurrentWorkspace(session);
             if (_sessionEnding != null || core.BrowserProcessId != process || !ReferenceEquals(_sharedEnvironment, environment) || !ReferenceEquals(session, _environmentWorkspace))
@@ -84,6 +87,7 @@ public static partial class BrowserProfileManager
             Completion = ClearClosedProfileHistoryAsync(environment, this);
     }
 
+    internal static Func<Func<Task>, Task>? EntryHistoryAudit { private get; set; }
     private static HistoryFinalizer? _preparedFinalizer;
 
     // Closing the last WebView lets the native browser process begin exiting.

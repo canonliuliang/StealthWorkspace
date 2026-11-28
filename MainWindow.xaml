@@ -9,9 +9,6 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     Title="StealthWorkspace"
     mc:Ignorable="d">
-    <Window.SystemBackdrop>
-        <MicaBackdrop Kind="BaseAlt" />
-    </Window.SystemBackdrop>
 
     <Grid x:Name="RootGrid" Background="{ThemeResource StealthCanvasBrush}">
       <Grid x:Name="WorkspaceContent">
@@ -85,6 +82,7 @@
         <!-- Main Navigation View -->
         <NavigationView
             x:Name="NavView"
+            IsSettingsVisible="False"
             IsEnabled="False"
             IsPaneVisible="False"
             Grid.Row="1"
@@ -95,29 +93,6 @@
             CompactModeThresholdWidth="500"
             OpenPaneLength="224"
             SelectionChanged="NavView_SelectionChanged">
-            <NavigationView.MenuItems>
-                <NavigationViewItem Content="浏览器" Tag="browser">
-                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE774;" /></NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Content="媒体库" Tag="vault">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE8B7;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Content="播放器" Tag="player">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE768;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Content="痕迹清理" Tag="cleaner">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE74D;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-            </NavigationView.MenuItems>
-
             <Frame x:Name="NavFrame" Navigated="NavFrame_Navigated" />
         </NavigationView>
       </Grid>

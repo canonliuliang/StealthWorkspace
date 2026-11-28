@@ -798,60 +798,39 @@ public static partial class SmokeTest
         {
             var builder = new StringBuilder();
             builder.AppendLine("StealthWorkspace UI smoke test" + (UiSmoke ? " (full page walk)" : string.Empty));
-            bool anyUnhandled;
-            lock (Gate)
+            string[] lines;
+            lock (Gate) lines = Lines.ToArray();
+            foreach (string line in lines) builder.AppendLine(line);
+            bool Has(string marker) => lines.Any(line => line.Contains(marker, StringComparison.Ordinal));
+            bool clean = Has("closing: vault locked=True") && Has("closing: browser controls released") &&
+                Has("closing: browser session cleanup completed=True") && !Has("closing: browser session cleanup completed=False");
+            bool healthy = clean && !Has("unhandled-ui-exception") && !Has("ui-smoke failed:");
+            string Result(string label, bool completed, string success = "OK")
             {
-                foreach (string line in Lines) builder.AppendLine(line);
-                anyUnhandled = Lines.Any(l => l.Contains("unhandled-ui-exception", StringComparison.Ordinal));
+                if (healthy && completed) return label + ": " + success;
+                Environment.ExitCode = 2;
+                return label + ": FAILED";
             }
 
-            bool ready = false;
-            lock (Gate)
-            {
-                ready = Lines.Any(l => l.Contains("UI ready", StringComparison.Ordinal));
-            }
-
-            bool pagesOk = !UiSmoke;
-            if (UiSmoke)
-            {
-                string[] requiredPages = { "VaultPage", "BrowserPage", "CleanerPage", "SettingsPage", "PlayerPage", "LockPage" };
-                pagesOk = requiredPages.All(page =>
-                {
-                    lock (Gate)
-                    {
-                        return Lines.Any(l => l.Contains("page-visited: " + page, StringComparison.Ordinal));
-                    }
-                });
-            }
-
-            bool webViewOk = true;
-            if (UiSmoke)
-            {
-                lock (Gate)
-                {
-                    webViewOk = Lines.Any(l => l.Contains("webview-ready", StringComparison.Ordinal));
-                }
-            }
-
-            bool completed = false;
-            lock (Gate)
-            {
-                completed = Lines.Any(l => l.Contains("ui-smoke complete", StringComparison.Ordinal));
-            }
-
-            bool ok = ready && !anyUnhandled && pagesOk && webViewOk && (!UiSmoke || completed);
-            if (ShieldVisualAudit)
-                builder.AppendLine("SHIELD VISUAL AUDIT: " + (!anyUnhandled && Lines.Any(l => l.Contains("shield visual audit complete")) ? "OK" : "FAILED"));
+            string verdict;
+            if (ShieldVisualAudit) verdict = Result("SHIELD VISUAL AUDIT", Has("shield visual audit complete"));
             else if (LoginRetentionAcceptance.Requested)
-            {
-                bool passed = !anyUnhandled &&
-                    Lines.Any(l => l.Contains("login retention phase passed: " + LoginRetentionAcceptance.Phase, StringComparison.Ordinal)) &&
-                    Lines.Any(l => l.Contains("closing: vault locked=True", StringComparison.Ordinal)) &&
-                    Lines.Any(l => l.Contains("closing: browser session cleanup completed=True", StringComparison.Ordinal));
-                builder.AppendLine("LOGIN RETENTION: " + (passed ? "OK" : "FAILED"));
-            }
+                verdict = Result("LOGIN RETENTION", Has("login retention phase passed: " + LoginRetentionAcceptance.Phase));
+            else if (ShutdownAudit)
+                verdict = Result("SHUTDOWN AUDIT", Has("shutdown audit: live WebView") || Has("shutdown audit: initializing WebView"));
+            else if (RenderAudit) verdict = Result("RENDER AUDIT", Has("render audit complete"));
+            else if (BrowserAudit) verdict = Result("AUDIT RESULT", Has("audit complete"));
+            else if (ExperienceTest) verdict = Result("EXPERIENCE RESULT", Has("experience complete"));
+            else if (BrowserSoakMinutes > 0) verdict = Result("SOAK RESULT", Has("soak complete"));
+            else if (BrowserProbeUrl != null) verdict = Result("NETWORK PROBE", true, "completed; inspect metrics separately");
+            else if (Interactive) verdict = Result("MANUAL SESSION", true, "completed; inspect UI evidence separately");
             else
-                builder.AppendLine(ShutdownAudit ? "SHUTDOWN AUDIT: " + (Lines.Any(l => (l.Contains("shutdown audit: live WebView", StringComparison.Ordinal) || l.Contains("shutdown audit: initializing WebView", StringComparison.Ordinal))) && Lines.Any(l => l.Contains("closing: vault locked=True", StringComparison.Ordinal)) && Lines.Any(l => l.Contains("closing: browser session cleanup completed=True", StringComparison.Ordinal)) && !anyUnhandled ? "OK" : "FAILED") : RenderAudit ? "RENDER AUDIT: " + (Lines.Any(l => l.Contains("render audit complete", StringComparison.Ordinal)) && !anyUnhandled ? "OK" : "FAILED") : BrowserAudit ? "AUDIT RESULT: " + (Lines.Any(l => l.Contains("audit complete", StringComparison.Ordinal)) && !anyUnhandled ? "OK" : "FAILED") : ExperienceTest ? "EXPERIENCE RESULT: " + (Lines.Any(l => l.Contains("experience complete", StringComparison.Ordinal)) && !anyUnhandled ? "OK" : "FAILED") : BrowserSoakMinutes > 0 ? "SOAK RESULT: " + (Lines.Any(l => l.Contains("soak complete", StringComparison.Ordinal)) && !anyUnhandled ? "OK" : "FAILED") : BrowserProbeUrl != null ? "NETWORK PROBE: completed; inspect metrics separately" : Interactive ? "MANUAL SESSION: completed; inspect UI evidence separately" : "SMOKE RESULT: " + (ok ? "OK" : "FAILED"));
+            {
+                string[] pages = { "VaultPage", "BrowserPage", "CleanerPage", "SettingsPage", "PlayerPage", "LockPage" };
+                bool walked = !UiSmoke || (pages.All(page => Has("page-visited: " + page)) && Has("webview-ready") && Has("ui-smoke complete"));
+                verdict = Result("SMOKE RESULT", Has("UI ready") && walked);
+            }
+            builder.AppendLine(verdict);
             string? dir = Path.GetDirectoryName(OutputPath);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             File.WriteAllText(OutputPath, builder.ToString(), Encoding.UTF8);

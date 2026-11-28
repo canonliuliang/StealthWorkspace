@@ -72,8 +72,6 @@ public sealed partial class MainWindow : Window
         try
         {
             CurrentHandle = WinRT.Interop.WindowNative.GetWindowHandle(this);
-            try { AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico")); }
-            catch (Exception ex) { AppLog.Warn("窗口图标初始化失败: " + ex.GetType().Name); }
             NativeMethods.SetWindowDisplayAffinity(CurrentHandle, NativeMethods.WDA_EXCLUDEFROMCAPTURE);
         }
         catch (Exception ex)
@@ -183,6 +181,9 @@ public sealed partial class MainWindow : Window
         if (SmokeTest.UiSmoke && SmokeTest.UiTheme is { } theme)
             RootGrid.RequestedTheme = theme == "Light" ? ElementTheme.Light : ElementTheme.Dark;
         LockWorkspace();
+        // The executable already supplies the native icon while the shell initializes.
+        try { AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico")); }
+        catch (Exception ex) { AppLog.Warn("窗口图标初始化失败: " + ex.GetType().Name); }
         _ = StartupMaintenanceAsync();
 
         SmokeTest.Report($"UI ready: page={NavFrame.CurrentSourcePageType?.Name ?? "null"}, title={Title}, " +
@@ -727,7 +728,7 @@ public sealed partial class MainWindow : Window
 
     internal void RefreshStatusBadge()
     {
-        if (_shutdownStarted || _windowClosed) return;
+        if (_shutdownStarted || _windowClosed || StatusBadge.Visibility != Visibility.Visible) return;
         var work = VaultWork.Current;
         bool busy = work != null && !_isLocked;
         StatusShield.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
@@ -1133,6 +1134,12 @@ public sealed partial class MainWindow : Window
 
         if (!VaultService.Instance.IsUnlocked) return;
         SettingsService.Instance.SetBookmarkWorkspace(VaultService.Instance.IsDecoyMode);
+        // The lock page paints an opaque canvas. Its first frame needs no desktop backdrop.
+        SystemBackdrop ??= new Microsoft.UI.Xaml.Media.MicaBackdrop
+        {
+            Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt
+        };
+        EnsureNavigationItems();
         _isLocked = false;
         RefreshIdleDeadline();
         NavView.IsPaneVisible = true;
@@ -1161,6 +1168,22 @@ public sealed partial class MainWindow : Window
     #endregion
 
     #region Navigation
+
+    private void EnsureNavigationItems()
+    {
+        if (NavView.MenuItems.Count > 0) return;
+        static NavigationViewItem Item(string label, string tag, string glyph) => new()
+        {
+            Content = label,
+            Tag = tag,
+            Icon = new FontIcon { Glyph = glyph }
+        };
+        NavView.MenuItems.Add(Item("浏览器", "browser", "\uE774"));
+        NavView.MenuItems.Add(Item("媒体库", "vault", "\uE8B7"));
+        NavView.MenuItems.Add(Item("播放器", "player", "\uE768"));
+        NavView.MenuItems.Add(Item("痕迹清理", "cleaner", "\uE74D"));
+        NavView.IsSettingsVisible = true;
+    }
 
     internal void SetPageNavigationBlocked(Page owner, bool blocked)
     {

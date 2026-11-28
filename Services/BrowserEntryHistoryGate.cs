@@ -22,7 +22,7 @@ internal sealed class BrowserEntryHistoryGate
         catch { /* The shutdown controller will retry once this operation has reached its terminal state. */ }
     }
 
-    internal async Task WaitAsync(uint process, Func<Task> clear, TimeSpan deadline)
+    internal async Task WaitAsync(uint process, Func<Task> clear, TimeSpan deadline, CancellationToken cancellationToken = default, Action<Task>? ownsRecovery = null)
     {
         Task operation;
         lock (_gate)
@@ -31,10 +31,12 @@ internal sealed class BrowserEntryHistoryGate
             {
                 _process = process;
                 _operation = AfterCompletionAsync(_operation, clear);
+                // The issuer owns this exact chain even if another process generation is still draining.
+                ownsRecovery?.Invoke(_operation);
             }
             operation = _operation;
         }
-        try { await operation.WaitAsync(deadline); }
+        try { await operation.WaitAsync(deadline, cancellationToken); }
         catch (TimeoutException ex) when (!operation.IsCompleted)
         {
             throw new BrowserHistoryUnavailableException("上次的浏览记录仍在清理，网页尚未打开。请稍后点击重试。", ex);
