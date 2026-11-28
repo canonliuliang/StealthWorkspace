@@ -15,8 +15,8 @@ const film = `<section id="film" class="film"><div class="shell film-grid"><div>
 const values = {
   official:r.urls.official, project, github:r.urls.github, version:esc(r.display), date:r.dateLabel, dateTime:r.publishedAtUtc, checksums:r.checksumsUrl,
   install:project+'/blob/main/docs/INSTALL.md', privacy:project+'/blob/main/docs/PRIVACY.md',
-  film:hasFilm ? film : '', filmLink:hasFilm ? '<a class="watch" href="#film">看 40 秒短片 <span aria-hidden="true">↘</span></a>' : '', filmNav:hasFilm ? '<a href="#film">短片</a>' : '',
-  downloads:r.assets.map(a => `<a class="package" href="${esc(a.url)}"><span><strong>Windows ${a.arch === 'arm64' ? 'ARM64' : 'x64'}</strong><small>${a.arch === 'arm64' ? '骁龙等 ARM 处理器' : 'Intel 与 AMD 处理器'} · ZIP</small></span><b aria-hidden="true">↓</b></a>`).join('\n'),
+  film:hasFilm ? film : '', filmLink:hasFilm ? '<a class="watch" href="#film">看 40 秒短片</a>' : '', filmNav:hasFilm ? '<a href="#film">短片</a>' : '',
+  downloads:r.assets.map(a => `<a class="package" href="${esc(a.url)}"><span><strong>Windows ${a.arch === 'arm64' ? 'ARM64' : 'x64'}</strong><small>${a.arch === 'arm64' ? '骁龙等 ARM 处理器' : 'Intel 与 AMD 处理器'}</small></span><span class="package-action">下载 ZIP</span></a>`).join('\n'),
   hashes:r.assets.map(a=>`<div><dt>${esc(a.arch)}</dt><dd><code>${esc(a.sha256)}</code></dd></div>`).join('\n'),
   changes:r.changes.map(note=>'<li>'+esc(note)+'</li>').join('\n'),
   faq:previous.match(/<section class="faq\s[^>]*>[\s\S]*?<div class="faq-list">([\s\S]*?)<\/div>/)?.[1] ?? ''
@@ -27,7 +27,16 @@ const html=(await readFile(join(source,'page.html'),'utf8')).replace(/\{\{(\w+)\
 });
 verifyChannel('official', html, r);
 await mkdir(join(dist,'release'), {recursive:true});
-for (const file of ['site.css','rc100-light.webp','rc100-light-840.webp','rc100-dark.webp','rc100-dark-840.webp', ...(hasFilm?['film-poster.jpg']:[])]) {
+for (const file of ['site.css','rc100-preview-light.webp','rc100-preview-dark.webp','rc100-preview-light-detail.webp','rc100-preview-dark-detail.webp','rc100-collection-light.webp','rc100-collection-dark.webp', ...(hasFilm?['film-poster.jpg']:[])]) {
   await copyFile(join(source,file),join(dist,'release',file));
 }
 await writeFile(join(dist,'index.html'),html);
+
+// Archived HTML comes from the immutable desktop tag. Keep its links and
+// historic product content while removing the old decorative link glyphs.
+for (const file of ['history.html', '404.html']) {
+  const path = join(dist, file);
+  const previous = await readFile(path, 'utf8');
+  const updated = previous.replace(/ ?<span(?: class="download-arrow")? aria-hidden="true">[↗↓→]<\/span>|[ \t]+[↗↓→](?=<\/a>)/gu, '');
+  if (updated !== previous) await writeFile(path, updated);
+}
