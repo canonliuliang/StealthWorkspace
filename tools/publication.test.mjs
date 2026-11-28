@@ -65,3 +65,20 @@ test('a moved remote tag or different downloadable bytes prevents completion', a
     assert.equal(status.channels.github.status, 'pending');
   }
 });
+
+test('the 1.1.0 public name follows only its reviewed RC2 desktop sources', () => {
+  const reviewed = 'b3143fd17ff81c54bb64458d242166015cbf95b0';
+  const sourceNotes = '## RC2.0.0\n- Browser work.\n## RC1.1.0\n- Transfer support.';
+  const snapshot = releaseSnapshot('RC2.0.0', reviewed, record);
+  const edition = makePublicRelease(snapshot, sourceNotes);
+  assert.equal(edition.display, '1.1.0 (Preview)');
+  assert.equal(snapshot.latestPublicRelease.productVersion, edition.display);
+  assert.equal(snapshot.latestPublicRelease.tag, 'RC2.0.0');
+  assert.deepEqual(edition.changes, ['Browser work.', 'Transfer support.']);
+  assert.equal(edition.commit, reviewed);
+  for (const other of ['RC2.0.0', 'RC1.1.0']) {
+    const release = makePublicRelease(releaseSnapshot(other, commit, record), sourceNotes);
+    assert.equal(release.display, other + ' (Preview)');
+    assert.equal(release.changes.length, 1);
+  }
+});

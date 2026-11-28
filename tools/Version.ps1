@@ -45,7 +45,7 @@ if ($Action -eq 'Verify') {
 }
 $gitState = Get-GitBuildState $Root
 $numbers = Get-ProductNumbers $source.productVersion
-$display = if ($source.releaseStatus -ceq 'published') { "$($source.productVersion) (Preview)" } else { $source.productVersion }
+$display = if ($source.releaseStatus -ceq 'published') { Get-PublicDisplayVersion $source.productVersion $source.latestPublicRelease.baselineCommit } else { $source.productVersion }
 if ($Action -eq 'Show') {
     return [pscustomobject]@{ schemaVersion=1; productVersion=$source.productVersion; releaseStatus=$source.releaseStatus; displayVersion=$display;
         numericVersion=$numbers.NumericVersion; latestPublicRelease=$source.latestPublicRelease; commit=$gitState.Commit; branch=$gitState.Branch; sourceState=$gitState.SourceState }

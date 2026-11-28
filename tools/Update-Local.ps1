@@ -1,10 +1,11 @@
 param(
     [string]$CandidateDirectory,
     [string]$PublishDirectory,
+    [string]$WorkspaceRoot = (Join-Path $PSScriptRoot '..'),
     [switch]$SkipShortcuts
 )
 $ErrorActionPreference = 'Stop'
-$projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$projectRoot = (Resolve-Path -LiteralPath $WorkspaceRoot).Path
 $architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
 if (!$PublishDirectory) {
     $PublishDirectory = Join-Path $projectRoot "bin\Release\net10.0-windows10.0.26100.0\win-$architecture\publish"

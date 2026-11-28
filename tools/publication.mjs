@@ -6,9 +6,9 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { releaseIsReady } from './release-readiness.mjs';
-import { makePublicRelease, preparePublicPages, verifyChannel } from './public-pages.mjs';
+import { makePublicRelease, preparePublicPages, publicDisplayVersion, publicProductName, releaseChanges, verifyChannel } from './public-pages.mjs';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const root = resolve(process.env.STEALTH_REVIEWED_ROOT ?? resolve(dirname(fileURLToPath(import.meta.url)), '..'));
 const repo = 'canonliuliang/StealthWorkspace';
 const github = 'https://github.com/' + repo;
 const api = 'https://api.github.com/repos/' + repo;
@@ -103,7 +103,7 @@ async function readPublicRecord(version, commit, send, create, notes) {
   const marker = '<!-- reviewed-source: ' + commit + ' -->';
   if (!response && create) {
     response = await send(api + '/releases', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-      tag_name: version, target_commitish: commit, name: 'Stealth ' + version + ' (Preview)',
+      tag_name: version, target_commitish: commit, name: 'Stealth ' + publicDisplayVersion(version, commit),
       body: notes + '\n\n' + marker, draft: false, prerelease: true, make_latest: 'false'
     }) });
   }
@@ -112,13 +112,16 @@ async function readPublicRecord(version, commit, send, create, notes) {
   requireTrue(record.tag_name === version && record.html_url === releaseUrl(version) && record.draft === false && record.prerelease === true &&
     typeof record.body === 'string' && record.body.includes(marker) && Number.isFinite(Date.parse(record.published_at)),
     'The release record, reviewed baseline or real publication time is inconsistent.');
+  if (publicProductName(version, commit) !== version) {
+    requireTrue(record.name === 'Stealth ' + publicDisplayVersion(version, commit), 'GitHub release title differs from the approved public name.');
+  }
   return record;
 }
 
 export function releaseSnapshot(version, commit, record) {
   return {
     schemaVersion: 1, productVersion: version, releaseStatus: 'published',
-    latestPublicRelease: { productVersion: version, tag: version, publishedAtUtc: record.published_at, baselineCommit: commit,
+    latestPublicRelease: { productVersion: publicProductName(version, commit), tag: version, publishedAtUtc: record.published_at, baselineCommit: commit,
       channels: Object.fromEntries(Object.entries({ github: releaseUrl(version), ...sites }).map(([key, url]) =>
         [key, { status: key === 'github' ? 'verified' : 'pending', url }])) }
   };
@@ -226,7 +229,7 @@ async function main() {
   const policy = JSON.parse(await readFile(source, 'utf8'));
   checkCheckout(version, commit, mode, policy);
   if (mode === 'plan') {
-    console.log(JSON.stringify({ version, reviewedCommit: commit, changesRemote: false, channels: { github: releaseUrl(version), ...sites },
+    console.log(JSON.stringify({ version, displayVersion: publicDisplayVersion(version, commit), reviewedCommit: commit, changesRemote: false, channels: { github: releaseUrl(version), ...sites },
       steps: ['Manual dispatch with authorization', 'Record real GitHub publication time', 'Build both platforms from the reviewed tag',
         'Verify immutable public archives', 'Synchronize README, official and personal channels', 'Verify live endpoints', 'Install the exact public package and record completion'] }, null, 2));
     return;
@@ -238,7 +241,9 @@ async function main() {
     const log = await readFile(join(root, 'CHANGELOG.md'), 'utf8');
     const section = log.split(/^## /m).find(s => s.startsWith(version + ' ') || s.startsWith(version + '\n'));
     requireTrue(section, 'Missing changelog entry.');
-    const notes = section.substring(section.indexOf('\n') + 1).trim().split(/\r?\n/).filter(line => line.trimStart().startsWith('- ')).join('\n');
+    const notes = publicProductName(version, commit) === version
+      ? section.substring(section.indexOf('\n') + 1).trim().split(/\r?\n/).filter(line => line.trimStart().startsWith('- ')).join('\n')
+      : releaseChanges(log, version, commit).map(line => '- ' + line).join('\n');
     requireTrue(notes.length > 0, 'Missing release changes.');
     const record = await readPublicRecord(version, commit, request, mode === 'open', notes);
     await atomicJson(destination, releaseSnapshot(version, commit, record));
@@ -251,7 +256,7 @@ async function main() {
   requireTrue(observation.complete, 'Publication is partial. Retry the listed channels; the local product state was retained.');
   if (mode === 'record') {
     requireTrue(process.platform === 'win32', 'Complete the installation on the Windows development computer.');
-    execFileSync('pwsh', ['-NoProfile','-File',join(root,'tools','Confirm-PublicInstall.ps1'),'-Version',version,'-Commit',commit,'-Observation',report], { stdio: 'inherit' });
+    execFileSync('pwsh', ['-NoProfile','-File',join(dirname(fileURLToPath(import.meta.url)),'Confirm-PublicInstall.ps1'),'-Version',version,'-Commit',commit,'-Observation',report,'-InstallRoot',process.env.STEALTH_INSTALL_ROOT ?? root], { stdio: 'inherit' });
     const final = releaseSnapshot(version, commit, { published_at: observation.publishedAtUtc });
     final.latestPublicRelease.channels = observation.channels;
     const logPath = join(root, 'CHANGELOG.md');

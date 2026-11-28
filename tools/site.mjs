@@ -4,9 +4,9 @@ import { resolve, dirname, join, extname, relative, sep, isAbsolute } from 'node
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { expectedDownloads, releaseIsReady } from './release-readiness.mjs';
-import { archive, makePublicRelease, officialPage, preparePublicPages, verifyChannel } from './public-pages.mjs';
+import { archive, makePublicRelease, officialPage, preparePublicPages, publicProductName, verifyChannel } from './public-pages.mjs';
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = resolve(process.env.STEALTH_REVIEWED_ROOT ?? resolve(dirname(fileURLToPath(import.meta.url)), '..'));
 const root = join(repoRoot, 'website'), changelog = join(repoRoot, 'CHANGELOG.md');
 const files = ['index.html', '404.html', 'styles.css', 'app.js', '.nojekyll', 'assets'];
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { snapshot: { type: 'string' }, checksums: { type: 'string' }, dist: { type: 'string' }, port: { type: 'string' } } });
@@ -15,10 +15,11 @@ if (positionals.length > 1 || !['check','build','serve','release-ready'].include
 const policy = JSON.parse(await readFile(values.snapshot ?? join(repoRoot, 'version.json'), 'utf8'));
 const issued = policy.latestPublicRelease;
 if (!issued?.productVersion || !issued.tag || issued.channels?.github?.status !== 'verified') throw new Error('The version ledger has no verified public release.');
-if (values.snapshot && (policy.releaseStatus !== 'published' || policy.productVersion !== issued.productVersion))
+const issuedVersion = publicProductName(issued.tag, issued.baselineCommit) === issued.productVersion ? issued.tag : issued.productVersion;
+if (values.snapshot && (policy.releaseStatus !== 'published' || policy.productVersion !== issuedVersion))
   throw new Error('An explicit website snapshot must describe the actual published version.');
-const current = /^RC\d+\.\d+\.\d+$/.test(issued.productVersion);
-const snapshot = { schemaVersion: policy.schemaVersion, productVersion: issued.productVersion, releaseStatus: 'published', latestPublicRelease: issued };
+const current = /^RC\d+\.\d+\.\d+$/.test(issuedVersion);
+const snapshot = { schemaVersion: policy.schemaVersion, productVersion: issuedVersion, releaseStatus: 'published', latestPublicRelease: issued };
 const reviewed = await readFile(join(root, 'index.html'), 'utf8');
 const release = current ? makePublicRelease(snapshot, await readFile(changelog, 'utf8'), values.checksums ? await readFile(values.checksums, 'utf8') : undefined) : null;
 const html = release ? officialPage(release, reviewed) : reviewed;
@@ -27,7 +28,7 @@ const allowed = release ? [...files, 'history.html'] : files;
 async function check() {
   const releases = 'https://github.com/canonliuliang/StealthWorkspace/releases';
   for (const { tag, name } of expectedDownloads(html))
-    if (tag !== issued.tag || !['x64', 'arm64'].some(arch => name === 'Stealth-' + issued.productVersion + '-win-' + arch + '.zip'))
+    if (tag !== issued.tag || !['x64', 'arm64'].some(arch => name === 'Stealth-' + issuedVersion + '-win-' + arch + '.zip'))
       throw new Error('Website links differ from the latest verified PUBLIC release in version.json.');
   for (const url of [releases + '/tag/' + issued.tag, releases + '/download/' + issued.tag + '/SHA256SUMS.txt'])
     if (!html.includes('href="' + url + '"')) throw new Error('Missing public release link: ' + url);

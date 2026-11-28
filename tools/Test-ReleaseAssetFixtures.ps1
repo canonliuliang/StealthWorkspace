@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$')][string]$ExpectedCommit
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Version.Common.ps1')
 $ExpectedCommit = $ExpectedCommit.ToLowerInvariant()
 $source = (Resolve-Path -LiteralPath $Directory).Path
 $verify = Join-Path $PSScriptRoot 'Test-ReleaseAssets.ps1'
@@ -90,7 +91,7 @@ try {
                 }
                 'wrong-native-version' {
                     $bytes = Read-FixtureEntry $x64 'StealthWorkspace.exe'
-                    $product = if ($isRc) { "$Version (Preview)" } else { "$Version+$ExpectedCommit" }
+                    $product = if ($isRc) { Get-PublicDisplayVersion $Version $ExpectedCommit } else { "$Version+$ExpectedCommit" }
                     $needle = [Text.Encoding]::Latin1.GetString([Text.Encoding]::Unicode.GetBytes($product))
                     $at = [Text.Encoding]::Latin1.GetString($bytes).IndexOf($needle, [StringComparison]::Ordinal)
                     if ($at -lt 0) { throw 'Fixture is missing the native Windows version field.' }

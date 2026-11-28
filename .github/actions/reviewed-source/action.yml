@@ -1,0 +1,20 @@
+name: Open the reviewed source
+description: Keep the tagged desktop files separate from the dispatch commit's publication tooling
+inputs:
+  version: {description: Reviewed annotated tag, required: true}
+  commit: {description: Reviewed full commit, required: true}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        TAG: ${{ inputs.version }}
+        COMMIT: ${{ inputs.commit }}
+      run: |
+        set -eu
+        [[ "$TAG" =~ ^RC(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ && "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+        test "$(git cat-file -t "refs/tags/$TAG")" = tag
+        test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$COMMIT"
+        git merge-base --is-ancestor "$COMMIT" HEAD
+        git worktree add --detach artifacts/reviewed-source "$COMMIT"
+        echo "STEALTH_REVIEWED_ROOT=artifacts/reviewed-source" >> "$GITHUB_ENV"

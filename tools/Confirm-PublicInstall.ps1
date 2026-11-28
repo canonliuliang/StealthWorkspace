@@ -2,10 +2,11 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^RC(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$')][string]$Version,
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Commit,
-    [Parameter(Mandatory)][string]$Observation
+    [Parameter(Mandatory)][string]$Observation,
+    [string]$InstallRoot = (Join-Path $PSScriptRoot '..')
 )
 $ErrorActionPreference = 'Stop'
-$root = (Resolve-Path "$PSScriptRoot/..").Path
+$root = (Resolve-Path -LiteralPath $InstallRoot).Path
 $rid = 'win-' + [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
 $install = Join-Path $root "bin/Release/net10.0-windows10.0.26100.0/$rid/publish"
 $name = "Stealth-$Version-$rid.zip"

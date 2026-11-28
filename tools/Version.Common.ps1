@@ -50,6 +50,20 @@ function Get-VersionSource([string]$Path, [switch]$PublicationSnapshot) {
     return Confirm-VersionDeclaration $source $PublicationSnapshot.IsPresent
 }
 
+# A public edition name belongs to one immutable product tag and reviewed commit.
+function Get-PublicProductName([string]$Tag, [string]$Commit) {
+    $names = ConvertFrom-Json ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Version.PublicNames.json')))
+    $edition = $names.PSObject.Properties[$Tag]
+    if ($edition -and $edition.Value.commit -ceq $Commit) { return $edition.Value.name }
+    return $Tag
+}
+
+function Get-PublicDisplayVersion([string]$Tag, [string]$Commit) {
+    $name = Get-PublicProductName $Tag $Commit
+    if ($name -cne $Tag) { return $name }
+    return "$Tag (Preview)"
+}
+
 function Confirm-VersionDeclaration($source, [bool]$PublicationSnapshot) {
     if ($source.schemaVersion -ne 1 -or $source.releaseStatus -cnotin 'local','published') { throw 'Invalid version schema or releaseStatus.' }
     $null = Get-ProductNumbers $source.productVersion
@@ -58,7 +72,11 @@ function Confirm-VersionDeclaration($source, [bool]$PublicationSnapshot) {
         if ($source.releaseStatus -ceq 'published') { throw 'A published product requires a public release record.' }
         return $source
     }
-    if ($release.productVersion -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9.-]{0,95}\z' -or
+    $canonicalPublic = $release.productVersion
+    $publicName = Get-PublicProductName $release.tag $release.baselineCommit
+    if ($publicName -cne $release.tag -and $publicName -cne $release.productVersion) { throw 'The release name differs from the approved edition.' }
+    if ($publicName -ceq $release.productVersion) { $canonicalPublic = $release.tag }
+    if ($canonicalPublic -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9.-]{0,95}\z' -or
         $release.tag -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9./_-]{0,160}\z' -or !(Test-CommitId $release.baselineCommit)) {
         throw 'The public release record requires a product number, tag and full baseline commit.'
     }
@@ -66,16 +84,16 @@ function Confirm-VersionDeclaration($source, [bool]$PublicationSnapshot) {
     if ($release.publishedAtUtc -isnot [string] -or $release.publishedAtUtc -cnotmatch '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?Z\z' -or
         ![DateTimeOffset]::TryParse($release.publishedAtUtc, [Globalization.CultureInfo]::InvariantCulture,
             [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$instant)) { throw 'Invalid public release timestamp; use UTC ISO 8601.' }
-    if ($release.productVersion -cmatch '^RC') {
-        $publicNumbers = Get-ProductNumbers $release.productVersion
+    if ($canonicalPublic -cmatch '^RC') {
+        $publicNumbers = Get-ProductNumbers $canonicalPublic
         $current = Get-ProductNumbers $source.productVersion
         if ($publicNumbers.Version -gt $current.Version) { throw 'The local product number precedes its public release.' }
-        if ($source.releaseStatus -ceq 'local' -and $release.productVersion -ceq $source.productVersion) {
+        if ($source.releaseStatus -ceq 'local' -and $canonicalPublic -ceq $source.productVersion) {
             throw 'A local product must advance past the latest published RC.'
         }
     }
     $currentPublic = $source.releaseStatus -ceq 'published'
-    if ($currentPublic -and $source.productVersion -cne $release.productVersion) { throw 'Published state and latest public product number differ.' }
+    if ($currentPublic -and $source.productVersion -cne $canonicalPublic) { throw 'Published state and latest public product number differ.' }
     if ($currentPublic -and $source.productVersion -cne $release.tag) { throw 'A published RC requires its matching release tag.' }
     foreach ($key in 'github','official','personal','news','feed') {
         if (!$release.channels.$key) { throw "Missing release channel: $key" }

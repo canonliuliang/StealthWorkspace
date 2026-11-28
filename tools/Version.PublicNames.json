@@ -1,0 +1,9 @@
+{
+  "RC2.0.0": {
+    "commit": "b3143fd17ff81c54bb64458d242166015cbf95b0",
+    "name": "1.1.0 (Preview)",
+    "includes": [
+      "RC1.1.0"
+    ]
+  }
+}

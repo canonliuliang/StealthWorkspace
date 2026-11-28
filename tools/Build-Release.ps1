@@ -3,10 +3,11 @@ param(
     [string]$Version,
     [string]$OutputDirectory,
     [string]$VersionFile,
+    [string]$SourceRoot = (Join-Path $PSScriptRoot '..'),
     [ValidatePattern('^[0-9a-f]{40}$')][string]$ExpectedCommit
 )
 $ErrorActionPreference = 'Stop'
-$repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$repoRoot = (Resolve-Path -LiteralPath $SourceRoot).Path
 $coordination = [IO.Directory]::CreateDirectory((Join-Path $repoRoot 'artifacts')).FullName
 try { $lease = [IO.File]::Open((Join-Path $coordination '.package-build.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
 catch [IO.IOException] { throw 'A package build already owns this worktree. Reuse its verified result or run this build in a separate worktree.' }
@@ -48,6 +49,7 @@ try {
         $platform = if ($Runtime -eq 'win-arm64') { 'ARM64' } else { 'x64' }
         $projectFile = Join-Path $repoRoot 'StealthWorkspace.csproj'
         $publishOptions = @('-r', $Runtime, "-p:Platform=$platform", '--self-contained', 'true', '-p:ContinuousIntegrationBuild=true', '-p:DebugType=none', '-p:DebugSymbols=false', '--nologo')
+        $publishOptions += "-p:_VersionCommand=$PSScriptRoot/Version.ps1"
         if ($VersionFile) { $publishOptions += "-p:StealthVersionFile=$declaration" }
         & dotnet publish $projectFile -c Release @publishOptions -o $appRoot
         if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
@@ -67,7 +69,7 @@ try {
         & dotnet publish $projectFile -c CoreValidation @publishOptions -o $validationRoot
         if ($LASTEXITCODE -ne 0) { throw 'Core validation publish failed.' }
         & (Join-Path $PSScriptRoot 'Test-Core.ps1') -PublishDirectory $validationRoot -OutputPath (Join-Path $stage 'core-tests.txt')
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Install-Shortcuts.ps1') -Destination $appRoot
+        Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/Install-Shortcuts.ps1') -Destination $appRoot
         Copy-Item -LiteralPath (Join-Path $repoRoot 'docs/INSTALL.md') -Destination (Join-Path $appRoot 'START-HERE.md')
         Copy-Item -LiteralPath (Join-Path $repoRoot 'docs/PRIVACY.md') -Destination (Join-Path $appRoot 'PRIVACY.md')
         if (!(Test-Path -LiteralPath (Join-Path $appRoot 'CHANGELOG.md') -PathType Leaf)) { throw 'Generated version-specific changelog is missing.' }

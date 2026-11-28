@@ -1,4 +1,5 @@
 import { cp, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,6 +15,26 @@ const lines = values => values.join('\n');
 const endLine = value => value.trimEnd() + '\n';
 const fixed = (ok, message) => { if (!ok) throw new Error(message); };
 const between = (name, html) => `<!-- stealth-public:${name}:start -->\n${html}\n<!-- stealth-public:${name}:end -->`;
+
+const publicEditions = JSON.parse(readFileSync(new URL('./Version.PublicNames.json', import.meta.url), 'utf8'));
+
+function publicEdition(tag, commit) {
+  const edition = publicEditions[tag];
+  return edition?.commit === commit ? edition : undefined;
+}
+
+export function publicProductName(tag, commit) {
+  return publicEdition(tag, commit)?.name ?? tag;
+}
+
+export function publicDisplayVersion(tag, commit) {
+  return publicEdition(tag, commit)?.name ?? tag + ' (Preview)';
+}
+
+export function releaseChanges(markdown, tag, commit) {
+  const included = publicEdition(tag, commit)?.includes ?? [];
+  return [tag, ...included].flatMap(version => changes(markdown, version));
+}
 
 function changes(markdown, version) {
   const notes = [];
@@ -33,7 +54,7 @@ function changes(markdown, version) {
 export function makePublicRelease(snapshot, changelog, sums) {
   const { productVersion: version, latestPublicRelease: published } = snapshot;
   fixed(snapshot.schemaVersion === 1 && snapshot.releaseStatus === 'published' && versionPattern.test(version) &&
-    published?.productVersion === version && published.tag === version, 'Expected the published snapshot for one RC version');
+    published?.tag === version && published.productVersion === publicProductName(version, published.baselineCommit), 'Expected the published snapshot for one RC version');
   fixed(/^[0-9a-f]{40}$/.test(published.baselineCommit), 'Missing verified source commit');
   fixed(typeof published.publishedAtUtc === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?Z$/.test(published.publishedAtUtc) &&
     !Number.isNaN(Date.parse(published.publishedAtUtc)) && !Number.isNaN(Date.parse(published.publishedAtUtc.slice(0, 10))), 'Missing UTC publication time');
@@ -60,9 +81,9 @@ export function makePublicRelease(snapshot, changelog, sums) {
   }
   const slug = 'stealth-' + version.toLowerCase().replaceAll('.', '-');
   return {
-    version, display: version + ' (Preview)', commit: published.baselineCommit, publishedAtUtc: published.publishedAtUtc,
+    version, display: publicDisplayVersion(version, published.baselineCommit), commit: published.baselineCommit, publishedAtUtc: published.publishedAtUtc,
     dateLabel: time.toISOString().slice(0, 10), rssDate: time.toUTCString(), urls, assets, checksumsUrl: downloadRoot + 'SHA256SUMS.txt',
-    anchor: slug, newsUrl: urls.news + '#' + slug, changes: changes(changelog, version)
+    anchor: slug, newsUrl: urls.news + '#' + slug, changes: releaseChanges(changelog, version, published.baselineCommit)
   };
 }
 
@@ -142,6 +163,10 @@ function keepNews(previous, r, content) {
 
 function newerVersion(previous, r) {
   const candidate = [...previous.matchAll(/\bRC(\d+)\.(\d+)\.(\d+)(?= \(Preview\)|:start -->)/g)].map(m => m.slice(1).map(BigInt));
+  const displayNames = [...previous.matchAll(/(?<![\w.])(\d+\.\d+\.\d+ \(Preview\))/g)].map(match => match[1]);
+  for (const [tag, edition] of Object.entries(publicEditions)) {
+    if (displayNames.includes(edition.name)) candidate.push(tag.slice(2).split('.').map(BigInt));
+  }
   const expected = r.version.slice(2).split('.').map(BigInt);
   return candidate.some(parts => {
     for (let i = 0; i < 3; i++) if (parts[i] !== expected[i]) return parts[i] > expected[i];
@@ -161,6 +186,7 @@ export function guardLiveRelease(version, site, readme) {
   fixed(lead && /最新公开版本/.test(lead), 'Cannot identify the live README release banner');
   for (const heading of [title, lead]) {
     // Only the public title/banner is authoritative. Later prose can mention other versions.
+    fixed(!newerVersion(heading, { version }), 'A newer RC is already public; deployment stopped');
     const names = heading.match(/\bRC\d+\.\d+\.\d+\b/g) ?? [];
     fixed(!heading.includes('RC') || names.length > 0, 'Unrecognized release name in a public header');
     for (const name of names) {

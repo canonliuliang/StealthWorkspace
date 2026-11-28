@@ -41,7 +41,7 @@ function Test-PackageBinary($entry, [string]$machine, [switch]$CheckAssembly, [b
             $win = @(Read-PeWindowsVersion $pe)
             $fileVersion = $win[0].FileVersion
             foreach ($record in $win) {
-                $product = if ($ManifestBytes) { "$Version (Preview)" } elseif ($ExpectedCommit) { "$Version+$ExpectedCommit" } else { $record.ProductVersion.Split('+')[0] }
+                $product = if ($ManifestBytes) { $publicDisplay } elseif ($ExpectedCommit) { "$Version+$ExpectedCommit" } else { $record.ProductVersion.Split('+')[0] }
                 if ((!$ExpectedCommit -and !$ManifestBytes -and $product -cne $Version) -or
                     (($ExpectedCommit -or $ManifestBytes) -and $record.ProductVersion -cne $product) -or
                     $record.FileVersion -cne $fileVersion -or $record.FixedFileVersion -cne $fileVersion -or
@@ -71,7 +71,7 @@ function Test-PackageBinary($entry, [string]$machine, [switch]$CheckAssembly, [b
                 $value = $metadata.GetBlobReader($attribute.Value)
                 if ($value.ReadUInt16() -ne 1) { throw 'Invalid assembly version attribute' }
                 $actual = $value.ReadSerializedString()
-                $identityMatches = if ($ManifestBytes) { $actual -ceq "$Version (Preview)" } else {
+                $identityMatches = if ($ManifestBytes) { $actual -ceq $publicDisplay } else {
                     $actual.Split('+')[0] -ceq $Version -and (!$ExpectedCommit -or $actual -ieq "$Version+$ExpectedCommit")
                 }
                 if (!$identityMatches) {
@@ -86,6 +86,7 @@ function Test-PackageBinary($entry, [string]$machine, [switch]$CheckAssembly, [b
 
 $root = (Resolve-Path -LiteralPath $Directory).Path
 $newSeries = $Version.StartsWith('RC', [StringComparison]::Ordinal)
+$publicDisplay = Get-PublicDisplayVersion $Version $ExpectedCommit
 if ($newSeries) { $numbers = Get-ProductNumbers $Version; if (!$ExpectedCommit) { throw 'Public RC archives require a reviewed source commit.' } }
 $priorIdentity = $null
 $manifest = @(Get-Content -LiteralPath (Join-Path $root 'SHA256SUMS.txt'))
@@ -120,7 +121,7 @@ foreach ($runtime in 'win-x64', 'win-arm64') {
             $manifestBytes = Read-PackageBytes $entry 131072
             $identity = ConvertFrom-VersionJson ($strictUtf8.GetString($manifestBytes).TrimStart([char]0xFEFF))
             if (!$ExpectedCommit -or $identity.commit -cne $ExpectedCommit -or $identity.latestPublicRelease.baselineCommit -cne $ExpectedCommit -or
-                $identity.productVersion -cne $Version -or $identity.displayVersion -cne "$Version (Preview)" -or $identity.releaseStatus -cne 'published' -or
+                $identity.productVersion -cne $Version -or $identity.displayVersion -cne $publicDisplay -or $identity.releaseStatus -cne 'published' -or
                 $identity.runtimeIdentifier -cne $runtime -or $identity.sourceState -cne 'clean' -or $identity.configuration -cne 'Release' -or
                 $identity.buildId -cnotmatch '^[0-9a-f]{32}\z' -or $identity.numericVersion -cne $numbers.NumericVersion -or
                 $identity.latestPublicRelease.tag -cne $Version -or $identity.builtAtUtc -cnotmatch 'Z\z') { throw 'Public build differs from the expected version or commit.' }

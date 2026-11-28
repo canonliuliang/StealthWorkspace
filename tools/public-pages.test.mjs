@@ -147,6 +147,7 @@ test('unknown personal templates give actionable material and exit 3 with their 
 });
 
 test('deployment cannot downgrade a newer official title or README banner', async () => {
+  assert.throws(() => guardLiveRelease('RC1.1.0', '<title>Stealth 1.1.0 (Preview)</title>', '<!-- public-release:start -->最新公开版本 RC1.0.0 (Preview)<!-- public-release:end -->'), /newer RC/);
   const heading = version => '<html><head><title>Stealth ' + version + ' · Windows 私密浏览器</title></head><body>历史资料 RC20.0.0</body></html>';
   const banner = version => '<!-- public-release:start -->\n**最新公开版本 · [' + version + '](https://example.test)**\n历史 RC20.0.0\n<!-- public-release:end -->';
   const latest = 'RC1.0.10 (Preview)';

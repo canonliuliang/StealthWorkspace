@@ -28,7 +28,7 @@ function Confirm-Artifact([string]$Directory, $Source, [string]$Head, [bool]$Cle
     }
     $data = $embedded.Data
     $numbers = Get-ProductNumbers $Source.productVersion
-    $display = if ($Source.releaseStatus -ceq 'published') { "$($Source.productVersion) (Preview)" } else { $Source.productVersion }
+    $display = if ($Source.releaseStatus -ceq 'published') { Get-PublicDisplayVersion $Source.productVersion $Source.latestPublicRelease.baselineCommit } else { $Source.productVersion }
     if ($data.schemaVersion -ne 1 -or $data.productVersion -cne $Source.productVersion -or
         $data.releaseStatus -cne $Source.releaseStatus -or $data.displayVersion -cne $display -or
         $data.numericVersion -cne $numbers.NumericVersion -or $embedded.AssemblyVersion -cne $numbers.NumericVersion) {

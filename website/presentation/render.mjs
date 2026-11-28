@@ -6,7 +6,7 @@ const [dist, snapshot, sums] = process.argv.slice(2);
 if (!dist || !snapshot || !sums) throw Error('Expected the generated site directory, release snapshot and public checksums.');
 const source = dirname(fileURLToPath(import.meta.url));
 const { makePublicRelease, verifyChannel } = await import(pathToFileURL(resolve('tools/public-pages.mjs')).href);
-const r = makePublicRelease(JSON.parse(await readFile(snapshot, 'utf8')), await readFile('CHANGELOG.md', 'utf8'), await readFile(sums, 'utf8'));
+const r = makePublicRelease(JSON.parse(await readFile(snapshot, 'utf8')), await readFile(join(process.env.STEALTH_REVIEWED_ROOT ?? '.', 'CHANGELOG.md'), 'utf8'), await readFile(sums, 'utf8'));
 const previous = await readFile(join(dist, 'index.html'), 'utf8');
 const project = 'https://github.com/canonliuliang/StealthWorkspace';
 const esc = text => String(text).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch]);

@@ -26,10 +26,12 @@ jobs:
           [[ "$REVIEWED" =~ ^[0-9a-f]{40}$ ]]
           [[ "$APPROVAL" == "PUBLISH $RELEASE_PRODUCT_VERSION@$REVIEWED" ]]
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with: {ref: 'refs/tags/${{ inputs.version }}', fetch-depth: 0, persist-credentials: false}
+        with: {ref: '${{ github.sha }}', fetch-depth: 0, persist-credentials: false}
+      - uses: ./.github/actions/reviewed-source
+        with: {version: '${{ inputs.version }}', commit: '${{ inputs.reviewed_commit }}'}
       - name: Verify reviewed source, recorded local tag and default branch ancestry
         run: |
-          test "$(git rev-parse HEAD)" = "$REVIEWED"
+          test "$(git -C "$STEALTH_REVIEWED_ROOT" rev-parse HEAD)" = "$REVIEWED"
           git merge-base --is-ancestor "$REVIEWED" origin/main
           node tools/publication.mjs plan --version "$RELEASE_PRODUCT_VERSION" --commit "$REVIEWED"
           node --test tools/publication.test.mjs tools/public-pages.test.mjs tools/release-readiness.test.mjs
@@ -39,7 +41,9 @@ jobs:
     permissions: {contents: write}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with: {ref: 'refs/tags/${{ inputs.version }}', fetch-depth: 0, persist-credentials: false}
+        with: {ref: '${{ github.sha }}', fetch-depth: 0, persist-credentials: false}
+      - uses: ./.github/actions/reviewed-source
+        with: {version: '${{ inputs.version }}', commit: '${{ inputs.reviewed_commit }}'}
       - name: Open or resume the approved GitHub release
         env: {GH_TOKEN: '${{ github.token }}'}
         run: node tools/publication.mjs open --version "$RELEASE_PRODUCT_VERSION" --commit "$REVIEWED" --authorization "$APPROVAL" --output "$RUNNER_TEMP/snapshot.json"
@@ -61,9 +65,12 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with: {ref: 'refs/tags/${{ inputs.version }}', fetch-depth: 0, persist-credentials: false}
+        with: {ref: '${{ github.sha }}', fetch-depth: 0, persist-credentials: false}
+      - uses: ./.github/actions/reviewed-source
+        with: {version: '${{ inputs.version }}', commit: '${{ inputs.reviewed_commit }}'}
       - name: Read the reviewed SDK version
         id: sdk
+        working-directory: artifacts/reviewed-source
         shell: pwsh
         run: '"version=" + (Get-Content global.json -Raw | ConvertFrom-Json).sdk.version >> $env:GITHUB_OUTPUT'
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
@@ -73,6 +80,7 @@ jobs:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: {name: publication-snapshot, path: '${{ runner.temp }}/publication'}
       - name: Verify the locked SDK and restore the reviewed dependencies
+        working-directory: artifacts/reviewed-source
         shell: pwsh
         env: {TARGET_RUNTIME: '${{ matrix.runtime }}'}
         run: |
@@ -83,7 +91,7 @@ jobs:
       - name: Produce and test the native package from the reviewed source
         shell: pwsh
         env: {TARGET_RUNTIME: '${{ matrix.runtime }}'}
-        run: ./tools/Build-Release.ps1 -Runtime $env:TARGET_RUNTIME -ExpectedCommit $env:REVIEWED -VersionFile "$env:RUNNER_TEMP/publication/snapshot.json" -OutputDirectory artifacts/candidate
+        run: ./tools/Build-Release.ps1 -SourceRoot $env:STEALTH_REVIEWED_ROOT -Runtime $env:TARGET_RUNTIME -ExpectedCommit $env:REVIEWED -VersionFile "$env:RUNNER_TEMP/publication/snapshot.json" -OutputDirectory artifacts/candidate
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: reviewed-${{ matrix.runtime }}
@@ -100,7 +108,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with: {ref: 'refs/tags/${{ inputs.version }}', fetch-depth: 0, persist-credentials: false}
+        with: {ref: '${{ github.sha }}', fetch-depth: 0, persist-credentials: false}
+      - uses: ./.github/actions/reviewed-source
+        with: {version: '${{ inputs.version }}', commit: '${{ inputs.reviewed_commit }}'}
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: {pattern: 'reviewed-*', path: 'artifacts/reviewed'}
       - shell: pwsh
@@ -112,7 +122,9 @@ jobs:
     permissions: {contents: write}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with: {ref: 'refs/tags/${{ inputs.version }}', fetch-depth: 0, persist-credentials: false}
+        with: {ref: '${{ github.sha }}', fetch-depth: 0, persist-credentials: false}
+      - uses: ./.github/actions/reviewed-source
+        with: {version: '${{ inputs.version }}', commit: '${{ inputs.reviewed_commit }}'}
       - env: {GH_TOKEN: '${{ github.token }}'}
         run: node tools/publication.mjs readme --version "$RELEASE_PRODUCT_VERSION" --commit "$REVIEWED" --authorization "$APPROVAL"
   official:
@@ -130,14 +142,16 @@ jobs:
       HAS_PERSONAL_SITE: ${{ secrets.PERSONAL_SITE_TOKEN != '' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with: {ref: 'refs/tags/${{ inputs.version }}', fetch-depth: 0, persist-credentials: false}
+        with: {ref: '${{ github.sha }}', fetch-depth: 0, persist-credentials: false}
+      - uses: ./.github/actions/reviewed-source
+        with: {version: '${{ inputs.version }}', commit: '${{ inputs.reviewed_commit }}'}
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: {name: publication-snapshot, path: '${{ runner.temp }}/publication'}
       - name: Prepare verified download, news and RSS materials
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |
           gh release download "$RELEASE_PRODUCT_VERSION" -p SHA256SUMS.txt -D "$RUNNER_TEMP/publication"
-          node tools/public-pages.mjs --snapshot "$RUNNER_TEMP/publication/snapshot.json" --checksums "$RUNNER_TEMP/publication/SHA256SUMS.txt" --changelog CHANGELOG.md --materials artifacts/materials
+          node tools/public-pages.mjs --snapshot "$RUNNER_TEMP/publication/snapshot.json" --checksums "$RUNNER_TEMP/publication/SHA256SUMS.txt" --changelog "$STEALTH_REVIEWED_ROOT/CHANGELOG.md" --materials artifacts/materials
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with: {name: personal-publication-materials, path: artifacts/materials, retention-days: 14, overwrite: true}
       - name: Check out the explicitly configured personal site
@@ -150,7 +164,7 @@ jobs:
       - name: Update only integrated personal site templates
         if: env.HAS_PERSONAL_SITE == 'true'
         run: |
-          node tools/public-pages.mjs --snapshot "$RUNNER_TEMP/publication/snapshot.json" --checksums "$RUNNER_TEMP/publication/SHA256SUMS.txt" --changelog CHANGELOG.md --personal-root artifacts/personal-site --materials artifacts/materials
+          node tools/public-pages.mjs --snapshot "$RUNNER_TEMP/publication/snapshot.json" --checksums "$RUNNER_TEMP/publication/SHA256SUMS.txt" --changelog "$STEALTH_REVIEWED_ROOT/CHANGELOG.md" --personal-root artifacts/personal-site --materials artifacts/materials
           cd artifacts/personal-site
           git add -u
           if ! git diff --cached --quiet; then
@@ -166,7 +180,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with: {ref: 'refs/tags/${{ inputs.version }}', fetch-depth: 0, persist-credentials: false}
+        with: {ref: '${{ github.sha }}', fetch-depth: 0, persist-credentials: false}
+      - uses: ./.github/actions/reviewed-source
+        with: {version: '${{ inputs.version }}', commit: '${{ inputs.reviewed_commit }}'}
       - name: Verify live endpoints and both downloaded ZIP files
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |

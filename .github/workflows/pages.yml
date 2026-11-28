@@ -47,9 +47,11 @@ jobs:
           [[ "$REVIEWED_COMMIT" =~ ^[0-9a-f]{40}$ && "$AUTHORIZATION" == "PUBLISH $RELEASE_VERSION@$REVIEWED_COMMIT" ]]
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: refs/tags/${{ inputs.version }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - uses: ./.github/actions/reviewed-source
+        with: {version: '${{ inputs.version }}', commit: '${{ inputs.reviewed_commit }}'}
       - name: Read the live release and verify both downloads against the published digests
         env:
           GH_TOKEN: ${{ github.token }}
@@ -70,7 +72,7 @@ jobs:
         run: |
           set -eu
           node tools/site.mjs build --snapshot "$RUNNER_TEMP/stealth-site-snapshot.json" --checksums "$RUNNER_TEMP/stealth-site-SHA256SUMS.txt" --dist "$RUNNER_TEMP/stealth-pages"
-          node tools/public-pages.mjs --snapshot "$RUNNER_TEMP/stealth-site-snapshot.json" --changelog CHANGELOG.md --checksums "$RUNNER_TEMP/stealth-site-SHA256SUMS.txt" --verify-channel official --page "$RUNNER_TEMP/stealth-pages/index.html"
+          node tools/public-pages.mjs --snapshot "$RUNNER_TEMP/stealth-site-snapshot.json" --changelog "$STEALTH_REVIEWED_ROOT/CHANGELOG.md" --checksums "$RUNNER_TEMP/stealth-site-SHA256SUMS.txt" --verify-channel official --page "$RUNNER_TEMP/stealth-pages/index.html"
       - name: Add the original RC1 film to its public download page
         if: inputs.version == 'RC1.0.0'
         shell: bash
@@ -82,17 +84,10 @@ jobs:
           name=Stealth-RC1.0.0-Fluent-1080p60.mp4
           gh release download "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$output"
           echo "ae00cd545bf117f55d3183035607deaa69d725f600be2126f4ab801760979bc4  $output/$name" | sha256sum --check
-      - name: Check out the website presentation for this deployment
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          ref: ${{ github.sha }}
-          path: artifacts/site-presentation
-          sparse-checkout: website/presentation
-          persist-credentials: false
       - name: Render the responsive download page from the verified release
         shell: bash
         run: |
-          node artifacts/site-presentation/website/presentation/render.mjs "$RUNNER_TEMP/stealth-pages" "$RUNNER_TEMP/stealth-site-snapshot.json" "$RUNNER_TEMP/stealth-site-SHA256SUMS.txt"
+          node website/presentation/render.mjs "$RUNNER_TEMP/stealth-pages" "$RUNNER_TEMP/stealth-site-snapshot.json" "$RUNNER_TEMP/stealth-site-SHA256SUMS.txt"
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
           path: ${{ runner.temp }}/stealth-pages
@@ -111,8 +106,10 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ inputs.reviewed_commit }}
-          sparse-checkout: tools/public-pages.mjs
+          ref: ${{ github.sha }}
+          sparse-checkout: |
+            tools/public-pages.mjs
+            tools/Version.PublicNames.json
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Prevent an older retry from replacing a newer live release

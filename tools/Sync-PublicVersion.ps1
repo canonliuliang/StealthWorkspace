@@ -3,10 +3,13 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^RC(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$')][string]$Version,
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Commit,
     [Parameter(Mandatory,ParameterSetName='Publish')][string]$Authorization,
-    [Parameter(Mandatory,ParameterSetName='Repair')][switch]$RepairVerified
+    [Parameter(Mandatory,ParameterSetName='Repair')][switch]$RepairVerified,
+    [string]$SourceRoot = (Join-Path $PSScriptRoot '..'),
+    [string]$InstallRoot = $SourceRoot
 )
 $ErrorActionPreference = 'Stop'
-$root = (Resolve-Path "$PSScriptRoot/..").Path
+$root = (Resolve-Path -LiteralPath $SourceRoot).Path
+$installRoot = (Resolve-Path -LiteralPath $InstallRoot).Path
 $policy = Get-Content -LiteralPath (Join-Path $root 'version.json') -Raw | ConvertFrom-Json
 $head = git -C $root rev-parse HEAD
 $changes = @(git -C $root status --porcelain --untracked-files=normal)
@@ -17,17 +20,26 @@ if ((!$RepairVerified -and $Authorization -cne "PUBLISH $Version@$Commit") -or (
 if ($policy.productVersion -cne $Version -or (git -C $root rev-parse "refs/tags/$Version^{commit}") -cne $Commit -or
     (!$retryState -and ($head -cne $Commit -or $changes.Count)) -or
     ($retryState -and ($changes | Where-Object { $_ -notmatch '^ M (version\.json|CHANGELOG\.md)$' }))) { throw 'Use the reviewed worktree, with no pending product changes.' }
-$run = Join-Path $root ('artifacts/publications/' + $Version + '/' + [guid]::NewGuid().ToString('N'))
+$run = Join-Path $installRoot ('artifacts/publications/' + $Version + '/' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($run)
 $argsForRelease = @('--version',$Version,'--commit',$Commit)
 function Invoke-Publication([string[]]$Arguments) {
-    & node (Join-Path $PSScriptRoot 'publication.mjs') @Arguments
-    if ($LASTEXITCODE) { throw 'The public channel or installed build verification did not pass. See the per-channel report.' }
+    $priorSource = $env:STEALTH_REVIEWED_ROOT
+    $priorInstall = $env:STEALTH_INSTALL_ROOT
+    try {
+        $env:STEALTH_REVIEWED_ROOT = $root
+        $env:STEALTH_INSTALL_ROOT = $installRoot
+        & node (Join-Path $PSScriptRoot 'publication.mjs') @Arguments
+        if ($LASTEXITCODE) { throw 'The public channel or installed build verification did not pass. See the per-channel report.' }
+    } finally {
+        $env:STEALTH_REVIEWED_ROOT = $priorSource
+        $env:STEALTH_INSTALL_ROOT = $priorInstall
+    }
 }
 $report = Join-Path $run 'channels.json'
 Invoke-Publication (@('verify') + $argsForRelease + @('--output',$report))
 $rid = 'win-' + [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
-$cache = Join-Path $root "artifacts/published/$Version"
+$cache = Join-Path $installRoot "artifacts/published/$Version"
 [void][IO.Directory]::CreateDirectory($cache)
 $remote = "https://github.com/canonliuliang/StealthWorkspace/releases/download/$Version"
 $observed = (Get-Content -LiteralPath $report -Raw | ConvertFrom-Json).archiveSha256
@@ -51,7 +63,7 @@ foreach ($name in $archives + 'SHA256SUMS.txt') {
 & (Join-Path $PSScriptRoot 'Test-ReleaseAssets.ps1') -Directory $cache -Version $Version -ExpectedCommit $Commit
 $needsInstall = $true
 if ($retryState) {
-    try { & "$PSScriptRoot/Confirm-PublicInstall.ps1" -Version $Version -Commit $Commit -Observation $report; $needsInstall = $false }
+    try { & "$PSScriptRoot/Confirm-PublicInstall.ps1" -Version $Version -Commit $Commit -Observation $report -InstallRoot $installRoot; $needsInstall = $false }
     catch { Write-Output 'Restoring the reviewed public program files from the verified archive.' }
 }
 if ($needsInstall) {
@@ -60,8 +72,8 @@ if ($needsInstall) {
     $candidate = Join-Path $run 'candidate'
     [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $cache "Stealth-$Version-$rid.zip"), $candidate)
     try {
-        & (Join-Path $PSScriptRoot 'Version.ps1') -Action Verify -ArtifactDirectory $candidate -ExpectedHead $Commit -RequireClean -VersionFile $snapshot | Out-Null
-        & (Join-Path $PSScriptRoot 'Update-Local.ps1') -CandidateDirectory $candidate -SkipShortcuts
+        & (Join-Path $PSScriptRoot 'Version.ps1') -Action Verify -Root $root -ArtifactDirectory $candidate -ExpectedHead $Commit -RequireClean -VersionFile $snapshot | Out-Null
+        & (Join-Path $PSScriptRoot 'Update-Local.ps1') -CandidateDirectory $candidate -WorkspaceRoot $installRoot -SkipShortcuts
     } finally {
         $actual = (Resolve-Path -LiteralPath $candidate).Path
         if ([IO.Path]::GetDirectoryName($actual) -ne $run -or (Split-Path $actual -Leaf) -ne 'candidate' -or
@@ -71,7 +83,7 @@ if ($needsInstall) {
     }
 }
 if ($RepairVerified) {
-    & "$PSScriptRoot/Confirm-PublicInstall.ps1" -Version $Version -Commit $Commit -Observation $report
+    & "$PSScriptRoot/Confirm-PublicInstall.ps1" -Version $Version -Commit $Commit -Observation $report -InstallRoot $installRoot
     return
 }
 Invoke-Publication (@('record') + $argsForRelease + @('--authorization',$Authorization,'--output',$report))

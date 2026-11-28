@@ -6,8 +6,10 @@ param(
     [Parameter(Mandatory)][string]$BuiltDirectory
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Version.Common.ps1')
 $repo = 'canonliuliang/StealthWorkspace'
-if ($Authorization -cne "PUBLISH $Version@$Commit" -or (git rev-parse HEAD) -cne $Commit -or (git rev-parse "refs/tags/$Version^{commit}") -cne $Commit) {
+$sourceRoot = if ($env:STEALTH_REVIEWED_ROOT) { $env:STEALTH_REVIEWED_ROOT } else { '.' }
+if ($Authorization -cne "PUBLISH $Version@$Commit" -or (git -C $sourceRoot rev-parse HEAD) -cne $Commit -or (git -C $sourceRoot rev-parse "refs/tags/$Version^{commit}") -cne $Commit) {
     throw 'The publication authorization or checked-out version differs from the reviewed source.'
 }
 $built = (Resolve-Path -LiteralPath $BuiltDirectory).Path
@@ -39,8 +41,14 @@ try {
         if (Compare-Object $sums @(Get-Content -LiteralPath $checksum) -CaseSensitive) { throw 'Published checksum disagreement. Existing downloads have been preserved.' }
     } else { $sums | Set-Content -LiteralPath $checksum -Encoding ascii; $missing += 'SHA256SUMS.txt' }
     & "$PSScriptRoot/Test-ReleaseAssetFixtures.ps1" -Directory $run -Version $Version -ExpectedCommit $Commit
+    $publicName = Get-PublicProductName $Version $Commit
     foreach ($name in $missing) {
-        gh release upload $Version (Join-Path $run $name) --repo $repo
+        $asset = Join-Path $run $name
+        if ($publicName -cne $Version -and $name -match '-win-(x64|arm64)\.zip$') {
+            $arch = if ($Matches[1] -eq 'arm64') { 'ARM64' } else { 'x64' }
+            $asset += "#Stealth $publicName - Windows $arch.zip"
+        }
+        gh release upload $Version $asset --repo $repo
         if ($LASTEXITCODE) { throw "Upload interrupted at $name. Retry the same reviewed release." }
     }
     $received = Join-Path ([IO.Path]::GetTempPath()) ('stealth-public-download-' + [guid]::NewGuid().ToString('N'))
