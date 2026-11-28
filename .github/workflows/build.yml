@@ -40,7 +40,24 @@ jobs:
         shell: pwsh
         env:
           TARGET_RUNTIME: ${{ matrix.runtime }}
-        run: ./tools/Build-Release.ps1 -Runtime $env:TARGET_RUNTIME -OutputDirectory "artifacts/ci/$env:TARGET_RUNTIME"
+        run: |
+          $build = @{ Runtime = $env:TARGET_RUNTIME; OutputDirectory = "artifacts/ci/$env:TARGET_RUNTIME" }
+          $policy = Get-Content version.json -Raw | ConvertFrom-Json
+          if ($policy.releaseStatus -eq 'published') {
+            $reviewed = $policy.latestPublicRelease.baselineCommit
+            if ($reviewed -notmatch '^[a-f0-9]{40}$' -or (git rev-parse "refs/tags/$($policy.productVersion)^{commit}") -cne $reviewed) { throw 'Published tag and ledger differ.' }
+            git merge-base --is-ancestor $reviewed HEAD
+            if ($LASTEXITCODE) { throw 'Published source is not an ancestor of this checkout.' }
+            $changes = git diff --name-only --no-renames $reviewed HEAD
+            $product = $changes | Where-Object { $_ -cnotmatch '^(version\.json|CHANGELOG\.md|README\.md|website/.*|docs/releases/.*|\.github/workflows/(build|pages|publish)\.yml)$' }
+            if ($product) { throw "Prepare a new local version for product changes: $product" }
+            $build.VersionFile = Join-Path $env:RUNNER_TEMP 'public-ledger.json'
+            Copy-Item -LiteralPath version.json -Destination $build.VersionFile
+            git checkout --detach $reviewed
+            if ($LASTEXITCODE) { throw 'Cannot check out reviewed source.' }
+            $build.ExpectedCommit = $reviewed
+          }
+          ./tools/Build-Release.ps1 @build
       - name: Preserve the test report
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
