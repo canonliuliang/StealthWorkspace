@@ -30,12 +30,13 @@
       </Button>
       <Border x:Name="BackupSection" Visibility="Collapsed" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
         <StackPanel Spacing="10">
-          <TextBlock Text="保险箱备份与恢复" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
-          <TextBlock Text="备份包含加密媒体与索引，不导出明文。仅限原 Windows 用户恢复，重装系统或换机后可能无法使用。恢复入口位于首次设置页面，已有保险箱不会被覆盖。" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}" />
+          <TextBlock Text="保险箱备份与换机" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+          <TextBlock Text="本机备份需要原 Windows 账户。换机包可在新电脑的首次设置页面恢复保险箱、收藏和标签组，网站需要重新登录。" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}" />
           <StackPanel Orientation="Horizontal" Spacing="8">
             <Button x:Name="BackupButton" Content="创建加密备份" Click="Backup_Click" />
-            <Button x:Name="VerifyBackupButton" Content="检查备份完整性" Click="VerifyBackup_Click" />
+            <Button x:Name="TransferButton" Content="创建换机迁移包" Click="Backup_Click" />
           </StackPanel>
+          <Button x:Name="VerifyBackupButton" Content="检查备份或迁移包" Click="VerifyBackup_Click" />
         </StackPanel>
       </Border>
       <!-- GROUP 1: 硬件防窥与显示保护 -->

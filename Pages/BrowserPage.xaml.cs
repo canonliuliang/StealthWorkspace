@@ -78,6 +78,7 @@ public sealed partial class BrowserPage : Page
         // being torn down. Only the first run releases the tabs.
         if (_isUnloading) return;
         _isUnloading = true;
+        SessionNotice.IsOpen = false;
 
         try
         {

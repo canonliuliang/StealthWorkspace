@@ -809,6 +809,17 @@ public sealed partial class VaultPage : Page
         SetBusy(true);
         try
         {
+            var vault = VaultService.Instance;
+            long epoch = vault.CollectionEpoch;
+            var photos = items.Where(item => item.MediaType == "Image").ToArray();
+            bool stripMetadata = false;
+            if (photos.Length > 0)
+            {
+                var choice = await ChoosePhotoExportAsync(photos, items.Count, epoch);
+                if (!_loaded || vault.CollectionEpoch != epoch || choice == ContentDialogResult.None) return;
+                stripMetadata = choice == ContentDialogResult.Primary;
+                if (stripMetadata) items = photos;
+            }
             string? destination;
             if (toFolder)
             {
@@ -821,17 +832,17 @@ public sealed partial class VaultPage : Page
             else
             {
                 var item = items[0];
-                string extension = string.IsNullOrEmpty(item.FileExtension) ? ".bin" : item.FileExtension;
+                string extension = stripMetadata ? ".png" : string.IsNullOrEmpty(item.FileExtension) ? ".bin" : item.FileExtension;
                 var picker = new FileSavePicker(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(MainWindow.CurrentHandle))
                 {
                     SuggestedStartLocation = PickerLocationId.Downloads,
-                    SuggestedFileName = item.OriginalFileName,
+                    SuggestedFileName = stripMetadata ? PhotoExport.CopyName(item.OriginalFileName) : item.OriginalFileName,
                     DefaultFileExtension = extension
                 };
-                picker.FileTypeChoices.Add("原媒体格式", new[] { extension });
+                picker.FileTypeChoices.Add(stripMetadata ? "PNG 分享副本" : "原媒体格式", new[] { extension });
                 destination = (await WorkspaceNativeDialogs.PickAsync(picker.PickSaveFileAsync))?.Path;
             }
-            if (string.IsNullOrEmpty(destination) || !_loaded) return;
+            if (string.IsNullOrEmpty(destination) || !_loaded || vault.CollectionEpoch != epoch) return;
             using var work = VaultWork.TryBegin("正在解密导出");
             if (work == null) { StatusText.Text = "请等待当前保险箱任务完成，再重试导出。"; return; }
             ImportProgressBar.Value = 0;
@@ -847,9 +858,11 @@ public sealed partial class VaultPage : Page
                 {
                     if (toFolder && !VaultService.IsValidDisplayName(item.OriginalFileName))
                         throw new IOException("文件名无效，请重命名后导出。");
-                    string path = toFolder ? Path.Combine(destination, item.OriginalFileName) : destination;
+                    string name = stripMetadata ? PhotoExport.CopyName(item.OriginalFileName) : item.OriginalFileName;
+                    string path = toFolder ? Path.Combine(destination, name) : destination;
                     var progress = GetProgress(work, i, items.Count);
-                    await VaultService.Instance.ExportItemAsync(item, path, progress, work.Token, useUniqueName: toFolder);
+                    await vault.ExportItemAsync(item, path, progress, work.Token, useUniqueName: toFolder,
+                        stripPhotoMetadata: stripMetadata, expectedEpoch: epoch);
                     success++;
                 }
                 catch (Exception ex) when (!work.Token.IsCancellationRequested)
@@ -857,8 +870,11 @@ public sealed partial class VaultPage : Page
                     firstFailure ??= $"{item.OriginalFileName} · {ex.Message}";
                 }
             }
-            if (_loaded) StatusText.Text = firstFailure == null ? $"已导出 {success} 个解密副本。"
-                : $"已导出 {success} 个，失败 {items.Count - success} 个。{firstFailure}";
+            if (_loaded)
+            {
+                string summary = stripMetadata ? $"已导出 {success} 张清除元数据的 PNG 副本。" : $"已导出 {success} 个解密副本。";
+                StatusText.Text = firstFailure == null ? summary : $"{summary}失败 {items.Count - success} 个。{firstFailure}";
+            }
         }
         catch (Exception ex)
         {

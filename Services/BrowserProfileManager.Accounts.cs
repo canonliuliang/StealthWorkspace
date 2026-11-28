@@ -35,7 +35,8 @@ public static partial class BrowserProfileManager
             throw new OperationCanceledException("浏览空间已锁定或切换。");
     }
 
-    internal static async Task PrepareForNavigationAsync(CoreWebView2 core, CoreWebView2Environment environment, SettingsService.BookmarkSession? session)
+    internal static async Task PrepareForNavigationAsync(CoreWebView2 core, CoreWebView2Environment environment, SettingsService.BookmarkSession? session,
+        Action? waitingForCleanup = null)
     {
         RequireCurrentWorkspace(session);
         if (!ReferenceEquals(environment, _sharedEnvironment) || !ReferenceEquals(_environmentWorkspace, session) || _sessionEnding != null)
@@ -46,13 +47,24 @@ public static partial class BrowserProfileManager
             // An environment can outlive its crashed browser process. Each new
             // native writer must finish recovery before any tab navigates.
             uint process = core.BrowserProcessId;
-            await _entryHistory.WaitAsync(process, () =>
+            var gate = _entryHistory;
+            Task Clear()
             {
                 RequireCurrentWorkspace(session);
                 if (_sessionEnding != null || !ReferenceEquals(environment,_sharedEnvironment) || core.BrowserProcessId != process)
                     throw new OperationCanceledException("浏览空间正在关闭。");
                 return core.Profile.ClearBrowsingDataAsync(SessionHistoryKinds).AsTask();
-            }, TimeSpan.FromSeconds(12));
+            }
+            try { await gate.WaitAsync(process, Clear, TimeSpan.FromSeconds(12)); }
+            catch (BrowserHistoryUnavailableException ex) when (ex.InnerException is TimeoutException)
+            {
+                RequireCurrentWorkspace(session);
+                if (_sessionEnding != null || !ReferenceEquals(environment, _sharedEnvironment) || core.BrowserProcessId != process)
+                    throw new OperationCanceledException("浏览空间正在关闭。");
+                waitingForCleanup?.Invoke();
+                // Keep the navigation pending while the shared native cleanup finishes on a cold start.
+                await gate.WaitAsync(process, Clear, TimeSpan.FromSeconds(30));
+            }
             RequireCurrentWorkspace(session);
             if (_sessionEnding != null || core.BrowserProcessId != process || !ReferenceEquals(_sharedEnvironment, environment) || !ReferenceEquals(session, _environmentWorkspace))
                 throw new OperationCanceledException("浏览空间正在关闭。");

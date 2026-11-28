@@ -148,7 +148,7 @@
             <Button x:Name="LoadMoreButton" Grid.Column="1" Content="加载更多" MinHeight="26" Margin="0,2" Padding="5,1"
                     Style="{ThemeResource SubtleButtonStyle}" Visibility="Collapsed" Click="LoadMore_Click"/>
         </Grid>
-        <Grid Grid.Row="4" Padding="12,6,10,8" ColumnSpacing="5">
+        <Grid Grid.Row="4" Padding="12,8,10,10" ColumnSpacing="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBlock x:Name="SelectionSummary" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite"/>

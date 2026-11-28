@@ -99,7 +99,7 @@ internal sealed partial class BrowserHttpFixture
             type = Path.GetExtension(file) switch
             {
                 ".svg" => "image/svg+xml", ".png" => "image/png", ".jpg" => "image/jpeg",
-                ".gif" => "image/gif", ".csv" => "text/csv", ".wav" => "application/octet-stream", _ => type
+                ".webm" => "video/webm", ".gif" => "image/gif", ".csv" => "text/csv", ".wav" => "application/octet-stream", _ => type
             };
             if (file == "attachment") extra = "Content-Disposition: attachment; filename=\"field-attachment.txt\"\r\n";
             body = await ResourceBodyAsync(file);
@@ -112,6 +112,18 @@ internal sealed partial class BrowserHttpFixture
 
     internal async Task<byte[]> ResourceBodyAsync(string name)
     {
+        // A 32 × 32 canvas animation encoded with Chromium MediaRecorder (VP8).
+        if (name == "canvas.webm") return Convert.FromBase64String(
+            "GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwEAAAAAAAILEU2bdLlNu4tTq4QV" +
+            "SalmU6yBbk27i1OrhBZUrmtTrIGTTbuLU6uEH0O2dVOsgdRNu4xTq4QcU7trU6yCAfnsrgAAAAAAAAAA" +
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmoCrXsYMPQkBEiYRCzJeNTYCG" +
+            "Q2hyb21lV0GGQ2hyb21lFlSua7yuuteBAXPFh5jnigoJWg+DgQFV7oEBhoVWX1ZQOOCdsIEguoEgU8CB" +
+            "AVWwkFWxgQFVuYECVbqBDVW7gQEfQ7Z1AQAAAAAAARnngQCg0qGlgQAAAFACAJ0BKiAAIAAABwiFhYiZ" +
+            "hIgBJBAAPIeeTgD+/7r/QHWhqKam7oEBpaFQAgCdASogACAAAAcIhYWImYSIASQQADyHnk4A/v+6gwCg" +
+            "QL+hQJ2BAGYA0QUAABAJIADATrVAfwBpQP8B/ID+A7oD+QF7/+gD/Ad4B/qv8B6wERo3/5AAn3jgAP7/" +
+            "r1Ov/a23/+1g9//9pu//wxV3U+3cS/IVAQZZ11kbVRnpkiPEkTaqmJyCRN/SBfkX/8uC25btUDrPDvLy" +
+            "vE/LgrEW7axUTw5M2oG/y4LbkY2sOtCmTNqBv/y4KxEY1QVFCm8vK24AdaGZppfugQGlktEBAAAQCSAA" +
+            "wADCwX+gAEOAAPuBABxTu2uNu4uzgQC3hveBAfGB1A==");
         if (name == "shore.wav")
         {
             const int sampleCount = 1600, byteCount = sampleCount * sizeof(short), sampleRate = 8000;

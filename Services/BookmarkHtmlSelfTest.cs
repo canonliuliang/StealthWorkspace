@@ -188,6 +188,25 @@ internal static class BookmarkHtmlSelfTest
             importedAgain.Folders.Select(f=>importedAgain.PathName(f.Id)).Order().SequenceEqual(library.Folders.Select(f=>library.PathName(f.Id)).Order()),
             "Exported Chrome HTML preserves folder paths including empty folders and duplicates in separate folders", "");
         CheckConcurrentFolderChanges(clone, importedAgain, report);
+        var groupSettings = SelfTest.OpenFixtureSettings(Path.Combine(root, "saved-tab-groups"), null);
+        var groupSession = groupSettings.PersonalBookmarkSession!;
+        BookmarkItem[] tabs = [new() { Title = "Second", Url = "https://example.test/#second" },
+            new() { Title = "First", Url = "https://example.test/#first" },
+            new() { Title = "Copy", Url = "https://example.test/#second" }];
+        bool saved = groupSettings.SaveTabGroup(groupSession, "Research", tabs);
+        var restoredGroup = SelfTest.OpenFixtureSettings(Path.Combine(root, "saved-tab-groups"), null).GetBookmarkLibrary();
+        var group = restoredGroup.Folders.SingleOrDefault(f => f.IsTabGroup);
+        report(saved && group?.Name == "Research" && restoredGroup.Children(group.Id).OfType<BookmarkItem>()
+            .Select(t => (t.Url, t.Title)).SequenceEqual(tabs.Select(t => (t.Url, t.Title))),
+            "A named tab group persists exact ordered addresses, fragments and repeated tabs after reopening the vault", "");
+        bool rejected = !groupSettings.SaveTabGroup(groupSession, "research", tabs) &&
+            !groupSettings.SaveTabGroup(groupSession, "private", [tabs[0], new() { Url = "https://u:p@example.test" }]) &&
+            groupSettings.GetBookmarkLibrary().Folders.Count == 1;
+        groupSettings.SetBookmarkWorkspace(true);
+        report(rejected && groupSettings.GetBookmarkLibrary().Folders.Count == 0 &&
+            !groupSettings.SaveTabGroup(groupSession, "late", tabs) &&
+            !groupSettings.SaveTabGroup(groupSettings.ActiveBookmarkSession!, "temporary", tabs),
+            "Group save rejects duplicates, invalid URLs and expired or temporary sessions without partial publication", "");
         var clip = library.Items.Single(b => b.Title == "第七集");
         bool edited = settings.EditBookmark(session,clip,"片段重命名",clip.Url,photos.Id) &&
             settings.EditBookmarkFolder(session,photos.Id,folder.Id,"图像") &&

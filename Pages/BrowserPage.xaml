@@ -8,6 +8,14 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
+    <Page.Resources>
+        <DataTemplate x:Key="GroupTabTemplate" x:DataType="services:BookmarkItem" xmlns:services="using:StealthWorkspace.Services">
+            <StackPanel Spacing="2" Padding="4">
+                <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{x:Bind Url}" Style="{StaticResource StealthCaptionStyle}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Url}"/>
+            </StackPanel>
+        </DataTemplate>
+    </Page.Resources>
     <Grid Background="{ThemeResource LayerFillColorDefaultBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
@@ -85,10 +93,13 @@
                             </ListView>
                             <TextBlock x:Name="TabSearchEmpty" Grid.Row="2" Text="没有匹配的标签页" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" Margin="8" />
                             <Border Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" Padding="0,6,0,0">
-                                <Button x:Name="EndSessionBtn" Click="BurnAllTabs_Click" Style="{StaticResource DestructiveButtonStyle}"
+                                <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <Button x:Name="TabGroupsButton" Content="标签组" Click="TabGroups_Click" AutomationProperties.Name="保存或打开标签组" ToolTipService.ToolTip="保存或打开一组网页"/>
+                                <Button Grid.Column="1" x:Name="EndSessionBtn" Click="BurnAllTabs_Click" Style="{StaticResource DestructiveButtonStyle}"
                                         AutomationProperties.Name="结束并清除会话" ToolTipService.ToolTip="关闭全部标签页并清除本次浏览数据 (Ctrl+Shift+W)">
                                     <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE74D;" FontSize="{StaticResource ToolbarIconSize}"/><TextBlock Text="结束本次会话"/></StackPanel>
                                 </Button>
+                                </Grid>
                             </Border>
                         </Grid>
                     </Flyout></Button.Flyout>

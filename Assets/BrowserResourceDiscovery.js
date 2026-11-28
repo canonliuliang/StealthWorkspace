@@ -1,4 +1,4 @@
-(async function discoverResources(wantedSource, requestedLimit = 256, renderThumbnail = () => "", knownPreviewIds = []) {
+(async function discoverResources(wantedSource, requestedLimit = 256, renderThumbnail = () => "", knownPreviewIds = [], matchVideo = false) {
     const walkLimit = 4096;
     const limit = Math.min(walkLimit, Math.max(1, requestedLimit));
     const items = [], seen = new Set(), represented = new Set(), excluded = new Set();
@@ -211,11 +211,17 @@
                 }
             }
             if (!url || url.startsWith("blob:") || isSegment(url)) continue;
-            if (!wantedSource) {
+            if (!wantedSource || (matchVideo && tag === "video" && url === wantedSource)) {
                 playerFor.set(url, m);
                 mediaChoices.push([tag === "video" ? "Video" : "Audio", url]);
             }
         }
+    }
+    // A native video selection resolves only this player's current file, after
+    // checking every player's opt-out above (including shared source URLs).
+    if (matchVideo && wantedSource) {
+        for (const [kind, url] of mediaChoices) add(kind, [url], "", null, "");
+        return { items, truncated: false };
     }
     const images = document.images;
     for (let i = 0; i < Math.min(images.length, walkLimit); i++) {

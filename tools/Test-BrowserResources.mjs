@@ -155,8 +155,8 @@ try {
         return executionContextId;
     }
     let context = await navigate("/");
-    async function scan(source = null, limit = 256, known = []) {
-        const result = await cdp("Runtime.evaluate", { contextId: context, expression: scanCode + "(" + JSON.stringify(source) + "," + limit + "," + thumbnailCode + "," + JSON.stringify(known) + ")",
+    async function scan(source = null, limit = 256, known = [], matchVideo = false) {
+        const result = await cdp("Runtime.evaluate", { contextId: context, expression: scanCode + "(" + JSON.stringify(source) + "," + limit + "," + thumbnailCode + "," + JSON.stringify(known) + "," + matchVideo + ")",
             returnByValue: true, awaitPromise: true });
         assert(!result.exceptionDetails);
         return result.result.value;
@@ -258,6 +258,17 @@ try {
     assert.equal(requestLog.length, beforeNetworkScan, "discovery sent a request for a completed fetch/XHR");
     assert.deepEqual((await transfer(primary + "/listen", true, false, true)).body, wav);
     assert.deepEqual((await transfer(primary + "/watch", true, false, true)).body, videoFile);
+    await pageValue(`(()=>{const v=document.createElement('video');v.id='context-video';v.preload='none';
+        v.src='/watch';document.body.append(v)})()`);
+    const exactVideo = (await scan(primary + "/watch#t=1", 1, [], true)).items;
+    assert.equal(exactVideo.length, 1);
+    assert(exactVideo[0].kind === 'Video' && exactVideo[0].playerId > 0 && exactVideo[0].addresses[0] === primary + '/watch');
+    assert.deepEqual((await transfer(exactVideo[0].addresses[0], true, false, false, exactVideo[0].playerId)).body, videoFile);
+    await pageValue("document.getElementById('context-video').controlsList.add('nodownload')");
+    assert.equal((await scan(primary + '/watch', 1, [], true)).items.length, 0);
+    await pageValue("document.getElementById('context-video').remove()");
+    assert.equal((await scan(primary + '/watch', 1, [], true)).items.length, 0);
+    console.log("PASS exact selected video, full WebM bytes, opt-out and stale selection");
     assert.equal((await transfer(primary + "/unidentified-fragment", false, false, true)).error, "type");
     assert.equal((await transfer(primary + "/wrong-mime", false, false, true)).error, "type");
     assert.equal((await transfer(primary + "/wrong-media-kind", false, false, true)).error, "type");

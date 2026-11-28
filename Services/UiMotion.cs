@@ -152,6 +152,7 @@ internal static class UiMotion
 
     internal static void Open(InfoBar bar)
     {
+        if (bar.IsOpen) return;
         bar.IsOpen = true;
         Reveal(bar, MotionCue.Inline);
     }

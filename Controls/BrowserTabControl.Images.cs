@@ -57,6 +57,11 @@ public sealed partial class BrowserTabControl
             // even though SourceUri and the top-level FrameUri are populated.
             // Validate the actual source and frame instead of hiding the command.
             bool mainFrame = target.IsRequestedForMainFrame || (!string.IsNullOrEmpty(target.PageUri) && target.FrameUri == target.PageUri);
+            if (target.Kind == CoreWebView2ContextMenuTargetKind.Video)
+            {
+                AddVideoDownloadCommand(sender, args, mainFrame ? target.SourceUri : null);
+                return;
+            }
             if (target.Kind != CoreWebView2ContextMenuTargetKind.Image || string.IsNullOrEmpty(target.SourceUri) || !mainFrame) return;
             _contextImageSource = target.SourceUri;
             _contextImageDocument = sender.Source;

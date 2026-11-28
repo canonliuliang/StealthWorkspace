@@ -81,7 +81,8 @@ public sealed partial class DownloadListControl : UserControl
             if (_batch != null) _batch.Changed += QueueBatchSummary;
         }
         BatchPanel.Visibility = BrowserDownloads.Batches.Count > 0 && IsCurrent ? Visibility.Visible : Visibility.Collapsed;
-        BatchActions.Visibility = AllTasksButton.Visibility = batch != null ? Visibility.Visible : Visibility.Collapsed;
+        UiMotion.SetVisible(BatchActions, batch != null, MotionCue.FromAbove);
+        AllTasksButton.Visibility = batch != null ? Visibility.Visible : Visibility.Collapsed;
         DownloadList.MaxHeight = batch != null ? 250 : 360;
         DownloadList.ItemsSource = batch != null ? batch.Members : BrowserDownloads.Items;
         UpdateBatchSummary();

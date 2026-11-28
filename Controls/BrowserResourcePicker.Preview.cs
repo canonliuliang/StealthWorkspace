@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media.Imaging;
 using StealthWorkspace.Models;
+using StealthWorkspace.Services;
 
 namespace StealthWorkspace.Controls;
 
@@ -177,6 +178,7 @@ public sealed partial class BrowserResourcePicker
             {
                 _smallPreview = small;
                 LargePreviewImage.Source = bitmap;
+                UiMotion.Reveal(LargePreviewImage, MotionCue.Fade);
                 UpdatePreviewText();
             }
         }

@@ -58,7 +58,7 @@ try {
             if (!(Test-Path -LiteralPath (Join-Path $appRoot $required) -PathType Leaf)) { throw "Missing runtime file: $required" }
         }
         $forbidden = Get-ChildItem -LiteralPath $appRoot -Recurse -Force | Where-Object {
-            $_.Name -match '^(WorkspaceData|MediaVault|IsolatedDownloads.*|DownloadStaging|BrowserSessions|BrowserAccounts|Stealth_WebProfile.*|StealthVault_Store|system_catalog\.dat.*|rotate\.dat.*|remove\.dat.*|settings\.dat.*|app\.log.*|crash\.log|\.migrated|\.legacy-import-disabled.*|\.legacy-migration-.*)$' -or $_.Extension -in '.svault','.svbackup','.swbackup','.pfx','.key','.dmp'
+            $_.Name -match '^(WorkspaceData|MediaVault|IsolatedDownloads.*|DownloadStaging|BrowserSessions|BrowserAccounts|Stealth_WebProfile.*|StealthVault_Store|system_catalog\.dat.*|rotate\.dat.*|remove\.dat.*|settings\.dat.*|app\.log.*|crash\.log|\.migrated|\.legacy-import-disabled.*|\.legacy-migration-.*)$' -or $_.Extension -in '.svault','.svbackup','.swbackup','.swtransfer','.pfx','.key','.dmp'
         }
         if ($forbidden) { throw 'Publish output contains private data or signing material; packaging stopped.' }
         # Compile the same optimized sources and RID with a headless entry point.

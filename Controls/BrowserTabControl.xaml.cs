@@ -718,7 +718,10 @@ public sealed partial class BrowserTabControl : UserControl
                 throw new InvalidOperationException("CoreWebView2 初始化后仍为空");
             }
 
-            await BrowserProfileManager.PrepareForNavigationAsync(core, environment, _workspace);
+            await BrowserProfileManager.PrepareForNavigationAsync(core, environment, _workspace, () =>
+            {
+                if (!_isDisposed) StartMessage.Text = "正在清理上次浏览记录，完成后会自动打开网页…";
+            });
             if (_isDisposed) return;
             ConfigureCoreWebView2(core);
             AttachCoreWebView2Handlers(core);
@@ -2203,7 +2206,7 @@ public sealed partial class BrowserTabControl : UserControl
         bool start = StartSurface.Visibility == Visibility.Visible;
         bool webPage = !start && _documentReady && _hookedCore != null;
         PageActionsHint.Visibility = webPage ? Visibility.Collapsed : Visibility.Visible;
-        FindMenuButton.IsEnabled = PageImagesBtn.IsEnabled = HardReloadMenuButton.IsEnabled = AudioMuteBtn.IsEnabled = webPage;
+        FindMenuButton.IsEnabled = PageImagesBtn.IsEnabled = PageVideosBtn.IsEnabled = HardReloadMenuButton.IsEnabled = AudioMuteBtn.IsEnabled = webPage;
         bool transferable = webPage && TryCreateWebUri(_hookedCore!.Source, out var page) && string.IsNullOrEmpty(page?.UserInfo);
         OpenInEdgeBtn.IsEnabled = BrowserDownloadPath.IsCurrentWorkspace(_workspace);
         CopyCleanLinkBtn.IsEnabled = transferable;

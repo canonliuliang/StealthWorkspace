@@ -73,6 +73,8 @@ settings.dat*
 *.svault
 *.svbackup
 *.swbackup
+*.swtransfer
+*.swtransfer.*.part
 *.bak
 app-log-dump.txt
 selftest-result.txt

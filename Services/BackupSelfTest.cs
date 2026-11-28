@@ -105,6 +105,57 @@ internal static class BackupSelfTest
             catch (Exception ex) when (ex is InvalidDataException or IOException or OperationCanceledException or InvalidOperationException) { return true; }
         }
 
+        const string transferPassword = "Local migration fixture";
+        string transferPath = Path.Combine(root, "roundtrip" + TransferEnvelope.Extension);
+        var group = new BookmarkFolder(Guid.NewGuid().ToString("N"), "", "Migration tabs") { IsTabGroup = true };
+        var link = new BookmarkItem { Title = "Migrated page", Url = "https://migration.fixture.invalid/", FolderId = group.Id };
+        Check(source.SavePrivateBookmarks([link], [group], () => true), "Migration fixture saved a private tab group");
+        int exported = await source.CreateTransferPackageAsync(transferPath, transferPassword);
+        var transferred = new VaultService(Path.Combine(root, "transfer-target"));
+        Check(exported == 2 && await transferred.VerifyTransferPackageAsync(transferPath, transferPassword) == 2,
+            "Portable transfer verifies both spaces before importing on the destination");
+        Check(await Rejected(() => transferred.RestoreTransferPackageAsync(transferPath, "wrong migration passphrase")) &&
+            !transferred.HasVault, "Wrong migration password preserves empty target");
+        Check(await transferred.RestoreTransferPackageAsync(transferPath, transferPassword) == 2 &&
+            transferred.ApplyUnlock(transferred.VerifyPassword("Backup#123")) &&
+            source.GetWebsiteAccountIdentity() != transferred.GetWebsiteAccountIdentity(),
+            "Portable restore keeps the original vault password and starts a new website account profile");
+        var library = transferred.PrivateBookmarks();
+        Check(library.Folders.Single() == group && library.Items.Single().Url == link.Url &&
+            library.Items.Single().FolderId == group.Id, "Portable restore retains named tab groups and their URLs");
+        using (var primary = transferred.OpenDecryptedStream(transferred.VisibleItems.Single()))
+            Check(SHA256.HashData(primary).AsSpan().SequenceEqual(SHA256.HashData(data)), "Transferred primary payload decrypts to source bytes");
+        transferred.Lock();
+        Check(transferred.ApplyUnlock(transferred.VerifyPassword("DecoyBackup#123")),
+            "Transferred secondary space retains its own password");
+        using (var secondary = transferred.OpenDecryptedStream(transferred.VisibleItems.Single()))
+            Check(SHA256.HashData(secondary).AsSpan().SequenceEqual(SHA256.HashData(data)), "Transferred secondary payload decrypts to source bytes");
+        transferred.Lock();
+        Check(await Rejected(() => transferred.RestoreTransferPackageAsync(transferPath, transferPassword)) &&
+            transferred.HasVault, "Portable restore refuses an occupied destination");
+        byte[] goodTransfer = File.ReadAllBytes(transferPath);
+        foreach (string entryName in new[] { TransferEnvelope.ManifestName, "system_catalog.dat", "MediaVault/" + original.StoredFileName })
+        {
+            using (var archive = ZipFile.Open(transferPath, ZipArchiveMode.Update))
+            using (var entry = archive.GetEntry(entryName)!.Open())
+            {
+                entry.Position = entry.Length - 1;
+                int value = entry.ReadByte();
+                entry.Position--;
+                entry.WriteByte((byte)(value ^ 1));
+            }
+            Check(await Rejected(() => empty.RestoreTransferPackageAsync(transferPath, transferPassword)) && !empty.HasVault &&
+                !Directory.EnumerateFiles(Path.Combine(root, "damaged-target", "MediaVault")).Any(),
+                "Portable restore rolls back a changed " + entryName.Split('/')[0]);
+            await File.WriteAllBytesAsync(transferPath, goodTransfer);
+        }
+        using (var cancel = new CancellationTokenSource())
+        {
+            var progress = new InlineProgress(value => { if (value > 0.5) cancel.Cancel(); });
+            Check(await Rejected(() => source.CreateTransferPackageAsync(transferPath, transferPassword, progress, cancel.Token)) &&
+                File.ReadAllBytes(transferPath).AsSpan().SequenceEqual(goodTransfer), "Canceled migration package preserves previous destination");
+        }
+
         using (var cancelReadback = new CancellationTokenSource())
         {
             byte[] previous = File.ReadAllBytes(backup);

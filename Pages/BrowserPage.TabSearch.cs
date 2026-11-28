@@ -44,6 +44,7 @@ public sealed partial class BrowserPage
 
     private void TabListFlyout_Opening(object sender, object args)
     {
+        TabGroupsButton.Visibility = SettingsService.Instance.PersonalBookmarkSession != null ? Visibility.Visible : Visibility.Collapsed;
         TabSearchScope.SelectedItem = OpenTabsSection;
         TabSearchBox.Text = "";
         _tabSearchOpen = true;

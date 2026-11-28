@@ -90,9 +90,9 @@
                             Margin="0,8,0,0"
                             Click="SetupConfirmBtn_Click" />
                     <Border BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,4,0,0" />
-                    <TextBlock Text="已有加密备份" Style="{ThemeResource BodyStrongTextBlockStyle}" />
-                    <Button x:Name="RestoreBackupButton" Content="从加密备份恢复" Click="RestoreBackup_Click" HorizontalAlignment="Stretch" />
-                    <TextBlock Text="请使用创建备份时的 Windows 账户恢复，再用原保险箱密码解锁。" TextWrapping="Wrap" FontSize="12" />
+                    <TextBlock Text="已有保险箱" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                    <Button x:Name="RestoreBackupButton" Content="从备份或换机迁移包恢复" Click="RestoreBackup_Click" HorizontalAlignment="Stretch" />
+                    <TextBlock Text="换机请准备迁移口令。本机备份需要原 Windows 账户。恢复后使用原保险箱密码解锁。" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}" />
                 </StackPanel>
 
                 <!-- State C: Config corrupted / unreadable -->

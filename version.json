@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "productVersion": "RC1.0.0",
-  "releaseStatus": "published",
+  "productVersion": "RC1.1.0",
+  "releaseStatus": "local",
   "latestPublicRelease": {
     "productVersion": "RC1.0.0",
     "tag": "RC1.0.0",

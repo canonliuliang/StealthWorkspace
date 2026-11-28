@@ -301,6 +301,8 @@ public sealed partial class BrowserResourcePicker : UserControl
         panel.ItemHeight = _compact ? 109 : 143;
     }
 
+    internal void ShowVideos() => TypeFilter.SelectedIndex = 2;
+
     private void TypeFilter_Changed(object sender, SelectionChangedEventArgs args) => ChangeFilter();
     private void Sort_Changed(object sender, SelectionChangedEventArgs args) => ChangeFilter();
     private void Search_Changed(object sender, TextChangedEventArgs args) => ChangeFilter();
@@ -557,6 +559,8 @@ public sealed partial class BrowserResourcePicker : UserControl
         ScanProgress.Visibility = _scanRequest != null ? Visibility.Visible : Visibility.Collapsed;
         EmptyState.Visibility = count == 0 && _scanRequest == null ? Visibility.Visible : Visibility.Collapsed;
         EmptyText.Text = onlySelected && _picked.Count == 0 ? "选择清单已清空。" :
+            !_scanFailed && TypeFilter.SelectedIndex == 2 && !_all.Any(tile => tile.Resource.Kind == BrowserResourceKind.Video)
+                ? "当前列表没有可下载的视频。可播放视频后刷新；直播、分段播放和受保护的视频请使用网站提供的下载入口。" :
             _all.Length > 0 || _picked.Count > 0 ? "没有符合筛选条件的资源。" :
             _scanFailed ? "暂时无法读取本页资源。" : "本页暂未发现资源，向下浏览后可刷新。";
         ResetFiltersButton.Content = onlySelected ? "返回网页列表" : "清除筛选";

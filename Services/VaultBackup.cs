@@ -21,6 +21,15 @@ public partial class VaultService
         return Task.Run(() => CreateBackupCoreAsync(destination, epoch, progress, cancellationToken), cancellationToken);
     }
 
+    internal Task<int> CreateTransferPackageAsync(string destination, string password, IProgress<double>? progress = null,
+        CancellationToken token = default)
+    {
+        if (string.IsNullOrWhiteSpace(password) || password.Length < TransferEnvelope.MinimumPasswordLength)
+            throw new ArgumentException($"迁移口令至少需要 {TransferEnvelope.MinimumPasswordLength} 个字符。");
+        long epoch = CaptureUnlockEpoch();
+        return Task.Run(() => CreateBackupCoreAsync(destination, epoch, progress, token, password), token);
+    }
+
     internal Task<int> ExportBookmarksAsync(string destination, IReadOnlyList<BookmarkItem> bookmarks, CancellationToken token,
         IReadOnlyList<BookmarkFolder>? folders = null)
     {
@@ -50,7 +59,8 @@ public partial class VaultService
         }
     }
 
-    private async Task<int> CreateBackupCoreAsync(string destination, long epoch, IProgress<double>? progress, CancellationToken cancellationToken)
+    private async Task<int> CreateBackupCoreAsync(string destination, long epoch, IProgress<double>? progress,
+        CancellationToken cancellationToken, string? transferPassword = null)
     {
         string target = Path.GetFullPath(destination);
         ValidatePersonalExport(target, epoch, cancellationToken);
@@ -70,7 +80,8 @@ public partial class VaultService
                 }
                 VaultConfig snapshot;
                 lock (_sync) { RequireUnlockEpoch(epoch); snapshot = _config!; }
-                catalog = File.ReadAllBytes(_configPath);
+                catalog = transferPassword == null ? File.ReadAllBytes(_configPath) :
+                    TransferEnvelope.SealCatalog(snapshot.Envelope ?? throw new InvalidDataException("请先重新解锁并完成保险箱升级。"), transferPassword);
                 foreach (var item in ReadBackupItems(snapshot).Values)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -107,14 +118,18 @@ public partial class VaultService
                     stream.Position = 0;
                     entries.Add(await WriteBackupEntryAsync(archive, "MediaVault/" + Path.GetFileName(stream.Name), stream, cancellationToken, ReportBytes));
                 }
-                using Stream manifest = archive.CreateEntry("manifest.json", CompressionLevel.NoCompression).Open();
-                await JsonSerializer.SerializeAsync(manifest, new BackupManifest(1, DateTime.UtcNow, entries), cancellationToken: cancellationToken);
+                var manifest = new BackupManifest(1, DateTime.UtcNow, entries);
+                string manifestName = transferPassword == null ? "manifest.json" : TransferEnvelope.ManifestName;
+                using Stream manifestStream = archive.CreateEntry(manifestName, CompressionLevel.NoCompression).Open();
+                if (transferPassword == null) await JsonSerializer.SerializeAsync(manifestStream, manifest, cancellationToken: cancellationToken);
+                else await manifestStream.WriteAsync(TransferEnvelope.SealManifest(manifest, transferPassword), cancellationToken);
             }
             // Release the source snapshot during read-back. The catalog and media
             // being verified now belong to the closed archive on the target volume.
             foreach (var file in pinned) file.Stream.Dispose();
             pinned.Clear();
-            int count = await ReadBackupAsync(temporary, null, cancellationToken, fraction => Report(0.5 + 0.5 * fraction));
+            int count = await ReadBackupAsync(temporary, null, cancellationToken, fraction => Report(0.5 + 0.5 * fraction),
+                transferPassword: transferPassword);
             CommitPersonalExport(temporary, target, epoch, cancellationToken);
             progress?.Report(1);
             return count;
@@ -136,9 +151,17 @@ public partial class VaultService
     public Task<int> VerifyBackupAsync(string source, CancellationToken token = default, IProgress<double>? progress = null) =>
         ReadBackupAsync(source, null, token, progress == null ? null : progress.Report);
 
+    internal Task<int> VerifyTransferPackageAsync(string source, string password, CancellationToken token = default, IProgress<double>? progress = null) =>
+        ReadBackupAsync(source, null, token, progress == null ? null : progress.Report, transferPassword: password ?? throw new ArgumentNullException(nameof(password)));
+
+    internal Task<int> RestoreTransferPackageAsync(string source, string password, CancellationToken token = default) =>
+        RestoreArchiveAsync(source, token, password ?? throw new ArgumentNullException(nameof(password)));
+
     // A restore interrupted before its catalog commit may have placed some ciphertext.
     // It can be resumed only with a backup that accounts for every existing byte.
-    public async Task<int> RestoreBackupAsync(string source, CancellationToken token = default)
+    public Task<int> RestoreBackupAsync(string source, CancellationToken token = default) => RestoreArchiveAsync(source, token, null);
+
+    private async Task<int> RestoreArchiveAsync(string source, CancellationToken token, string? transferPassword)
     {
         using var operation = await EnterMutationAsync(token);
         EnsureRestoreTargetHasNoCatalog();
@@ -152,7 +175,8 @@ public partial class VaultService
         {
             string? identity = null;
             var legacy = new List<string>();
-            int count = await ReadBackupAsync(source, staging, token, verifiedMedia: media, websiteIdentity: value => identity = value, legacyMedia: legacy);
+            int count = await ReadBackupAsync(source, staging, token, verifiedMedia: media, websiteIdentity: value => identity = value,
+                legacyMedia: legacy, transferPassword: transferPassword);
             if (legacy.Count > 0)
             {
                 string path = Path.Combine(staging, "system_catalog.dat");
@@ -226,17 +250,20 @@ public partial class VaultService
     }
 
     private static Task<int> ReadBackupAsync(string path, string? staging, CancellationToken token, Action<double>? reportProgress = null,
-        Dictionary<string, BackupEntry>? verifiedMedia = null, Action<string>? websiteIdentity = null, List<string>? legacyMedia = null) => Task.Run(async () =>
+        Dictionary<string, BackupEntry>? verifiedMedia = null, Action<string>? websiteIdentity = null, List<string>? legacyMedia = null,
+        string? transferPassword = null) => Task.Run(async () =>
     {
         using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         using var archive = new ZipArchive(input, ZipArchiveMode.Read);
-        var manifestEntry = archive.GetEntry("manifest.json") ?? throw new InvalidDataException("缺少备份清单。");
+        string manifestName = transferPassword == null ? "manifest.json" : TransferEnvelope.ManifestName;
+        var manifestEntry = archive.GetEntry(manifestName) ?? throw new InvalidDataException("文件类型不符或缺少清单。");
         if (manifestEntry.Length > 32 * 1024 * 1024) throw new InvalidDataException("备份清单过大。");
         BackupManifest manifest;
         using (Stream inflater = manifestEntry.Open())
         using (var stream = new BackupReadStream(inflater, 32L * 1024 * 1024))
-            manifest = await JsonSerializer.DeserializeAsync<BackupManifest>(stream, cancellationToken: token)
-                ?? throw new InvalidDataException("备份清单无效。");
+            manifest = transferPassword != null
+                ? await TransferEnvelope.ReadManifestAsync<BackupManifest>(stream, checked((int)manifestEntry.Length), transferPassword, token)
+                : await JsonSerializer.DeserializeAsync<BackupManifest>(stream, cancellationToken: token) ?? throw new InvalidDataException("备份清单无效。");
         if (manifest.Version != 1 || manifest.Files == null || manifest.Files.Count == 0 || manifest.Files.Count > 100_000)
             throw new InvalidDataException("不支持的备份版本或文件数量。");
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -299,11 +326,20 @@ public partial class VaultService
             {
                 byte[] encrypted = ((MemoryStream)destination).ToArray();
                 byte[] plain;
-                try { plain = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser); }
+                try { plain = transferPassword == null ? ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser) :
+                    TransferEnvelope.OpenCatalog(encrypted, transferPassword); }
                 catch (CryptographicException) { throw new InvalidDataException("此备份只能由原 Windows 用户恢复，或备份索引已经损坏。"); }
                 try
                 {
                     var config = ReadCatalog(plain);
+                    if (transferPassword != null)
+                    {
+                        var portable = config?.Envelope ?? throw new InvalidDataException("迁移包索引版本无效。");
+                        // The new installation starts with its own browser account directory.
+                        var local = portable with { WebsiteAccountIdentity = Guid.NewGuid().ToString("N") };
+                        config = local.LockedView();
+                        if (target != null) encrypted = ProtectCatalog(local);
+                    }
                     if (config?.Envelope is { } envelope) proofs = envelope.Inventory.ToHashSet(StringComparer.Ordinal);
                     else items = ReadBackupItems(config);
                     string identity = WebsiteIdentityFor(config!);

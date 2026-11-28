@@ -29,7 +29,7 @@ public sealed partial class BrowserTabControl
     }
 
     internal async Task<BrowserResourceSnapshot> DiscoverPageResourcesAsync(CancellationToken token = default, string? source = null,
-        int limit = 256)
+        int limit = 256, bool matchVideo = false)
     {
         if (!CanAccessDownloads || _retainedForDownloads || !IsForegroundTab || _hookedCore is not { } core ||
             !TryCreateWebUri(core.Source, out _))
@@ -58,7 +58,7 @@ public sealed partial class BrowserTabControl
         if (source is { Length: > 8192 }) return new([], false);
         var evaluation = await ResourceProtocolAsync(core, "Runtime.evaluate", new
         {
-            expression = $"{ResourceDiscoveryScript.Value}({JsonSerializer.Serialize(source)},{Math.Clamp(limit, 1, 4096)},{ResourceThumbnailScript.Value},{JsonSerializer.Serialize(document.CachedPreviewIds())})",
+            expression = $"{ResourceDiscoveryScript.Value}({JsonSerializer.Serialize(source)},{Math.Clamp(limit, 1, 4096)},{ResourceThumbnailScript.Value},{JsonSerializer.Serialize(document.CachedPreviewIds())},{(matchVideo ? "true" : "false")})",
             contextId = document.ContextId, awaitPromise = true, returnByValue = true
         }, token);
         RequireResourceDocument(core, document, token);

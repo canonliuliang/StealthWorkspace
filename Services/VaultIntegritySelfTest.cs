@@ -114,6 +114,8 @@ internal static class VaultIntegritySelfTest
 
         var source = new VaultService(Path.Combine(root, "source"));
         await source.InitializeVaultAsync("IntegrityFixture#123", "IntegrityDecoy#123");
+        await Check("Photo export: EXIF detection, metadata-free oriented PNG, original and failure isolation",
+            () => PhotoExportSelfTest.RunAsync(source, root));
         string sample = Path.Combine(root, "source.bin");
         byte[] bytes = RandomNumberGenerator.GetBytes(96 * 1024 + 13);
         File.WriteAllBytes(sample, bytes);

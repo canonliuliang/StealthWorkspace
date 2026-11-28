@@ -9,6 +9,12 @@ public sealed partial class BrowserPage
 {
     internal async Task RunBrowserAuditAsync()
     {
+        if (Environment.GetCommandLineArgs().Contains("--video-download-audit"))
+        {
+            await (SmokeSelectedTab ?? throw new InvalidOperationException("Missing video audit tab")).CheckVideoDownloadAsync();
+            SmokeTest.Report("video download audit complete");
+            return;
+        }
         if (Environment.GetCommandLineArgs().Contains("--resource-audit"))
         {
             var tab = SmokeSelectedTab ?? throw new InvalidOperationException("Missing resource audit tab");

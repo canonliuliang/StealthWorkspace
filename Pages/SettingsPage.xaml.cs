@@ -690,6 +690,7 @@ public sealed partial class SettingsPage : Page
         RefreshVaultSecuritySection();
         bool busy = VaultWork.IsBusy || _picking;
         BackupButton.IsEnabled = !busy;
+        TransferButton.IsEnabled = !busy;
         VerifyBackupButton.IsEnabled = !busy;
         ChangeMasterPwdBtn.IsEnabled = !busy;
         DecoyPwdBtn.IsEnabled = !busy;
@@ -700,20 +701,28 @@ public sealed partial class SettingsPage : Page
     private async void Backup_Click(object sender, RoutedEventArgs e)
     {
         if (VaultWork.IsBusy || _picking) return;
+        bool transfer = ReferenceEquals(sender, TransferButton);
+        string label = transfer ? "换机迁移包" : "保险箱备份";
+        string extension = transfer ? TransferEnvelope.Extension : ".swbackup";
+        var session = _pageSession;
         _picking = true;
         UpdateActions();
         try
         {
             var picker = new Microsoft.Windows.Storage.Pickers.FileSavePicker(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(MainWindow.CurrentHandle))
             {
-                SuggestedFileName = $"保险箱备份-{DateTime.Now:yyyyMMdd-HHmm}",
-                DefaultFileExtension = ".swbackup"
+                SuggestedFileName = $"{label}-{DateTime.Now:yyyyMMdd-HHmm}",
+                DefaultFileExtension = extension
             };
-            picker.FileTypeChoices.Add("加密保险箱备份", new[] { ".swbackup" });
+            picker.FileTypeChoices.Add(label, new[] { extension });
             var target = await WorkspaceNativeDialogs.PickAsync(picker.PickSaveFileAsync);
-            if (target == null || !BeginWork("创建备份")) return;
-            int count = await VaultService.Instance.CreateVerifiedBackupAsync(target.Path, CreateProgress("正在创建并核对备份…"), _work!.Token);
-            ShowInfo($"备份已保存，已核对 {count} 个媒体文件的摘要、文件头和索引。", InfoBarSeverity.Success);
+            if (target == null || !IsLoaded || !ReferenceEquals(session, SettingsService.Instance.ActiveBookmarkSession)) return;
+            string? password = transfer ? await TransferPasswordDialog.AskAsync(XamlRoot, create: true) : null;
+            if ((transfer && password == null) || !ReferenceEquals(session, SettingsService.Instance.ActiveBookmarkSession) || !BeginWork("创建" + label)) return;
+            var progress = CreateProgress($"正在创建并核对{label}…");
+            int count = transfer ? await VaultService.Instance.CreateTransferPackageAsync(target.Path, password!, progress, _work!.Token)
+                : await VaultService.Instance.CreateVerifiedBackupAsync(target.Path, progress, _work!.Token);
+            ShowInfo($"{label}已保存，已核对 {count} 个媒体文件的摘要、文件头和索引。", InfoBarSeverity.Success);
         }
         catch (Exception ex) { ShowInfo("备份未完成：" + ex.Message, InfoBarSeverity.Error); }
         finally { _picking = false; EndWork(); if (IsLoaded) UpdateActions(); }
@@ -728,9 +737,15 @@ public sealed partial class SettingsPage : Page
         {
             var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(MainWindow.CurrentHandle));
             picker.FileTypeFilter.Add(".swbackup");
+            picker.FileTypeFilter.Add(TransferEnvelope.Extension);
             var source = await WorkspaceNativeDialogs.PickAsync(picker.PickSingleFileAsync);
-            if (source == null || !BeginWork("检查备份")) return;
-            int count = await VaultService.Instance.VerifyBackupAsync(source.Path, _work!.Token, CreateProgress("正在检查备份…"));
+            if (source == null || !IsLoaded) return;
+            bool transfer = TransferEnvelope.IsPackage(source.Path);
+            string? password = transfer ? await TransferPasswordDialog.AskAsync(XamlRoot, create: false) : null;
+            if ((transfer && password == null) || !BeginWork("检查备份")) return;
+            var progress = CreateProgress(transfer ? "正在检查迁移包…" : "正在检查备份…");
+            int count = transfer ? await VaultService.Instance.VerifyTransferPackageAsync(source.Path, password!, _work!.Token, progress)
+                : await VaultService.Instance.VerifyBackupAsync(source.Path, _work!.Token, progress);
             ShowInfo($"已核对 {count} 个媒体文件的摘要、文件头和索引。要确认媒体可解密，请用原密码恢复后打开或导出。", InfoBarSeverity.Success);
         }
         catch (Exception ex) { ShowInfo("备份检查失败：" + ex.Message, InfoBarSeverity.Error); }

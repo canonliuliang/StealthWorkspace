@@ -454,6 +454,7 @@
                                         </Grid>
                                     </Button>
                                     <Button x:Name="PageImagesBtn" Content="查看网页图片" Click="PageImages_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Style="{ThemeResource SubtleButtonStyle}" />
+                                    <Button x:Name="PageVideosBtn" Content="下载网页视频" Click="PageVideos_Click" ToolTipService.ToolTip="选择本页的视频文件并加密保存到媒体库。" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Style="{ThemeResource SubtleButtonStyle}" />
                                     <Button x:Name="CopyCleanLinkBtn" Content="复制净化链接" Click="CopyCleanLink_Click" AutomationProperties.HelpText="仅移除已知跟踪参数，保留网页地址和其他参数" ToolTipService.ToolTip="仅移除已知跟踪参数，保留其他参数" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Style="{ThemeResource SubtleButtonStyle}" />
                                     <Button x:Name="HardReloadMenuButton" AutomationProperties.Name="重新获取此页资源，保留当前登录与其他标签页" Click="HardReload_Click" ToolTipService.ToolTip="重新获取此页资源，保留当前登录与其他标签页" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Style="{ThemeResource SubtleButtonStyle}">
                                         <Grid ColumnSpacing="18">

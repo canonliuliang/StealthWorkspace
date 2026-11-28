@@ -51,7 +51,7 @@ function Get-PackageContents([string]$Archive) {
             $name = $entry.FullName.Replace('\','/')
             if ($name -match '(^/|:|(^|/)\.{1,2}(/|$)|//)' -or ($entry.ExternalAttributes -band [int][IO.FileAttributes]::ReparsePoint) -or
                 (($entry.ExternalAttributes -shr 16) -band 0xF000) -eq 0xA000 -or
-                $name -match '(^|/)(\.git|\.storage-keep|WorkspaceData|MediaVault|StealthVault_Store|User Data|Default|BrowserSessions|BrowserAccounts|DownloadStaging|Stealth_WebProfile[^/]*|IsolatedDownloads[^/]*|system_catalog\.dat[^/]*|rotate\.dat[^/]*|remove\.dat[^/]*|settings\.dat[^/]*|app\.log[^/]*|crash\.log)(/|$)|\.(svault|svbackup|swbackup|pfx|key|dmp)$') { throw 'Private or unsafe archive entry.' }
+                $name -match '(^|/)(\.git|\.storage-keep|WorkspaceData|MediaVault|StealthVault_Store|User Data|Default|BrowserSessions|BrowserAccounts|DownloadStaging|Stealth_WebProfile[^/]*|IsolatedDownloads[^/]*|system_catalog\.dat[^/]*|rotate\.dat[^/]*|remove\.dat[^/]*|settings\.dat[^/]*|app\.log[^/]*|crash\.log)(/|$)|\.(svault|svbackup|swbackup|swtransfer|pfx|key|dmp)$') { throw 'Private or unsafe archive entry.' }
             for ($p=$name.LastIndexOf('/'); $p -gt 0; $p=$name.LastIndexOf('/',$p-1)) { [void]$folders.Add($name.Substring(0,$p)) }
             if ($name.EndsWith('/')) { continue }
             $contentStream = $entry.Open()

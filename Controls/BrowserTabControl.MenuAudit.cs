@@ -38,7 +38,7 @@ public sealed partial class BrowserTabControl
         {
             await MenuAsync();
             if (PageActionsGroup.Visibility != Visibility.Visible || PageActionsHint.Visibility != Visibility.Visible ||
-                !OpenInEdgeBtn.IsEnabled || FindMenuButton.IsEnabled || PageImagesBtn.IsEnabled || CopyCleanLinkBtn.IsEnabled ||
+                !OpenInEdgeBtn.IsEnabled || FindMenuButton.IsEnabled || PageImagesBtn.IsEnabled || PageVideosBtn.IsEnabled || CopyCleanLinkBtn.IsEnabled ||
                 HardReloadMenuButton.IsEnabled || AudioMuteBtn.IsEnabled || HasBrowserControl)
                 throw new InvalidOperationException("New tab lost its Edge shortcut or displayed incorrect page actions");
             if (Environment.GetCommandLineArgs().Contains("--verify-edge-inprivate")) await VerifyEdgeMenuAsync(OpenInEdgeBtn, null);
@@ -57,7 +57,7 @@ public sealed partial class BrowserTabControl
             await NavigateAuditAsync(fixture.Address + "/page");
             await MenuAsync();
             if (PageActionsHint.Visibility != Visibility.Collapsed || !OpenInEdgeBtn.IsEnabled || !FindMenuButton.IsEnabled ||
-                !PageImagesBtn.IsEnabled || !HardReloadMenuButton.IsEnabled || !AudioMuteBtn.IsEnabled || !CopyCleanLinkBtn.IsEnabled)
+                !PageImagesBtn.IsEnabled || !PageVideosBtn.IsEnabled || !HardReloadMenuButton.IsEnabled || !AudioMuteBtn.IsEnabled || !CopyCleanLinkBtn.IsEnabled)
                 throw new InvalidOperationException("Website commands missing");
             if (Environment.GetCommandLineArgs().Contains("--verify-edge-inprivate"))
             {

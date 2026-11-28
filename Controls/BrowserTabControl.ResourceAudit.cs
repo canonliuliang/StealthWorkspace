@@ -15,6 +15,38 @@ namespace StealthWorkspace.Controls;
 
 public sealed partial class BrowserTabControl
 {
+    internal async Task CheckVideoDownloadAsync()
+    {
+        if (!SmokeTest.UiSmoke || !AppPaths.HasDataRootOverride || !VaultService.Instance.IsUnlocked)
+            throw new InvalidOperationException("Video audit requires an isolated unlocked workspace.");
+        await using var fixture = new BrowserHttpFixture();
+        await NavigateAuditAsync(fixture.Address + BrowserHttpFixture.ResourcePath + "gallery");
+        await EvaluateAuditAsync("""
+            (() => { const v = document.createElement('video'); v.id = 'video-test'; v.preload = 'none';
+                v.src = 'canvas.webm'; document.body.append(v); })()
+            """);
+        MediaAcceptance.Invoke(BrowserMenuBtn);
+        await WaitForResourceAuditAsync(() => MoreActionsFlyout.IsOpen && PageVideosBtn?.IsLoaded == true, "video action available");
+        MediaAcceptance.Invoke(PageVideosBtn!);
+        await WaitForResourceAuditAsync(() => _resourcePane?.FindName("ResourceGrid") is GridView { Items.Count: 1 } &&
+            _resourcePane.FindName("TypeFilter") is ComboBox { SelectedIndex: 2 }, "video-only picker");
+        var pane = _resourcePane!;
+        var grid = (GridView)pane.FindName("ResourceGrid");
+        var row = (BrowserResourceTile)grid.Items[0];
+        ResourceCheck(row.Name == "canvas.webm" && row.Resource.PlayerId > 0, "only the downloadable player is listed");
+        MediaAcceptance.Invoke((Button)pane.FindName("SelectVisibleButton"));
+        var save = (Button)pane.FindName("SaveButton");
+        await WaitForResourceAuditAsync(() => save.IsEnabled, "selected video can be saved");
+        MediaAcceptance.Invoke(save);
+        await WaitForResourceAuditAsync(() => BrowserDownloads.Items.Any(download => download.FileName == "canvas.webm" && !download.IsPending),
+            "single video download result");
+        var item = await VerifyResourceItemAsync(await fixture.ResourceBodyAsync("canvas.webm"),
+            SettingsService.Instance.Data.RememberDownloadSite ? "127.0.0.1" : null);
+        ResourceCheck(item.MediaType == "Video" && item.OriginalFileName == "canvas.webm",
+            "toolbar video action saved the exact playable WebM into the encrypted library");
+        CloseResourcePane();
+    }
+
     internal async Task CheckResourceCollectionAsync()
     {
         var vault = VaultService.Instance;

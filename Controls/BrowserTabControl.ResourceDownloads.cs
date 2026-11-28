@@ -84,7 +84,7 @@ public sealed partial class BrowserTabControl
         UpdateResourcePaneSize();
         ResourcePaneHost.Child = _resourcePane;
         ResourcePaneHost.Visibility = Visibility.Visible;
-        UiMotion.Reveal(_resourcePane, MotionCue.Fade);
+        UiMotion.Reveal(_resourcePane, Grid.GetRow(ResourcePaneHost) == 1 ? MotionCue.FromBelow : MotionCue.Drawer);
         UpdateResourceWatch();
     }
 

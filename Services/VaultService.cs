@@ -585,9 +585,11 @@ public partial class VaultService
         string targetFilePath,
         IProgress<double>? progress = null,
         CancellationToken cancellationToken = default,
-        bool useUniqueName = false)
+        bool useUniqueName = false,
+        bool stripPhotoMetadata = false,
+        long? expectedEpoch = null)
     {
-        long epoch = CaptureUnlockEpoch();
+        long epoch = expectedEpoch ?? CaptureUnlockEpoch();
         using var operation = await EnterMutationAsync(cancellationToken, allowPendingRecovery: true, allowPendingRemoval: true);
         string target = Path.GetFullPath(targetFilePath);
         if (IsInsideVault(target)) throw new InvalidOperationException("请选择保险箱目录以外的位置导出文件。");
@@ -612,11 +614,18 @@ public partial class VaultService
             ValidateStoredLength(item, CryptoService.ReadHeader(sourcePath).PlainLength);
             SafeFileSystem.EnsureWorkspaceDirectory(directory);
             progress?.Report(0);
-            await Task.Run(() =>
+            await Task.Run(async () =>
             {
-                using var output = new FileStream(tempTarget, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                if (stripPhotoMetadata && (item.MediaType != "Image" || !Path.GetExtension(target).Equals(".png", StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException("请选择图片并使用 PNG 文件名。");
+                using var output = new FileStream(tempTarget, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
                 created = SafeShred.CaptureIdentity(output.SafeFileHandle);
-                CryptoService.DecryptToStream(sourcePath, output, key, progress, cancellationToken);
+                if (stripPhotoMetadata)
+                {
+                    using var photo = new VaultMediaStream(sourcePath, key);
+                    await PhotoExport.WriteAsync(photo, output, cancellationToken).ConfigureAwait(false);
+                }
+                else CryptoService.DecryptToStream(sourcePath, output, key, progress, cancellationToken);
             }, cancellationToken);
 
             lock (_sync)

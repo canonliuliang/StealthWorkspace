@@ -13,18 +13,20 @@ public sealed partial class LockPage : Page
 {
     private bool _busy;
     private CancellationTokenSource? _cooldownCts;
+    private CancellationTokenSource? _restoreCts;
 
     public LockPage()
     {
         InitializeComponent();
         BuildLabel.Text = "关于 Stealth · " + AppInfo.DisplayVersion;
         Loaded += LockPage_Loaded;
-        Unloaded += (_, _) => _cooldownCts?.Cancel();
+        Unloaded += (_, _) => { _cooldownCts?.Cancel(); _restoreCts?.Cancel(); };
     }
 
     internal void ClearSensitiveInputs()
     {
         _cooldownCts?.Cancel();
+        _restoreCts?.Cancel();
         UnlockPasswordBox.Password = string.Empty;
         if (SetupPanel != null)
         {
@@ -428,20 +430,27 @@ public sealed partial class LockPage : Page
     private async void RestoreBackup_Click(object sender, RoutedEventArgs e)
     {
         if (_busy) return;
+        using var restore = _restoreCts = new CancellationTokenSource();
         SetBusy(true, "正在选择备份…");
         try
         {
             var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(MainWindow.CurrentHandle));
             picker.FileTypeFilter.Add(".swbackup");
+            picker.FileTypeFilter.Add(TransferEnvelope.Extension);
             var source = await WorkspaceNativeDialogs.PickAsync(picker.PickSingleFileAsync);
-            if (source == null) return;
+            if (source == null || !IsLoaded) return;
+            bool transfer = TransferEnvelope.IsPackage(source.Path);
+            string? password = transfer ? await TransferPasswordDialog.AskAsync(XamlRoot, create: false) : null;
+            if (transfer && password == null) return;
             BusyText.Text = "正在校验并恢复备份…";
-            int count = await VaultService.Instance.RestoreBackupAsync(source.Path);
+            int count = transfer ? await VaultService.Instance.RestoreTransferPackageAsync(source.Path, password!, restore.Token)
+                : await VaultService.Instance.RestoreBackupAsync(source.Path, restore.Token);
             CheckVaultState();
             ShowMessage($"已恢复 {count} 个文件，请使用原保险箱密码解锁。", InfoBarSeverity.Success);
         }
+        catch (OperationCanceledException) when (restore.IsCancellationRequested) { }
         catch (Exception ex) { ShowMessage("恢复失败：" + ex.Message, InfoBarSeverity.Error); }
-        finally { SetBusy(false, string.Empty); }
+        finally { _restoreCts = null; SetBusy(false, string.Empty); }
     }
 
     private void ShowMessage(string message, InfoBarSeverity severity, Control? focusTarget = null)

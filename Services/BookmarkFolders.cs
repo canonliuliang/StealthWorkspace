@@ -92,7 +92,7 @@ public partial class SettingsService
                 || (id != null && library.IsDescendant(parentId, id))
                 || (id == BookmarkFolder.Other && (parentId != "" || title != existing!.Name))
                 || library.Folders.Exists(f => f.Id != id && f.ParentId == parentId && string.Equals(f.Name, title, StringComparison.OrdinalIgnoreCase))) return false;
-            var folder = new BookmarkFolder(id ?? Guid.NewGuid().ToString("N"), parentId, title, existing?.ParentId == parentId ? existing.Position : null);
+            var folder = new BookmarkFolder(id ?? Guid.NewGuid().ToString("N"), parentId, title, existing?.ParentId == parentId ? existing.Position : null) { IsTabGroup = existing?.IsTabGroup == true };
             return SaveLibrary(session, library with { Folders = existing == null ? library.Folders.Add(folder) : library.Folders.Replace(existing, folder) });
         }
     }
