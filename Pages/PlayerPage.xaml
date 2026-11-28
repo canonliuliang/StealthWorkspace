@@ -45,21 +45,21 @@
 
                 <!-- Back to Vault Button -->
                 <Button Grid.Column="0" Click="BackBtn_Click" AutomationProperties.Name="返回媒体库" Style="{ThemeResource SubtleButtonStyle}" MinHeight="32" MinWidth="32">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
+                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpaceS}">
                         <FontIcon Glyph="&#xE72B;" FontSize="{StaticResource ToolbarIconSize}" />
                         <TextBlock Text="返回" FontWeight="Medium" />
                     </StackPanel>
                 </Button>
 
                 <!-- Media Title & Info Badge -->
-                <Grid Grid.Column="1" ColumnSpacing="8" VerticalAlignment="Center" Margin="10,0">
+                <Grid Grid.Column="1" ColumnSpacing="{StaticResource SpaceS}" VerticalAlignment="Center" Margin="10,0">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                    <TextBlock x:Name="MediaTitleText" Text="未选择媒体" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                    <TextBlock x:Name="MediaFormatBadge" Grid.Column="1" Text="MP4" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="MediaTitleText" Text="未选择媒体" FontWeight="SemiBold" FontSize="{StaticResource TypeCaption}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <TextBlock x:Name="MediaFormatBadge" Grid.Column="1" Text="MP4" FontSize="{StaticResource TypeCaption}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                 </Grid>
 
                 <!-- Action Controls (Speed, Stretch, Boss Key) -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource SpaceS}" VerticalAlignment="Center">
                     <DropDownButton x:Name="SpeedButton" IsEnabled="False" Content="1.0x" AutomationProperties.Name="播放速度" Style="{ThemeResource SubtleButtonStyle}">
                         <DropDownButton.Flyout>
                             <MenuFlyout>
@@ -104,7 +104,7 @@
         </Border>
 
         <!-- Media Stage Area -->
-        <Grid Grid.Row="1">
+        <Grid x:Name="ViewerSurface" Grid.Row="1">
             <!-- WinUI Video Player -->
             <MediaPlayerElement x:Name="PlayerElement" x:Load="False"
                                 AreTransportControlsEnabled="True"
@@ -118,7 +118,7 @@
             </Button>
 
             <Grid x:Name="PlayerEmptyNotice" Background="{ThemeResource StealthCanvasBrush}">
-                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="380" Margin="24" Spacing="16">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="380" Margin="24" Spacing="{StaticResource SpaceL}">
                     <Border Background="{ThemeResource StealthBrandSubtleBrush}" Width="64" Height="64" CornerRadius="{StaticResource OverlayCornerRadius}" HorizontalAlignment="Center">
                         <FontIcon Glyph="&#xE768;" FontSize="28" Foreground="{ThemeResource StealthBrandBrush}" />
                     </Border>
@@ -150,7 +150,7 @@
             </ScrollViewer>
 
             <!-- Loading Spinner -->
-            <StackPanel x:Name="LoadingFeedback" Visibility="Collapsed" Spacing="8" IsHitTestVisible="False"
+            <StackPanel x:Name="LoadingFeedback" Visibility="Collapsed" Spacing="{StaticResource SpaceS}" IsHitTestVisible="False"
                         HorizontalAlignment="Center" VerticalAlignment="Center">
                 <ProgressRing x:Name="LoadingRing" IsActive="False" Width="32" Height="32"
                               HorizontalAlignment="Center" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
@@ -167,15 +167,15 @@
                      Margin="16,16,16,0" />
         </Grid>
         <Border x:Name="NavigationBar" Grid.Row="2" Visibility="Collapsed" Background="{ThemeResource StealthSurfaceBrush}" Padding="12,10">
-            <Grid ColumnSpacing="16">
+            <Grid ColumnSpacing="{StaticResource SpaceL}">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" MinWidth="140" /></Grid.ColumnDefinitions>
-                <TextBlock x:Name="NavigationHint" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" TextTrimming="CharacterEllipsis" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                <TextBlock x:Name="NavigationHint" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="{StaticResource TypeCaption}" TextTrimming="CharacterEllipsis" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource SpaceM}" VerticalAlignment="Center">
                     <Button x:Name="PreviousButton" Click="Previous_Click" AutomationProperties.Name="上一项" ToolTipService.ToolTip="上一项（Page Up）" Style="{ThemeResource SubtleButtonStyle}" Width="44" Height="40"><FontIcon Glyph="&#xE76B;" FontSize="{StaticResource ToolbarIconSize}" /></Button>
                     <TextBlock x:Name="PositionText" MinWidth="72" TextAlignment="Center" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
                     <Button x:Name="NextButton" Click="Next_Click" AutomationProperties.Name="下一项" ToolTipService.ToolTip="下一项（Page Down）" Style="{ThemeResource SubtleButtonStyle}" Width="44" Height="40"><FontIcon Glyph="&#xE76C;" FontSize="{StaticResource ToolbarIconSize}" /></Button>
                 </StackPanel>
-                <StackPanel x:Name="ImageZoomControls" Grid.Column="2" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <StackPanel x:Name="ImageZoomControls" Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource SpaceXS}" HorizontalAlignment="Right" VerticalAlignment="Center">
                     <Button Click="ImageZoomOut_Click" AutomationProperties.Name="缩小图片" ToolTipService.ToolTip="缩小" Style="{ThemeResource SubtleButtonStyle}" Width="36" MinHeight="32"><FontIcon Glyph="&#xE738;" FontSize="{StaticResource ToolbarIconSize}" /></Button>
                     <Button AutomationProperties.Name="原始尺寸（1）" x:Name="ImageZoomResetButton" Content="100%" Click="ImageOriginal_Click" ToolTipService.ToolTip="原始尺寸（1）" Style="{ThemeResource SubtleButtonStyle}" MinWidth="60" MinHeight="32" />
                     <Button Click="ImageZoomIn_Click" AutomationProperties.Name="放大图片" ToolTipService.ToolTip="放大" Style="{ThemeResource SubtleButtonStyle}" Width="36" MinHeight="32"><FontIcon Glyph="&#xE710;" FontSize="{StaticResource ToolbarIconSize}" /></Button>

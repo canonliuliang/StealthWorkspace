@@ -12,6 +12,7 @@ public sealed partial class BrowserTabControl
     private XamlRoot? _faviconRoot;
     private double _faviconScale;
     private bool _faviconLoading, _faviconPending;
+    private byte[]? _nativeSiteIcon;
     private int _faviconSourcePixels;
     private string? _faviconOrigin;
     private string? _faviconSourceUri;
@@ -25,6 +26,7 @@ public sealed partial class BrowserTabControl
         // for a different origin so the old site's identity is never displayed.
         if (_faviconOrigin == null || !string.Equals(_faviconOrigin, IconOrigin(address), StringComparison.OrdinalIgnoreCase))
         {
+            _nativeSiteIcon = null;
             _favicon = null;
             _faviconSourcePixels = 0;
             _faviconOrigin = null;
@@ -117,6 +119,17 @@ public sealed partial class BrowserTabControl
                 if (!Current()) return;
                 if (_favicon == null || _faviconSourceUri != sourceUri || fallback.PixelWidth >= FaviconPixels)
                 {
+                    _nativeSiteIcon = null;
+                    if (native.Size <= 4096 && fallback.PixelWidth <= 64 && fallback.PixelHeight <= 64)
+                    {
+                        using var input = native.GetInputStreamAt(0);
+                        using var reader = new DataReader(input);
+                        uint count = await reader.LoadAsync((uint)native.Size);
+                        if (!Current()) return;
+                        var iconBytes = new byte[count];
+                        reader.ReadBytes(iconBytes);
+                        if (count == native.Size) _nativeSiteIcon = iconBytes;
+                    }
                     _favicon = fallback;
                     _faviconSourcePixels = fallback.PixelWidth;
                     _faviconOrigin = IconOrigin(core.Source);

@@ -238,7 +238,7 @@ internal static class ImageExperienceAcceptance
             "confirmed removal selects " + (expected?.OriginalFileName ?? "empty state"));
     }
 
-    internal static Button? FindConfirm(DependencyObject? element, string label = "粉碎删除")
+    internal static Button? FindConfirm(DependencyObject? element, string label = "安全删除")
     {
         if (element == null) return null;
         if (element is Button { Name: "PrimaryButton", IsEnabled: true } primary && Equals(primary.Content, label)) return primary;

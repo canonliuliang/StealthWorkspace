@@ -17,8 +17,8 @@ public sealed partial class MainWindow
             throw new InvalidOperationException("About UI audit needs a fresh isolated workspace.");
         await WaitAboutAsync(() => NavFrame.Content is LockPage { IsLoaded: true }, "initial lock page");
         var locked = (LockPage)NavFrame.Content;
-        var lockVersion = (TextBlock)locked.FindName("BuildLabel");
-        RequireAbout(lockVersion.Text.Contains(AppInfo.DisplayVersion, StringComparison.Ordinal), "version visible before unlock");
+        MediaAcceptance.Invoke((Button)locked.FindName("LockMenu"));
+        await WaitAboutAsync(() => ((Button)locked.FindName("LockAboutButton")).IsLoaded, "lock options menu");
         await VerifyAboutDialogAsync(locked, "LockAboutButton");
         RequireAbout(_isLocked && !vault.HasVault && !vault.IsUnlocked && ReferenceEquals(NavFrame.Content, locked),
             "lock-page About left the workspace locked and empty");
@@ -29,7 +29,9 @@ public sealed partial class MainWindow
         await WaitAboutAsync(() => NavFrame.Content is SettingsPage { IsLoaded: true }, "isolated settings page");
         var settings = (SettingsPage)NavFrame.Content;
         var search = (TextBox)settings.FindName("SettingsSearch");
+        await WaitAboutAsync(() => ((TextBlock)settings.FindName("SettingsAboutVersion")).Text == AboutInfo.VersionSummary, "settings loaded");
         search.Text = "许可证";
+        await WaitAboutAsync(() => ((TextBlock)settings.FindName("SettingsMatches")).Visibility == Visibility.Visible, "search results");
         var settingsButton = (Button)settings.FindName("SettingsAboutButton");
         RequireAbout(settingsButton.Visibility == Visibility.Visible &&
             ((TextBlock)settings.FindName("SettingsAboutVersion")).Text == AboutInfo.VersionSummary &&

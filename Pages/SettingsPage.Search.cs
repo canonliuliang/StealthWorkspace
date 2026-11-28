@@ -6,6 +6,43 @@ namespace StealthWorkspace.Pages;
 
 public sealed partial class SettingsPage
 {
+    private static readonly string[] Categories = ["安全与锁定", "浏览", "媒体库", "痕迹", "外观", "关于"];
+    private string _category = Categories[0];
+    private bool _syncCategory;
+
+    internal void OpenBrowserCategory()
+    {
+        SelectCategory("浏览");
+        DispatcherQueue.TryEnqueue(() => { if (IsLoaded) TrackingCard.StartBringIntoView(); });
+    }
+
+    private void SelectCategory(string category)
+    {
+        _syncCategory = true;
+        try
+        {
+            _category = category;
+            CategoryRail.SelectedItem = CategoryCompact.SelectedItem = category;
+            SettingsSearch.Text = "";
+            ApplySettingsFilter();
+            SettingsScroll.ChangeView(null, 0, null, true);
+        }
+        finally { _syncCategory = false; }
+    }
+
+    private void Category_Changed(object sender, SelectionChangedEventArgs args)
+    {
+        if (!_syncCategory && args.AddedItems.FirstOrDefault() is string category && category != _category) SelectCategory(category);
+    }
+
+    private void SettingsBody_SizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        bool wide = args.NewSize.Width >= 660;
+        CategoryRail.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
+        CategoryCompact.Visibility = wide ? Visibility.Collapsed : Visibility.Visible;
+        SettingsBody.ColumnSpacing = wide ? 16 : 0;
+    }
+
     private sealed record SettingCard(FrameworkElement View, string Text);
     private readonly List<(FrameworkElement Section, List<SettingCard> Cards)> _searchSections = [];
     private readonly Dictionary<Expander, bool> _expandedBeforeSearch = new();
@@ -68,10 +105,11 @@ public sealed partial class SettingsPage
         int matches = 0;
         foreach (var (section, cards) in _searchSections)
         {
+            bool inCategory = query.Length > 0 || section.Tag as string == _category;
             int visible = 0;
             foreach (var card in cards)
             {
-                bool match = card.Text.Contains(query, StringComparison.OrdinalIgnoreCase);
+                bool match = inCategory && card.Text.Contains(query, StringComparison.OrdinalIgnoreCase);
                 card.View.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
                 HighlightText(card.View, match ? query : "");
                 if (match) visible++;

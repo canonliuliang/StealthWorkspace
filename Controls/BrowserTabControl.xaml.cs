@@ -148,6 +148,7 @@ public sealed partial class BrowserTabControl : UserControl
     {
         InitializeComponent();
 
+        StartSession.Text = _workspace?.Temporary == true ? "会话结束后清除记录和登录" : "会话结束后清除记录，保留登录";
         _uiDispatcherQueue ??= this.DispatcherQueue;
         RegisterLiveTab(this);
 
@@ -187,8 +188,13 @@ public sealed partial class BrowserTabControl : UserControl
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
             if (!_focusAddressOnLoad || !IsLoaded || _isDisposed || !_isSelected || MainWindow.Current?.IsPrivacyCoverVisible == true) return;
-            if (StartSurface.Visibility == Visibility.Visible) UiMotion.Reveal(StartContent);
-            FocusAddressBar();
+            if (StartSurface.Visibility == Visibility.Visible)
+            {
+                _focusAddressOnLoad = false;
+                UiMotion.Reveal(StartContent);
+                StartSearch.Focus(FocusState.Programmatic);
+            }
+            else FocusAddressBar();
         });
     }
 
@@ -687,7 +693,7 @@ public sealed partial class BrowserTabControl : UserControl
             BrowserProgressBar.Visibility = Visibility.Visible;
             StartMessage.Visibility = Visibility.Visible;
             StartMessage.Text = "正在启动浏览器…";
-            SearchHomeBtn.IsEnabled = false;
+            StartSearch.IsEnabled = false;
 
             CoreWebView2Environment environment = await BrowserProfileManager.GetSharedEnvironmentAsync(_workspace);
             if (_isDisposed) return;
@@ -769,7 +775,7 @@ public sealed partial class BrowserTabControl : UserControl
             }
             if (!_isDisposed)
             {
-                SearchHomeBtn.IsEnabled = true;
+                StartSearch.IsEnabled = true;
                 ScheduleBackgroundSleep();
             }
             _initializationCompletion?.TrySetResult(true);
@@ -1823,6 +1829,7 @@ public sealed partial class BrowserTabControl : UserControl
         CurrentSiteScope.IsEnabled = _tabPermissions.Origin != null;
         ClearSiteStorageBtn.IsEnabled = CurrentSiteScope.IsEnabled;
         ReloadSiteFilesBtn.IsEnabled = CurrentSiteScope.IsEnabled;
+        AccountScope.SelectedIndex = CurrentSiteScope.IsEnabled ? 0 : 1;
         UpdateAccountActionAvailability();
         AccountModeDescription.Text = PrivacyModeExplanation;
         DefaultProtectionText.Text = _workspace?.Temporary == true ? "临时空间 · 退出后清除登录和记录" : "主空间 · 退出后清记录，保留登录";
@@ -1832,6 +1839,10 @@ public sealed partial class BrowserTabControl : UserControl
         SessionStateText.Text = Uri.TryCreate(currentUrl, UriKind.Absolute, out var site) && site.Scheme is "http" or "https"
             ? site.Scheme == "https" ? "连接已加密" : "连接未加密"
             : _isInitialized ? "浏览器已启动" : "尚未打开网页";
+        bool insecure = site?.Scheme == "http";
+        ConnectionWarning.Visibility = insecure ? Visibility.Visible : Visibility.Collapsed;
+        if (insecure) SessionStateText.Foreground = ConnectionWarning.Foreground;
+        else SessionStateText.ClearValue(TextBlock.ForegroundProperty);
         UpdateEmptyNotices();
 
         if (PrivacySections.SelectedItem == CookiesSection)
@@ -2035,9 +2046,12 @@ public sealed partial class BrowserTabControl : UserControl
 
         if ((sender as FrameworkElement)?.Tag is not CookieDisplayItem cookieItem || !_allCookies.Contains(cookieItem)) return;
 
-        int version = _cookieLoadVersion;
+        ulong document = _imageDocumentId;
         try
         {
+            if (!await ConfirmForCurrentTabAsync(core, "删除这个 Cookie？", $"{cookieItem.Domain} 的 {cookieItem.Name} 将被移除，网站可能要求重新登录。", "删除 Cookie")
+                || document != _imageDocumentId) return;
+            int version = _cookieLoadVersion;
             await BrowserSiteData.DeleteMatchingCookiesAsync(core,
                 cookie => cookie.Name == cookieItem.Name && cookie.Domain == cookieItem.Domain && cookie.Path == cookieItem.Path,
                 () => !_isDisposed && ReferenceEquals(core, _hookedCore) && version == _cookieLoadVersion);
@@ -2092,6 +2106,7 @@ public sealed partial class BrowserTabControl : UserControl
             XamlRoot = XamlRoot, Title = title, Content = detail,
             PrimaryButtonText = primary, CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close
         };
+        if (primary.Contains("清除") || primary.Contains("删除")) WorkspaceDialogs.MarkDestructive(dialog);
         var choice = await WorkspaceDialogs.ShowAsync(dialog);
         return choice == ContentDialogResult.Primary && !_isDisposed && IsLoaded && IsForegroundTab && core == _hookedCore;
     }
@@ -2324,6 +2339,11 @@ public sealed partial class BrowserTabControl : UserControl
         _documentReady = true;
         if (!IsBlankDocumentUrl(sender.Source))
         {
+            if (_collectNextPage && IsForegroundTab)
+            {
+                _collectNextPage = false;
+                OpenResourcePane();
+            }
             AddSessionHistory(sender.DocumentTitle, sender.Source);
             _historyRecorded = true;
         }
@@ -2398,6 +2418,31 @@ public sealed partial class BrowserTabControl : UserControl
     private void HomeBtn_Click(object sender, RoutedEventArgs e)
     {
         NavigateToText(SettingsService.Instance.GetSearchHomeUrl());
+    }
+
+    internal event Action? RecentTabsRequested;
+    private bool _collectNextPage;
+
+    private void StartSearch_Submitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        if (string.IsNullOrWhiteSpace(args.QueryText)) return;
+        SubmitAddress(args.QueryText);
+        sender.Text = "";
+    }
+
+    private void StartResources_Click(object sender, RoutedEventArgs e)
+    {
+        _collectNextPage = true;
+        StartMessage.Text = "输入网页地址，打开后即可选择资源。";
+        StartMessage.Visibility = Visibility.Visible;
+        StartSearch.Focus(FocusState.Programmatic);
+    }
+
+    private void StartRecent_Click(object sender, RoutedEventArgs e) => RecentTabsRequested?.Invoke();
+    private void OpenTrackingSettings_Click(object sender, RoutedEventArgs e)
+    {
+        PrivacyFlyout.Hide();
+        MainWindow.Current?.OpenBrowserSettings();
     }
 
     private void SubmitAddress(string rawInput)

@@ -5,18 +5,18 @@ namespace StealthWorkspace.Services;
 
 public partial class VaultService
 {
-    private sealed record WebImport(string? Host, long? ContentLength, bool AllowEmpty);
+    private sealed record WebImport(string? Host, long? ContentLength, bool AllowEmpty, byte[]? Icon);
     private CancellationTokenSource? _activeWebImport;
     private CancellationTokenSource? _exportLifetime;
 
     internal async Task<(VaultItem Item, bool IsDuplicate)> ImportWebResourceAsync(Stream source, string fileName,
         string? pageUrl, IProgress<double>? progress = null, CancellationToken cancellationToken = default,
-        long? contentLength = null, bool allowEmpty = false)
+        long? contentLength = null, bool allowEmpty = false, byte[]? sourceIcon = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (!source.CanRead || contentLength < 0) throw new InvalidDataException("网页资源无法读取。");
         long epoch = CaptureUnlockEpoch();
-        var web = new WebImport(WebSourceHost(pageUrl), contentLength, allowEmpty);
+        var web = new WebImport(WebSourceHost(pageUrl), contentLength, allowEmpty, ValidSiteIcon(sourceIcon) ? sourceIcon : null);
         fileName = BrowserDownloadPath.SanitizeName(fileName);
         using var operation = await EnterMutationAsync(cancellationToken).ConfigureAwait(false);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -44,6 +44,11 @@ public partial class VaultService
         if (_upgradeToken != null) _ = _upgradeToken.CancelAsync();
         if (_activeWebImport != null) _ = _activeWebImport.CancelAsync();
     }
+
+    internal static bool ValidSiteIcon(byte[]? bytes) => bytes is { Length: >= 33 and <= 4096 } &&
+        bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) &&
+        System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16)) is > 0 and <= 64 &&
+        System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20)) is > 0 and <= 64;
 
     private static string? WebSourceHost(string? pageUrl)
     {

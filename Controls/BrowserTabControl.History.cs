@@ -13,7 +13,11 @@ public sealed partial class BrowserTabControl
 
     private void PrivacyFlyout_Opened(object sender, object args)
     {
-        if (!_focusHistoryOnOpen) return;
+        if (!_focusHistoryOnOpen)
+        {
+            if (IsForegroundTab) PrivacySections.SelectedItem?.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+            return;
+        }
         _focusHistoryOnOpen = false;
         if (!_isDisposed && IsForegroundTab && PrivacySections.SelectedItem == HistorySection)
             HistorySearchBox.Focus(Microsoft.UI.Xaml.FocusState.Keyboard);

@@ -16,31 +16,30 @@
                 BorderThickness="1"
                 CornerRadius="{StaticResource OverlayCornerRadius}"
                 Padding="32">
-            <StackPanel Spacing="24">
-                <!-- Clean Header -->
-                <StackPanel HorizontalAlignment="Center" Spacing="10">
-                    <Image Source="ms-appx:///Assets/AppIcon.png" Width="64" Height="64" AutomationProperties.Name="Stealth" />
-                    <TextBlock Text="Stealth"
-                               FontSize="32" CharacterSpacing="60"
-                               HorizontalAlignment="Center" FontWeight="SemiBold" />
-                    <TextBlock Text="你的私人工作空间"
-                               Style="{StaticResource StealthCaptionStyle}"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               HorizontalAlignment="Center" />
-                    <Button x:Name="LockAboutButton" HorizontalAlignment="Center" MinHeight="26" Padding="8,1"
-                            Style="{ThemeResource SubtleButtonStyle}" Click="OpenAbout_Click"
-                            AutomationProperties.Name="关于 Stealth" ToolTipService.ToolTip="查看当前版本、构建时间与版权信息">
-                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                            <FontIcon Glyph="&#xE946;" FontSize="12" AutomationProperties.AccessibilityView="Raw"/>
-                            <TextBlock x:Name="BuildLabel" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        </StackPanel>
+            <StackPanel Spacing="{StaticResource SpaceXL}">
+                <Grid>
+                    <StackPanel x:Name="BrandHeader" HorizontalAlignment="Center" Spacing="{StaticResource SpaceS}">
+                        <Image Source="ms-appx:///Assets/AppIcon.png" Width="48" Height="48" AutomationProperties.AccessibilityView="Raw" />
+                        <TextBlock Text="Stealth" Style="{StaticResource StealthPageTitleStyle}" HorizontalAlignment="Center" />
+                    </StackPanel>
+                    <FontIcon x:Name="NeutralHeader" Glyph="&#xE72E;" FontSize="28" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw" />
+                    <Button x:Name="LockMenu" HorizontalAlignment="Right" VerticalAlignment="Top" Style="{ThemeResource SubtleButtonStyle}" AutomationProperties.Name="更多选项" ToolTipService.ToolTip="更多选项">
+                        <FontIcon Glyph="&#xE712;" FontSize="16" />
+                        <Button.Flyout>
+                            <Flyout>
+                                <StackPanel Spacing="{StaticResource SpaceXS}">
+                                    <Button x:Name="LockAboutButton" Content="关于" HorizontalAlignment="Stretch" Style="{ThemeResource SubtleButtonStyle}" Click="OpenAbout_Click" />
+                                    <Button x:Name="ForgotButton" Content="重置保险箱…" HorizontalAlignment="Stretch" Style="{ThemeResource SubtleButtonStyle}" Click="ResetVaultBtn_Click" />
+                                </StackPanel>
+                            </Flyout>
+                        </Button.Flyout>
                     </Button>
-                </StackPanel>
+                </Grid>
 
                 <InfoBar x:Name="MsgInfoBar" IsOpen="False" Severity="Informational" AutomationProperties.LiveSetting="Polite" />
 
                 <!-- State A: Everyday Unlock (Zero suspicious text) -->
-                <StackPanel x:Name="UnlockPanel" Spacing="16" Visibility="Collapsed">
+                <StackPanel x:Name="UnlockPanel" Spacing="{StaticResource SpaceL}" Visibility="Collapsed">
                     <PasswordBox x:Name="UnlockPasswordBox"
                                  Header="密码"
                                  PlaceholderText="请输入访问密码"
@@ -56,62 +55,48 @@
 
                     <TextBlock x:Name="CooldownText" Visibility="Collapsed" HorizontalAlignment="Center" AutomationProperties.LiveSetting="Off" Style="{StaticResource StealthCaptionStyle}" />
 
-                    <Button x:Name="ForgotButton"
-                            Content="无法解锁？重置保险箱…"
-                            HorizontalAlignment="Center"
-                            FontSize="12"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{ThemeResource SubtleButtonStyle}"
-                            Visibility="Collapsed"
-                            Click="ResetVaultBtn_Click" />
+
                 </StackPanel>
 
                 <!-- State B: First-time Workspace Setup -->
-                <StackPanel x:Name="SetupPanel" x:Load="False" Spacing="14" Visibility="Collapsed">
-                    <TextBlock Text="首次初始化" Style="{ThemeResource BodyStrongTextBlockStyle}" />
-                    <PasswordBox x:Name="SetupMasterPwd" PasswordChanged="SetupMasterPwd_PasswordChanged" Header="设置访问密码" PlaceholderText="至少 6 个字符" PasswordRevealMode="Peek" />
-                    <TextBlock x:Name="PasswordLengthHint" Visibility="Collapsed" Style="{StaticResource StealthCaptionStyle}" />
-                    <PasswordBox x:Name="SetupConfirmPwd" Header="确认密码" PlaceholderText="再次输入密码" PasswordRevealMode="Peek" />
-
-                    <CheckBox x:Name="SetDecoyPassword" Content="设置诱饵密码（可选）" Checked="DecoySetupChanged" Unchecked="DecoySetupChanged" />
-                    <StackPanel x:Name="DecoySetupFields" Spacing="10" Visibility="Collapsed">
-                        <TextBlock Text="遇到胁迫或盘查时，输入诱饵密码会进入一个独立的无害空间；真实资料不会显示。"
-                                   FontSize="12" TextWrapping="Wrap"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <StackPanel x:Name="SetupPanel" x:Load="False" Spacing="{StaticResource SpaceM}" Visibility="Collapsed">
+                    <StackPanel x:Name="SetupChoices" Spacing="{StaticResource SpaceS}">
+                        <Button x:Name="NewVaultButton" Content="新建保险箱" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="16" Click="NewVault_Click" />
+                        <Button x:Name="RestoreBackupButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="16" Click="RestoreBackup_Click">
+                            <StackPanel Spacing="{StaticResource SpaceXS}"><TextBlock Text="从备份恢复" /><TextBlock Style="{StaticResource StealthCaptionStyle}" Text="使用创建备份时的 Windows 账户和原保险箱密码。" /></StackPanel>
+                        </Button>
+                    </StackPanel>
+                    <StackPanel x:Name="MasterFields" Spacing="{StaticResource SpaceM}" Visibility="Collapsed">
+                        <PasswordBox x:Name="SetupMasterPwd" PasswordChanged="SetupMasterPwd_PasswordChanged" Header="设置访问密码" PlaceholderText="至少 6 个字符" PasswordRevealMode="Peek" />
+                        <TextBlock x:Name="PasswordLengthHint" Visibility="Collapsed" Style="{StaticResource StealthCaptionStyle}" AutomationProperties.LiveSetting="Polite" />
+                        <PasswordBox x:Name="SetupConfirmPwd" Header="确认密码" PasswordRevealMode="Peek" />
+                        <Button x:Name="NextSetupButton" Content="下一步" Style="{ThemeResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="NextSetup_Click" />
+                    </StackPanel>
+                    <StackPanel x:Name="DecoySetupFields" Spacing="{StaticResource SpaceM}" Visibility="Collapsed">
+                        <TextBlock Text="可选：设置诱饵密码" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                        <TextBlock Text="输入诱饵密码会打开另一个独立空间，真实内容不会显示。" Style="{StaticResource StealthCaptionStyle}" />
                         <PasswordBox x:Name="SetupDecoyPwd" Header="诱饵密码" PlaceholderText="至少 6 个字符" PasswordRevealMode="Peek" />
                         <PasswordBox x:Name="SetupDecoyConfirmPwd" Header="确认诱饵密码" PlaceholderText="再次输入诱饵密码" PasswordRevealMode="Peek" />
+                        <Button x:Name="SetupButton" Content="创建并解锁" Style="{ThemeResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="SetupConfirmBtn_Click" />
+                        <Button x:Name="SkipDecoyButton" Content="跳过，直接创建" HorizontalAlignment="Stretch" Click="SkipDecoy_Click" />
                     </StackPanel>
-
-                    <Button x:Name="SetupButton"
-                            Content="完成设置并解锁"
-                            Style="{ThemeResource AccentButtonStyle}"
-                            HorizontalAlignment="Stretch"
-                            Height="42"
-                            Margin="0,8,0,0"
-                            Click="SetupConfirmBtn_Click" />
-                    <Border BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,4,0,0" />
-                    <TextBlock Text="已有加密备份" Style="{ThemeResource BodyStrongTextBlockStyle}" />
-                    <Button x:Name="RestoreBackupButton" Content="从加密备份恢复" Click="RestoreBackup_Click" HorizontalAlignment="Stretch" />
-                    <TextBlock Text="请使用创建备份时的 Windows 账户恢复，再用原保险箱密码解锁。" TextWrapping="Wrap" FontSize="12" />
+                    <Button x:Name="SetupBack" Content="返回" Style="{ThemeResource SubtleButtonStyle}" Visibility="Collapsed" Click="SetupBack_Click" />
                 </StackPanel>
 
                 <!-- State C: Config corrupted / unreadable -->
-                <StackPanel x:Name="CorruptPanel" Spacing="14" Visibility="Collapsed">
+                <StackPanel x:Name="CorruptPanel" Spacing="{StaticResource SpaceM}" Visibility="Collapsed">
                     <TextBlock Text="保险箱数据不可用" Style="{ThemeResource BodyStrongTextBlockStyle}" />
                     <TextBlock x:Name="CorruptDetailText"
                                Text="加密配置无法解密或已损坏。为避免覆盖数据，应用不会自动进入首次设置。"
-                               FontSize="12" TextWrapping="Wrap"
+                               FontSize="{StaticResource TypeCaption}" TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <Button x:Name="RetryButton" Content="重试读取" Style="{ThemeResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="RetryBtn_Click" />
-                    <Button Content="重置保险箱（销毁全部加密数据）"
-                            HorizontalAlignment="Stretch"
-                            Style="{StaticResource DestructiveButtonStyle}"
-                            Click="ResetVaultBtn_Click" />
+
                 </StackPanel>
 
-                <StackPanel x:Name="BusyPanel" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
+                <StackPanel x:Name="BusyPanel" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="{StaticResource SpaceS}">
                     <ProgressRing x:Name="BusyRing" IsActive="False" Width="18" Height="18" />
-                    <TextBlock x:Name="BusyText" FontSize="12" AutomationProperties.LiveSetting="Polite"
+                    <TextBlock x:Name="BusyText" FontSize="{StaticResource TypeCaption}" AutomationProperties.LiveSetting="Polite"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                 </StackPanel>
             </StackPanel>

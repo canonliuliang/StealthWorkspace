@@ -536,7 +536,10 @@ public partial class VaultService
                 candidate = _config!.Snapshot();
                 originals = [.. CurrentItemListLocked(decoy)];
             }
-            if (duplicate?.IsWebCollection == true && (duplicate.SourceHost != null || web!.Host == null) && legacyHashes.Count == 0)
+            if (web is { Host: not null, Icon: not null } && !originals.Any(old => old.SourceHost == web.Host && old.SourceIconPng != null))
+                item.SourceIconPng = web.Icon;
+            bool addsIcon = item.SourceIconPng != null && (duplicate?.SourceHost == null || duplicate.SourceHost == web?.Host);
+            if (!addsIcon && duplicate?.IsWebCollection == true && (duplicate.SourceHost != null || web!.Host == null) && legacyHashes.Count == 0)
                 return (duplicate, true);
             if (duplicate == null)
             {
@@ -547,7 +550,7 @@ public partial class VaultService
             var snapshot = new List<VaultItem>(originals.Count);
             void Update(VaultItem from, VaultItem to)
             {
-                if (ReferenceEquals(from, duplicate)) { to.IsWebCollection = true; to.SourceHost ??= web!.Host; }
+                if (ReferenceEquals(from, duplicate)) { to.IsWebCollection = true; to.SourceHost ??= web!.Host; if (addsIcon) to.SourceIconPng = item.SourceIconPng; }
                 if (legacyHashes.TryGetValue(from, out var hash)) to.ContentSha256 = hash;
             }
             foreach (var entry in originals)
@@ -1234,6 +1237,7 @@ public partial class VaultService
             if (item.FileSizeBytes < 0) item.FileSizeBytes = 0;
             if (!IsHexHash(item.ContentSha256)) item.ContentSha256 = null;
             if (!item.IsWebCollection || !IsValidWebHost(item.SourceHost)) item.SourceHost = null;
+            if (item.SourceHost == null || !ValidSiteIcon(item.SourceIconPng)) item.SourceIconPng = null;
             if (item.CollectionNames != null)
             {
                 var valid = item.CollectionNames.Select(NormalizeCollectionName).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase);

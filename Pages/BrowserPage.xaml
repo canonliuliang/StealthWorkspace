@@ -60,9 +60,9 @@
             <TabView.TabStripHeader>
                 <Button x:Name="TabSearchButton" Margin="8,0,4,0" Padding="10,0" Height="{ThemeResource TabViewItemMinHeight}" VerticalAlignment="Bottom"
                         VerticalContentAlignment="Center" Style="{ThemeResource SubtleButtonStyle}" AutomationProperties.Name="搜索标签页" ToolTipService.ToolTip="搜索标签页 (Ctrl+Shift+A)">
-                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><FontIcon Glyph="&#xE70D;" FontSize="{StaticResource AuxiliaryIconSize}" VerticalAlignment="Center" /><TextBlock x:Name="TabCountText" Text="1" FontSize="{ThemeResource TabViewItemHeaderFontSize}" VerticalAlignment="Center" /></StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpaceS}" VerticalAlignment="Center"><FontIcon Glyph="&#xE78B;" FontSize="{StaticResource ToolbarIconSize}" /><Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="8" Padding="5,0"><TextBlock x:Name="TabCountText" Text="1" Style="{StaticResource StealthCaptionStyle}" /></Border></StackPanel>
                     <Button.Flyout><Flyout x:Name="TabListFlyout" Opening="TabListFlyout_Opening" Opened="TabListFlyout_Opened" Closed="TabListFlyout_Closed">
-                        <Grid x:Name="TabSearchContent" Width="320" MaxHeight="460" RowSpacing="8" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+                        <Grid x:Name="TabSearchContent" Width="320" MaxHeight="460" RowSpacing="{StaticResource SpaceS}" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
                             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                             <SelectorBar x:Name="TabSearchScope" SelectionChanged="TabSearchScope_SelectionChanged" AutomationProperties.Name="标签页范围">
                                 <SelectorBarItem x:Name="OpenTabsSection" Text="已打开" IsSelected="True" />
@@ -72,24 +72,19 @@
                             <ListView x:Name="TabSearchResults" Grid.Row="2" MaxHeight="350" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="TabSearchResults_ItemClick" HorizontalContentAlignment="Stretch" AutomationProperties.Name="打开的标签页">
                                 <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="Padding" Value="6,5" /><Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" /></Style></ListView.ItemContainerStyle>
                                 <ListView.ItemTemplate><DataTemplate x:DataType="models:BrowserTabSearchItem">
-                                    <Grid ColumnSpacing="10" MinHeight="44">
+                                    <Grid ColumnSpacing="{StaticResource SpaceS}" MinHeight="44">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="26" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                         <Viewbox Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center"><IconSourceElement IconSource="{x:Bind Icon}" Width="24" Height="24" /></Viewbox>
                                         <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind Address}">
-                                            <TextBlock Text="{x:Bind Title}" FontSize="14" TextTrimming="CharacterEllipsis" />
-                                            <TextBlock Text="{x:Bind Address}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{x:Bind Title}" FontSize="{StaticResource TypeBody}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{x:Bind Address}" FontSize="{StaticResource TypeCaption}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                                         </StackPanel>
                                         <Button Grid.Column="2" Visibility="{x:Bind CloseVisibility}" Click="CloseSearchTab_Click" Style="{ThemeResource SubtleButtonStyle}" Width="32" Height="32" Padding="0" VerticalAlignment="Center" AutomationProperties.Name="{x:Bind CloseLabel}" ToolTipService.ToolTip="关闭标签页"><FontIcon Glyph="&#xE711;" FontSize="{StaticResource AuxiliaryIconSize}" /></Button>
                                     </Grid>
                                 </DataTemplate></ListView.ItemTemplate>
                             </ListView>
                             <TextBlock x:Name="TabSearchEmpty" Grid.Row="2" Text="没有匹配的标签页" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" Margin="8" />
-                            <Border Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" Padding="0,6,0,0">
-                                <Button x:Name="EndSessionBtn" Click="BurnAllTabs_Click" Style="{StaticResource DestructiveButtonStyle}"
-                                        AutomationProperties.Name="结束并清除会话" ToolTipService.ToolTip="关闭全部标签页并清除本次浏览数据 (Ctrl+Shift+W)">
-                                    <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE74D;" FontSize="{StaticResource ToolbarIconSize}"/><TextBlock Text="结束本次会话"/></StackPanel>
-                                </Button>
-                            </Border>
+
                         </Grid>
                     </Flyout></Button.Flyout>
                 </Button>

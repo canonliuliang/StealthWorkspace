@@ -5,56 +5,47 @@
       <RowDefinition Height="*" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
-  <ScrollViewer x:Name="SettingsScroll" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto">
-    <StackPanel x:Name="SettingsSections" Spacing="20" HorizontalAlignment="Stretch">
+  <Grid x:Name="SettingsBody" ColumnSpacing="{StaticResource SpaceL}" SizeChanged="SettingsBody_SizeChanged">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <ListBox x:Name="CategoryRail" Width="148" VerticalAlignment="Top" AutomationProperties.Name="设置分类" SelectionChanged="Category_Changed" />
+    <ScrollViewer Grid.Column="1" x:Name="SettingsScroll" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto">
+    <StackPanel x:Name="SettingsSections" Spacing="{StaticResource SpaceL}" HorizontalAlignment="Stretch">
       <!-- Page Header -->
-      <StackPanel Spacing="6">
+      <StackPanel Spacing="{StaticResource SpaceS}">
         <TextBlock Text="设置" Style="{StaticResource StealthPageTitleStyle}" />
-        <TextBlock Text="管理屏幕捕获保护、保险箱锁定、老板键和退出清理。" Style="{StaticResource StealthCaptionStyle}" />
       </StackPanel>
-      <StackPanel x:Name="SearchSettingControls" Spacing="6">
+      <ComboBox x:Name="CategoryCompact" Visibility="Collapsed" HorizontalAlignment="Stretch" AutomationProperties.Name="设置分类" SelectionChanged="Category_Changed" />
+      <StackPanel x:Name="SearchSettingControls" Spacing="{StaticResource SpaceS}">
         <TextBox x:Name="SettingsSearch" PlaceholderText="查找设置" AutomationProperties.Name="查找设置" ToolTipService.ToolTip="查找设置（Ctrl+F）" TextChanged="SettingsSearch_TextChanged" />
         <TextBlock x:Name="SettingsMatches" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}" />
       </StackPanel>
-      <Button x:Name="SettingsAboutButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-              AutomationProperties.Name="关于 Stealth" Click="OpenAbout_Click" Padding="16,10">
-        <Grid ColumnSpacing="12">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <Image Source="ms-appx:///Assets/AppIcon.png" Width="34" Height="34" AutomationProperties.AccessibilityView="Raw"/>
-          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-            <TextBlock Text="关于 Stealth" Style="{ThemeResource BodyStrongTextBlockStyle}"/>
-            <TextBlock x:Name="SettingsAboutVersion" Style="{StaticResource StealthCaptionStyle}" TextWrapping="Wrap"/>
-          </StackPanel>
-          <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="13" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
-        </Grid>
-      </Button>
-      <Border x:Name="BackupSection" Visibility="Collapsed" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
-        <StackPanel Spacing="10">
+      <Border x:Name="BackupSection" Tag="安全与锁定" Visibility="Collapsed" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="16">
+        <StackPanel Spacing="{StaticResource SpaceS}">
           <TextBlock Text="保险箱备份与恢复" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
           <TextBlock Text="备份包含加密媒体与索引，不导出明文。仅限原 Windows 用户恢复，重装系统或换机后可能无法使用。恢复入口位于首次设置页面，已有保险箱不会被覆盖。" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}" />
-          <StackPanel Orientation="Horizontal" Spacing="8">
+          <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpaceS}">
             <Button x:Name="BackupButton" Content="创建加密备份" Click="Backup_Click" />
             <Button x:Name="VerifyBackupButton" Content="检查备份完整性" Click="VerifyBackup_Click" />
           </StackPanel>
         </StackPanel>
       </Border>
       <!-- GROUP 1: 硬件防窥与显示保护 -->
-      <Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="屏幕捕获与显示保护">
+      <Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="安全与锁定" AutomationProperties.Name="屏幕捕获与显示保护">
         <Expander.Header>
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <FontIcon Glyph="&#xE72E;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
-            <TextBlock Text="屏幕捕获与显示保护" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpaceS}">
+            <FontIcon Glyph="&#xE72E;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="屏幕捕获与显示保护" FontWeight="SemiBold" FontSize="{StaticResource TypeBody}" TextWrapping="Wrap" />
           </StackPanel>
         </Expander.Header>
-        <StackPanel Spacing="8">
+        <StackPanel Spacing="2">
           <!-- Card 1: Anti-Capture Display Affinity -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
-            <Grid ColumnSpacing="20">
+          <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="16">
+            <Grid ColumnSpacing="{StaticResource SpaceL}">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
-              <StackPanel Spacing="4">
+              <StackPanel Spacing="{StaticResource SpaceXS}">
                 <TextBlock Text="屏幕捕获保护" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                 <TextBlock Text="请求 Windows 在支持的截图、录屏和屏幕共享中隐藏此窗口。虚拟机宿主截图、拍照及部分捕获工具不受此保护。" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
@@ -62,13 +53,13 @@
             </Grid>
           </Border>
           <!-- Card 2: Anti-Peek Thumbnail -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
-            <Grid ColumnSpacing="20">
+          <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="16">
+            <Grid ColumnSpacing="{StaticResource SpaceL}">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
-              <StackPanel Spacing="4">
+              <StackPanel Spacing="{StaticResource SpaceXS}">
                 <TextBlock Text="任务栏悬停预览防窥遮罩" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                 <TextBlock Text="请求 Windows 隐藏任务栏中的实时窗口预览。" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
@@ -78,26 +69,26 @@
         </StackPanel>
       </Expander>
       <!-- GROUP 2: 隐私保险箱与自动锁定策略 -->
-      <Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="隐私保险箱与锁定策略">
+      <Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="安全与锁定" AutomationProperties.Name="隐私保险箱与锁定策略">
         <Expander.Header>
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <FontIcon Glyph="&#xE81C;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
-            <TextBlock Text="隐私保险箱与锁定策略" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpaceS}">
+            <FontIcon Glyph="&#xE81C;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="隐私保险箱与锁定策略" FontWeight="SemiBold" FontSize="{StaticResource TypeBody}" TextWrapping="Wrap" />
           </StackPanel>
         </Expander.Header>
-        <StackPanel Spacing="8">
+        <StackPanel Spacing="2">
           <!-- Card 1: Auto-Lock Timeout -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
-            <Grid RowSpacing="12">
+          <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="16">
+            <Grid RowSpacing="{StaticResource SpaceM}">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
               </Grid.RowDefinitions>
-              <StackPanel Spacing="4">
+              <StackPanel Spacing="{StaticResource SpaceXS}">
                 <TextBlock Text="闲置自动锁屏保护" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
-                <TextBlock Text="电脑无鼠标键盘操作达到指定时间后，自动切断解密流并切回工作台加锁界面。" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                <TextBlock Text="一段时间无操作后自动锁定。" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
-              <ComboBox x:Name="AutoLockCombo" HorizontalAlignment="Stretch" VerticalAlignment="Center" SelectionChanged="AutoLockCombo_SelectionChanged" Grid.Row="1" MinWidth="240" MaxWidth="480" AutomationProperties.Name="闲置自动锁屏保护">
+              <ComboBox x:Name="AutoLockCombo" HorizontalAlignment="Stretch" VerticalAlignment="Center" SelectionChanged="AutoLockCombo_SelectionChanged" Grid.Row="1" MinWidth="120" MaxWidth="480" AutomationProperties.Name="闲置自动锁屏保护">
                 <ComboBoxItem Content="闲置 5 分钟后锁定" />
                 <ComboBoxItem Content="闲置 15 分钟后锁定" />
                 <ComboBoxItem Content="闲置 30 分钟后锁定" />
@@ -106,23 +97,23 @@
             </Grid>
           </Border>
           <!-- Card 2: Lock on Minimize -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
-            <Grid ColumnSpacing="20">
+          <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="16">
+            <Grid ColumnSpacing="{StaticResource SpaceL}">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
-              <StackPanel Spacing="4">
+              <StackPanel Spacing="{StaticResource SpaceXS}">
                 <TextBlock Text="窗口最小化时立即自动锁屏" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                 <TextBlock Text="窗口最小化后立即锁定工作台，关闭网页并停止媒体播放。" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
               <ToggleSwitch x:Name="LockOnMinimizeToggle" Toggled="LockOnMinimizeToggle_Toggled" IsOn="False" OnContent="开启" OffContent="关闭" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="窗口最小化时立即自动锁屏" Grid.Column="1" />
             </Grid>
           </Border>
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
-            <Grid ColumnSpacing="20">
+          <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="16">
+            <Grid ColumnSpacing="{StaticResource SpaceL}">
               <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-              <StackPanel Spacing="4">
+              <StackPanel Spacing="{StaticResource SpaceXS}">
                 <TextBlock Text="跟随 Windows 锁定工作台" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                 <TextBlock Text="锁屏、切换用户、断开远程桌面或进入睡眠时，锁定保险箱并结束浏览会话。请先保存网页表单和正在编辑的内容。" Style="{StaticResource StealthCaptionStyle}" />
               </StackPanel>
@@ -130,33 +121,16 @@
             </Grid>
           </Border>
           <!-- Card 3: File Shredding Standard -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
-            <Grid RowSpacing="12">
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-              </Grid.RowDefinitions>
-              <StackPanel Spacing="4">
-                <TextBlock Text="原文件粉碎次数" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
-                <TextBlock Text="导入外部视频/媒体至加密保险箱后，粉碎原文件的覆写标准：" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-              </StackPanel>
-              <ComboBox x:Name="ShredPassesCombo" HorizontalAlignment="Stretch" VerticalAlignment="Center" SelectionChanged="ShredPassesCombo_SelectionChanged" Grid.Row="1" MinWidth="240" MaxWidth="480" AutomationProperties.Name="原文件粉碎次数">
-                <ComboBoxItem Content="单次覆写" />
-                <ComboBoxItem Content="3 轮覆写" />
-                <ComboBoxItem Content="7 轮覆写" />
-              </ComboBox>
-            </Grid>
-          </Border>
           <!-- Card 4: Clear Clipboard on Lock -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
-            <Grid ColumnSpacing="20">
+          <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="16">
+            <Grid ColumnSpacing="{StaticResource SpaceL}">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
-              <StackPanel Spacing="4">
+              <StackPanel Spacing="{StaticResource SpaceXS}">
                 <TextBlock Text="加锁时自动清空系统剪贴板" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
-                <TextBlock Text="锁定时清空当前剪贴板。剪贴板历史可在“痕迹清理”中另行清除。" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                <TextBlock Text="锁定时清空当前剪贴板。剪贴板历史可在“清理痕迹”中另行清除。" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
               <ToggleSwitch x:Name="ClearClipboardToggle" Toggled="ClearClipboardToggle_Toggled" IsOn="True" OnContent="开启" OffContent="关闭" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="加锁时自动清空系统剪贴板" Grid.Column="1" />
             </Grid>
@@ -164,82 +138,82 @@
         </StackPanel>
       </Expander>
       <!-- GROUP 2.5: 保险箱与密码管理 -->
-      <Expander x:Name="VaultSecuritySection" Visibility="Collapsed" IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="保险箱与密码管理">
+      <Expander x:Name="VaultSecuritySection" Visibility="Collapsed" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="安全与锁定" AutomationProperties.Name="保险箱与密码管理">
         <Expander.Header>
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <FontIcon Glyph="&#xE72E;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
-            <TextBlock Text="保险箱与密码管理" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpaceS}">
+            <FontIcon Glyph="&#xE72E;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="保险箱与密码管理" FontWeight="SemiBold" FontSize="{StaticResource TypeBody}" TextWrapping="Wrap" />
           </StackPanel>
         </Expander.Header>
-        <StackPanel Spacing="8">
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
-            <StackPanel Spacing="12">
-              <Grid RowSpacing="12">
+        <StackPanel Spacing="2">
+          <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="16">
+            <StackPanel Spacing="{StaticResource SpaceM}">
+              <Grid RowSpacing="{StaticResource SpaceM}">
                 <Grid.RowDefinitions>
                   <RowDefinition Height="Auto" />
                   <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <StackPanel Spacing="4">
+                <StackPanel Spacing="{StaticResource SpaceXS}">
                   <TextBlock Text="主密码与诱饵密码" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                   <TextBlock x:Name="VaultSecurityStatusText" Text="正在读取状态…" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
-                <StackPanel Orientation="Vertical" Spacing="8" VerticalAlignment="Center" Grid.Row="1" HorizontalAlignment="Left">
+                <StackPanel Orientation="Vertical" Spacing="{StaticResource SpaceS}" VerticalAlignment="Center" Grid.Row="1" HorizontalAlignment="Left">
                   <Button x:Name="ChangeMasterPwdBtn" Content="修改主密码" Click="ChangeMasterPwdBtn_Click" />
                   <Button x:Name="DecoyPwdBtn" Content="设置诱饵密码" Click="DecoyPwdBtn_Click" />
-                  <Button x:Name="ClearDecoyBtn" Style="{StaticResource DestructiveButtonStyle}" Content="移除诱饵空间" Click="ClearDecoyBtn_Click" />
+                  <Button x:Name="ClearDecoyBtn" Style="{ThemeResource SubtleButtonStyle}" Content="移除诱饵空间…" Click="ClearDecoyBtn_Click" />
                 </StackPanel>
               </Grid>
-              <TextBlock Text="提示：主密码与诱饵密码均无法找回。修改主密码会重新加密全部真实媒体（耗时取决于媒体体积）；修改诱饵密码需要先验证当前的诱饵密码。" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-              <Button x:Name="ResetVaultBtn" Content="重置保险箱（销毁全部数据）" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Style="{ThemeResource SubtleButtonStyle}" HorizontalAlignment="Left" Click="ResetVaultBtn_Click" />
+              <TextBlock Text="提示：主密码与诱饵密码均无法找回。修改主密码会重新加密全部真实媒体（耗时取决于媒体体积）；修改诱饵密码需要先验证当前的诱饵密码。" FontSize="{StaticResource TypeCaption}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+              <Button x:Name="ResetVaultBtn" Content="重置保险箱…" Style="{ThemeResource SubtleButtonStyle}" HorizontalAlignment="Left" Click="ResetVaultBtn_Click" />
             </StackPanel>
           </Border>
         </StackPanel>
       </Expander>
       <!-- GROUP 3: 全局老板键与紧急响应 -->
-      <Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="老板键与快速隐藏">
+      <Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="安全与锁定" AutomationProperties.Name="老板键与快速隐藏">
         <Expander.Header>
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <FontIcon Glyph="&#xE7BA;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
-            <TextBlock Text="老板键与快速隐藏" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpaceS}">
+            <FontIcon Glyph="&#xE7BA;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="老板键与快速隐藏" FontWeight="SemiBold" FontSize="{StaticResource TypeBody}" TextWrapping="Wrap" />
           </StackPanel>
         </Expander.Header>
-        <StackPanel Spacing="8">
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
-            <StackPanel Spacing="14">
-              <Grid ColumnSpacing="20">
+        <StackPanel Spacing="2">
+          <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="16">
+            <StackPanel Spacing="{StaticResource SpaceM}">
+              <Grid ColumnSpacing="{StaticResource SpaceL}">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Spacing="4">
-                  <TextBlock Text="全局老板键快捷响应 (Ctrl + Alt + B)" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                <StackPanel Spacing="{StaticResource SpaceXS}">
+                  <TextBlock Text="老板键 · Ctrl+Alt+B" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                   <TextBlock Text="使用 Ctrl + Alt + B 快速隐藏工作区。快捷键能否使用取决于系统注册状态。" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
-                <ToggleSwitch x:Name="BossKeyToggle" Toggled="BossKeyToggle_Toggled" IsOn="True" OnContent="开启" OffContent="关闭" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="全局老板键快捷响应 (Ctrl + Alt + B)" Grid.Column="1" />
+                <ToggleSwitch x:Name="BossKeyToggle" Toggled="BossKeyToggle_Toggled" IsOn="True" OnContent="开启" OffContent="关闭" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="老板键 · Ctrl+Alt+B" Grid.Column="1" />
               </Grid>
-              <Grid RowSpacing="12">
+              <Grid RowSpacing="{StaticResource SpaceM}">
                 <Grid.RowDefinitions>
                   <RowDefinition Height="Auto" />
                   <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <StackPanel Spacing="4">
-                  <TextBlock Text="紧急触发执行动作：" FontWeight="Medium" FontSize="13" TextWrapping="Wrap" />
-                  <TextBlock Text="显示系统更新画面时，网页标签将静音。按 Esc 或再次按老板键可恢复工作区。" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                <StackPanel Spacing="{StaticResource SpaceXS}">
+                  <TextBlock Text="按下老板键时" FontWeight="Medium" FontSize="{StaticResource TypeCaption}" TextWrapping="Wrap" />
+                  <TextBlock Text="显示系统更新画面时，网页标签将静音。按 Esc 或再次按老板键可恢复工作区。" FontSize="{StaticResource TypeCaption}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
-                <ComboBox x:Name="BossKeyActionCombo" HorizontalAlignment="Stretch" SelectionChanged="BossKeyActionCombo_SelectionChanged" Grid.Row="1" MinWidth="240" MaxWidth="480" AutomationProperties.Name="紧急触发执行动作：">
+                <ComboBox x:Name="BossKeyActionCombo" HorizontalAlignment="Stretch" SelectionChanged="BossKeyActionCombo_SelectionChanged" Grid.Row="1" MinWidth="120" MaxWidth="480" AutomationProperties.Name="按下老板键时">
                   <ComboBoxItem Content="瞬间静音并最小化窗口" />
                   <ComboBoxItem Content="锁定并最小化工作台" />
                   <ComboBoxItem Content="桌面伪装 (显示系统更新提示)" />
                 </ComboBox>
               </Grid>
-              <Grid ColumnSpacing="20">
+              <Grid ColumnSpacing="{StaticResource SpaceL}">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Spacing="4">
-                  <TextBlock Text="老板键联动媒体全局静音" FontWeight="Medium" FontSize="13" TextWrapping="Wrap" />
-                  <TextBlock Text="触发老板键时，同时静音应用中的媒体。" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                <StackPanel Spacing="{StaticResource SpaceXS}">
+                  <TextBlock Text="老板键联动媒体全局静音" FontWeight="Medium" FontSize="{StaticResource TypeCaption}" TextWrapping="Wrap" />
+                  <TextBlock Text="触发老板键时，同时静音应用中的媒体。" FontSize="{StaticResource TypeCaption}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
                 <ToggleSwitch x:Name="BossKeyMuteToggle" Toggled="BossKeyMuteToggle_Toggled" IsOn="True" OnContent="开启" OffContent="关闭" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="老板键联动媒体全局静音" Grid.Column="1" />
               </Grid>
@@ -248,57 +222,36 @@
         </StackPanel>
       </Expander>
       <!-- GROUP 4: 隐私浏览器高级防御引擎 -->
-      <Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="浏览器">
+      <Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="浏览" AutomationProperties.Name="浏览器">
         <Expander.Header>
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <FontIcon Glyph="&#xE774;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
-            <TextBlock Text="浏览器" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpaceS}">
+            <FontIcon Glyph="&#xE774;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="浏览器" FontWeight="SemiBold" FontSize="{StaticResource TypeBody}" TextWrapping="Wrap" />
           </StackPanel>
         </Expander.Header>
-        <StackPanel Spacing="8">
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
-            <StackPanel Spacing="8">
+        <StackPanel Spacing="2">
+          <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="16">
+            <StackPanel Spacing="{StaticResource SpaceS}">
               <TextBlock Text="解锁后打开" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
               <ComboBox x:Name="StartPageCombo" MaxWidth="480" SelectionChanged="StartPageCombo_SelectionChanged" HorizontalAlignment="Stretch" AutomationProperties.Name="解锁后打开">
                 <ComboBoxItem Content="浏览器" />
                 <ComboBoxItem Content="媒体库" />
-                <ComboBoxItem Content="播放器" />
-                <ComboBoxItem Content="痕迹清理" />
+                <ComboBoxItem Content="清理痕迹" />
               </ComboBox>
             </StackPanel>
           </Border>
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
-            <Grid ColumnSpacing="20">
-              <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-              <StackPanel Spacing="4">
-                <TextBlock Text="普通下载自动存入媒体库" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
-                <TextBlock Text="开启后，网站附件会在接收后加密入库并清理临时文件。关闭后保存在下载文件夹。通过“选择网页资源”收藏的内容直接加密保存。" Style="{StaticResource StealthCaptionStyle}" />
-              </StackPanel>
-              <ToggleSwitch x:Name="EncryptDownloadsToggle" Grid.Column="1" Toggled="DownloadPreference_Toggled" OnContent="开启" OffContent="关闭" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="普通下载自动存入媒体库" />
-            </Grid>
-          </Border>
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
-            <Grid ColumnSpacing="20">
-              <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-              <StackPanel Spacing="4">
-                <TextBlock Text="为新收藏记住来源网站" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
-                <TextBlock Text="开启后可在媒体库按域名查找新收藏。" Style="{StaticResource StealthCaptionStyle}" />
-              </StackPanel>
-              <ToggleSwitch x:Name="DownloadSiteToggle" Grid.Column="1" Toggled="DownloadPreference_Toggled" OnContent="开启" OffContent="关闭" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="为新收藏记住来源网站" />
-            </Grid>
-          </Border>
           <!-- Card 1: Default Search Engine -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
-            <Grid RowSpacing="12">
+          <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="16">
+            <Grid RowSpacing="{StaticResource SpaceM}">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
               </Grid.RowDefinitions>
-              <StackPanel Spacing="4">
+              <StackPanel Spacing="{StaticResource SpaceXS}">
                 <TextBlock Text="默认搜索引擎" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                 <TextBlock Text="地址栏和新标签页搜索使用此引擎。" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
-              <ComboBox x:Name="SearchEngineCombo" HorizontalAlignment="Stretch" VerticalAlignment="Center" SelectionChanged="SearchEngineCombo_SelectionChanged" Grid.Row="1" MinWidth="240" MaxWidth="480" AutomationProperties.Name="默认搜索引擎">
+              <ComboBox x:Name="SearchEngineCombo" HorizontalAlignment="Stretch" VerticalAlignment="Center" SelectionChanged="SearchEngineCombo_SelectionChanged" Grid.Row="1" MinWidth="120" MaxWidth="480" AutomationProperties.Name="默认搜索引擎">
                 <ComboBoxItem Content="DuckDuckGo" />
                 <ComboBoxItem Content="Startpage (私密 Google 代理)" />
                 <ComboBoxItem Content="Bing (必应)" />
@@ -307,13 +260,13 @@
             </Grid>
           </Border>
           <!-- Card 2: Auto Burn on Exit -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
-            <Grid RowSpacing="12">
+          <Border x:Name="TrackingCard" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="16">
+            <Grid RowSpacing="{StaticResource SpaceM}">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
               </Grid.RowDefinitions>
-              <StackPanel Spacing="4">
+              <StackPanel Spacing="{StaticResource SpaceXS}">
                 <TextBlock Text="退出后的登录和浏览记录" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                 <TextBlock Text="主空间会保留网站登录和离线内容。关闭应用会清除浏览记录、最近关闭的标签和网页临时文件。网站可以让登录过期，也可能在你的账号里保存观看记录。" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
@@ -322,23 +275,64 @@
           </Border>
         </StackPanel>
       </Expander>
-      <!-- GROUP 5: 系统反取证与痕迹清理偏好 -->
-      <Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="活动记录与清理">
+      <!-- GROUP 5: 系统反取证与清理痕迹偏好 -->
+      <Expander Tag="媒体库" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Header="导入和网页收藏">
+        <StackPanel Spacing="2">
+          <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="16">
+            <Grid RowSpacing="{StaticResource SpaceM}">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+              </Grid.RowDefinitions>
+              <StackPanel Spacing="{StaticResource SpaceXS}">
+                <TextBlock Text="覆写原文件的次数" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                <TextBlock Text="导入外部视频/媒体至加密保险箱后，覆写原文件的次数。" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+              </StackPanel>
+              <ComboBox x:Name="ShredPassesCombo" HorizontalAlignment="Stretch" VerticalAlignment="Center" SelectionChanged="ShredPassesCombo_SelectionChanged" Grid.Row="1" MinWidth="120" MaxWidth="480" AutomationProperties.Name="覆写原文件的次数">
+                <ComboBoxItem Content="单次覆写" />
+                <ComboBoxItem Content="3 轮覆写" />
+                <ComboBoxItem Content="7 轮覆写" />
+              </ComboBox>
+            </Grid>
+          </Border>
+          <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="16">
+            <Grid ColumnSpacing="{StaticResource SpaceL}">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <StackPanel Spacing="{StaticResource SpaceXS}">
+                <TextBlock Text="普通下载自动存入媒体库" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                <TextBlock Text="开启后，网站附件会在接收后加密入库并清理临时文件。关闭后保存在下载文件夹。通过“选择网页资源”收藏的内容直接加密保存。" Style="{StaticResource StealthCaptionStyle}" />
+              </StackPanel>
+              <ToggleSwitch x:Name="EncryptDownloadsToggle" Grid.Column="1" Toggled="DownloadPreference_Toggled" OnContent="开启" OffContent="关闭" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="普通下载自动存入媒体库" />
+            </Grid>
+          </Border>
+          <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="16">
+            <Grid ColumnSpacing="{StaticResource SpaceL}">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <StackPanel Spacing="{StaticResource SpaceXS}">
+                <TextBlock Text="为新收藏记住来源网站" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                <TextBlock Text="开启后可在媒体库按域名查找新收藏。" Style="{StaticResource StealthCaptionStyle}" />
+              </StackPanel>
+              <ToggleSwitch x:Name="DownloadSiteToggle" Grid.Column="1" Toggled="DownloadPreference_Toggled" OnContent="开启" OffContent="关闭" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="为新收藏记住来源网站" />
+            </Grid>
+          </Border>
+        </StackPanel>
+      </Expander>
+      <Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="痕迹" AutomationProperties.Name="活动记录与清理">
         <Expander.Header>
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <FontIcon Glyph="&#xE74D;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
-            <TextBlock Text="活动记录与清理" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpaceS}">
+            <FontIcon Glyph="&#xE74D;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="活动记录与清理" FontWeight="SemiBold" FontSize="{StaticResource TypeBody}" TextWrapping="Wrap" />
           </StackPanel>
         </Expander.Header>
-        <StackPanel Spacing="8">
+        <StackPanel Spacing="2">
           <!-- Card 1: Thumbcache -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
-            <Grid ColumnSpacing="20">
+          <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="16">
+            <Grid ColumnSpacing="{StaticResource SpaceL}">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
-              <StackPanel Spacing="4">
+              <StackPanel Spacing="{StaticResource SpaceXS}">
                 <TextBlock Text="启动时自动扫描 Windows 缩略图缓存" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                 <TextBlock Text="启动时检查 Windows 缩略图缓存并提示发现的项目；不会自动删除。" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
@@ -346,13 +340,13 @@
             </Grid>
           </Border>
           <!-- Card 2: DNS Cache Flush -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
-            <Grid ColumnSpacing="20">
+          <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="16">
+            <Grid ColumnSpacing="{StaticResource SpaceL}">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
-              <StackPanel Spacing="4">
+              <StackPanel Spacing="{StaticResource SpaceXS}">
                 <TextBlock Text="退出工作台时自动刷新 Windows DNS 缓存" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                 <TextBlock Text="此设置影响整台电脑的 DNS 缓存，其他应用可能需要重新解析网址。新安装默认关闭。" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
@@ -362,26 +356,26 @@
         </StackPanel>
       </Expander>
       <!-- GROUP 6: 窗口标题与身份伪装 -->
-      <Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="外观与窗口标题">
+      <Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="外观" AutomationProperties.Name="外观与窗口标题">
         <Expander.Header>
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <FontIcon Glyph="&#xE7EE;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
-            <TextBlock Text="外观与窗口标题" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpaceS}">
+            <FontIcon Glyph="&#xE7EE;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="外观与窗口标题" FontWeight="SemiBold" FontSize="{StaticResource TypeBody}" TextWrapping="Wrap" />
           </StackPanel>
         </Expander.Header>
-        <StackPanel Spacing="8">
+        <StackPanel Spacing="2">
           <!-- Camouflage Dropdown -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
-            <Grid RowSpacing="12">
+          <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="16">
+            <Grid RowSpacing="{StaticResource SpaceM}">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
               </Grid.RowDefinitions>
-              <StackPanel Spacing="4">
-                <TextBlock Text="窗口标题栏身份伪装" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+              <StackPanel Spacing="{StaticResource SpaceXS}">
+                <TextBlock Text="窗口标题" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                 <TextBlock Text="修改窗口顶部及任务栏显示的标题名称，避免屏幕顶部的标识引人注意：" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
-              <ComboBox x:Name="CamouflageCombo" SelectedIndex="0" HorizontalAlignment="Stretch" VerticalAlignment="Center" SelectionChanged="CamouflageCombo_SelectionChanged" Grid.Row="1" MinWidth="240" MaxWidth="480" AutomationProperties.Name="窗口标题栏身份伪装">
+              <ComboBox x:Name="CamouflageCombo" SelectedIndex="0" HorizontalAlignment="Stretch" VerticalAlignment="Center" SelectionChanged="CamouflageCombo_SelectionChanged" Grid.Row="1" MinWidth="120" MaxWidth="480" AutomationProperties.Name="窗口标题">
                 <ComboBoxItem Content="默认标题：Stealth" />
                 <ComboBoxItem Content="系统伪装：Windows 性能与系统诊断工具" />
                 <ComboBoxItem Content="办公伪装：Markdown 知识库与本地笔记" />
@@ -390,17 +384,17 @@
             </Grid>
           </Border>
           <!-- Theme Selection -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
-            <Grid RowSpacing="12">
+          <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="16">
+            <Grid RowSpacing="{StaticResource SpaceM}">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
               </Grid.RowDefinitions>
-              <StackPanel Spacing="4">
+              <StackPanel Spacing="{StaticResource SpaceXS}">
                 <TextBlock Text="应用界面色彩主题" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                 <TextBlock Text="选择适合当前光线的界面，或跟随 Windows 系统设置。" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
-              <ComboBox x:Name="ThemeCombo" SelectedIndex="0" HorizontalAlignment="Stretch" VerticalAlignment="Center" SelectionChanged="ThemeCombo_SelectionChanged" Grid.Row="1" MinWidth="240" MaxWidth="480" AutomationProperties.Name="应用界面色彩主题">
+              <ComboBox x:Name="ThemeCombo" SelectedIndex="0" HorizontalAlignment="Stretch" VerticalAlignment="Center" SelectionChanged="ThemeCombo_SelectionChanged" Grid.Row="1" MinWidth="120" MaxWidth="480" AutomationProperties.Name="应用界面色彩主题">
                 <ComboBoxItem Content="跟随 Windows 系统" />
                 <ComboBoxItem Content="深色" />
                 <ComboBoxItem Content="浅色" />
@@ -410,47 +404,59 @@
         </StackPanel>
       </Expander>
       <!-- GROUP 7: 平台架构与技术指标 -->
-      <Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="运行环境">
+      <Button x:Name="SettingsAboutButton" Tag="关于" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+              AutomationProperties.Name="关于 Stealth" Click="OpenAbout_Click" Padding="16,10">
+        <Grid ColumnSpacing="{StaticResource SpaceM}">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Image Source="ms-appx:///Assets/AppIcon.png" Width="34" Height="34" AutomationProperties.AccessibilityView="Raw"/>
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+            <TextBlock Text="关于 Stealth" Style="{ThemeResource BodyStrongTextBlockStyle}"/>
+            <TextBlock x:Name="SettingsAboutVersion" Style="{StaticResource StealthCaptionStyle}" TextWrapping="Wrap"/>
+          </StackPanel>
+          <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="13" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
+        </Grid>
+      </Button>
+      <Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="关于" AutomationProperties.Name="构建与诊断">
         <Expander.Header>
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <FontIcon Glyph="&#xE946;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
-            <TextBlock Text="运行环境" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpaceS}">
+            <FontIcon Glyph="&#xE946;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="构建与诊断" FontWeight="SemiBold" FontSize="{StaticResource TypeBody}" TextWrapping="Wrap" />
           </StackPanel>
         </Expander.Header>
-        <StackPanel Spacing="8">
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
-            <StackPanel Spacing="10">
-              <Grid ColumnSpacing="12">
+        <StackPanel Spacing="2">
+          <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="16">
+            <StackPanel Spacing="{StaticResource SpaceS}">
+              <Grid ColumnSpacing="{StaticResource SpaceM}">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="Auto" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <FontIcon Glyph="&#xE7F4;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentFillColorDefaultBrush}" VerticalAlignment="Center" />
+                <FontIcon Glyph="&#xE7F4;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                 <StackPanel Grid.Column="1">
-                  <TextBlock x:Name="RuntimeArchitectureText" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" />
-                  <TextBlock Text="媒体使用 AES-256-GCM 分块加密，解密时按需读取。" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                  <TextBlock x:Name="RuntimeArchitectureText" FontWeight="SemiBold" FontSize="{StaticResource TypeCaption}" TextWrapping="Wrap" />
+                  <TextBlock Text="媒体使用 AES-256-GCM 分块加密，解密时按需读取。" FontSize="{StaticResource TypeCaption}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
               </Grid>
-              <Grid ColumnSpacing="12">
+              <Grid ColumnSpacing="{StaticResource SpaceM}">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="Auto" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <FontIcon Glyph="&#xE774;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentFillColorDefaultBrush}" VerticalAlignment="Center" />
+                <FontIcon Glyph="&#xE774;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                 <StackPanel Grid.Column="1">
-                  <TextBlock Text="WinUI 3 · Microsoft Edge WebView2" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" />
-                  <TextBlock Text="界面跟随 Windows 的主题与动画设置；网页由本机 WebView2 Runtime 加载。" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                  <TextBlock Text="WinUI 3 · Microsoft Edge WebView2" FontWeight="SemiBold" FontSize="{StaticResource TypeCaption}" TextWrapping="Wrap" />
+                  <TextBlock Text="界面跟随 Windows 的主题与动画设置；网页由本机 WebView2 Runtime 加载。" FontSize="{StaticResource TypeCaption}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
               </Grid>
-              <Grid ColumnSpacing="12">
+              <Grid ColumnSpacing="{StaticResource SpaceM}">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="Auto" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <FontIcon Glyph="&#xE72E;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource StealthBrandBrush}" VerticalAlignment="Center" />
+                <FontIcon Glyph="&#xE72E;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                 <StackPanel Grid.Column="1">
-                  <TextBlock Text="独立浏览会话 · 加密媒体库" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" />
-                  <TextBlock Text="媒体播放不生成临时解密文件。锁定或退出时清理本应用的浏览会话；用户保存的下载文件会保留。" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                  <TextBlock Text="独立浏览会话 · 加密媒体库" FontWeight="SemiBold" FontSize="{StaticResource TypeCaption}" TextWrapping="Wrap" />
+                  <TextBlock Text="媒体播放不生成临时解密文件。锁定或退出时清理本应用的浏览会话；用户保存的下载文件会保留。" FontSize="{StaticResource TypeCaption}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
               </Grid>
             </StackPanel>
@@ -459,6 +465,7 @@
       </Expander>
     </StackPanel>
   </ScrollViewer>
+  </Grid>
     <Grid Grid.Row="1">
       <InfoBar x:Name="SettingsInfoBar" HorizontalAlignment="Stretch" IsOpen="False"
                IsClosable="True" AutomationProperties.LiveSetting="Polite">

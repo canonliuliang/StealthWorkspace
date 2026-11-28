@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "productVersion": "RC1.0.0",
+  "productVersion": "RC1.1.0",
   "releaseStatus": "local",
   "latestPublicRelease": {
     "productVersion": "2026.11.21-r16.1-preview.2.2",
@@ -8,11 +8,26 @@
     "publishedAtUtc": "2026-11-21T13:53:12Z",
     "baselineCommit": "b4e1cb9980b4d774dc5bfcde3d91bb9fe1131dd1",
     "channels": {
-      "github":  { "status": "verified", "url": "https://github.com/canonliuliang/StealthWorkspace/releases/tag/v2026.11.21-r16.1-preview.2.2" },
-      "official": { "status": "verified", "url": "https://canonliuliang.github.io/StealthWorkspace/" },
-      "personal": { "status": "out-of-date", "url": "https://liu-digital-space.pages.dev/work/stealthworkspace/" },
-      "news": { "status": "out-of-date", "url": "https://liu-digital-space.pages.dev/updates/" },
-      "feed": { "status": "out-of-date", "url": "https://liu-digital-space.pages.dev/feed.xml" }
+      "github": {
+        "status": "verified",
+        "url": "https://github.com/canonliuliang/StealthWorkspace/releases/tag/v2026.11.21-r16.1-preview.2.2"
+      },
+      "official": {
+        "status": "verified",
+        "url": "https://canonliuliang.github.io/StealthWorkspace/"
+      },
+      "personal": {
+        "status": "out-of-date",
+        "url": "https://liu-digital-space.pages.dev/work/stealthworkspace/"
+      },
+      "news": {
+        "status": "out-of-date",
+        "url": "https://liu-digital-space.pages.dev/updates/"
+      },
+      "feed": {
+        "status": "out-of-date",
+        "url": "https://liu-digital-space.pages.dev/feed.xml"
+      }
     }
   }
 }

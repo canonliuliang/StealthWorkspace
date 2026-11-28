@@ -100,6 +100,8 @@ public sealed partial class PlayerPage : Page
     {
         if (_visualsStarted || _cleanedUp || !ReferenceEquals(Frame?.Content, this)) return;
         _visualsStarted = true;
+        var animation = Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService.GetForCurrentView().GetAnimation("VaultMedia");
+        if (UiMotion.AnimationsEnabled && animation != null) animation.TryStart(ViewerSurface);
         PrivacyMediaGuard.AppAudioMuteChanged += OnAppAudioMuteChanged;
         VaultService.Instance.Locked += OnVaultLocked;
         VaultWork.Changed += OnVaultWorkChanged;
@@ -452,8 +454,9 @@ public sealed partial class PlayerPage : Page
             {
                 XamlRoot = XamlRoot, Title = "删除当前项？",
                 Content = $"将覆盖并删除“{item.OriginalFileName}”的加密文件，此操作不可恢复。",
-                PrimaryButtonText = "粉碎删除", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close
+                PrimaryButtonText = "安全删除", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close
             };
+            WorkspaceDialogs.MarkDestructive(dialog);
             if (await WorkspaceDialogs.ShowAsync(dialog) != ContentDialogResult.Primary ||
                 _cleanedUp || !ReferenceEquals(CurrentItem, item) || !VaultService.Instance.VisibleItems.Contains(item)) return;
             using var work = VaultWork.TryBegin("删除媒体");

@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][string]$AppDirectory,
-    [ValidateSet('Smoke','Render','Browser','Menu','Resources','DownloadCompatibility','Privacy','Experience','About','Soak','Web','Shield','ViewerClose')][string]$Mode = 'Smoke',
+    [ValidateSet('Smoke','Render','Browser','Menu','Resources','DownloadCompatibility','Privacy','Experience','Design','About','Soak','Web','Shield','ViewerClose')][string]$Mode = 'Smoke',
     [string]$OutputDirectory,
     [ValidateSet('Dark','Light')][string]$Theme = 'Dark',
     [ValidateRange(480,2000)][int]$Width = 1100,
@@ -49,6 +49,7 @@ switch ($Mode) {
         $marker = 'MANUAL SESSION: completed'
     }
     'Menu' { $info.ArgumentList.Add('--browser-audit'); $info.ArgumentList.Add('--menu-actions-only'); $marker = 'menu actions audit complete' }
+    'Design' { $info.ArgumentList.Add('--experience-test'); $info.ArgumentList.Add('--design-audit'); $marker = 'EXPERIENCE RESULT: OK' }
     'Experience' { $info.ArgumentList.Add('--experience-test'); $marker = 'EXPERIENCE RESULT: OK' }
     'About' { $info.ArgumentList.Add('--experience-test'); $info.ArgumentList.Add('--about-audit'); $marker = 'about audit complete' }
     'Soak' { $info.ArgumentList.Add('--browser-soak-minutes'); $info.ArgumentList.Add("$SoakMinutes"); $marker = 'SOAK RESULT: OK' }
