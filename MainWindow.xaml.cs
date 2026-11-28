@@ -245,6 +245,12 @@ public sealed partial class MainWindow : Window
         {
             await Task.Delay(300);
             var arguments = Environment.GetCommandLineArgs();
+            if (arguments.Contains("--about-audit"))
+            {
+                await CheckAboutAuditAsync();
+                SmokeTest.Report("experience complete");
+                return;
+            }
             if (arguments.Contains("--setup-controls"))
             {
                 await ((LockPage)NavFrame.Content).CheckSetupControlsAsync(arguments.Contains("--setup-decoy"),
@@ -1490,7 +1496,7 @@ public sealed partial class MainWindow : Window
             if (_resourceUiFixture != null) await _resourceUiFixture.DisposeAsync();
             try
             {
-                bool cleaned = await BrowserProfileManager.ShutdownAsync().WaitAsync(TimeSpan.FromSeconds(16));
+                bool cleaned = await BrowserProfileManager.ShutdownAsync().WaitAsync(TimeSpan.FromSeconds(28));
                 SmokeTest.Report("closing: browser session cleanup completed=" + cleaned);
             }
             catch (Exception ex)

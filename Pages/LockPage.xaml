@@ -27,6 +27,14 @@
                                Style="{StaticResource StealthCaptionStyle}"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                HorizontalAlignment="Center" />
+                    <Button x:Name="LockAboutButton" HorizontalAlignment="Center" MinHeight="26" Padding="8,1"
+                            Style="{ThemeResource SubtleButtonStyle}" Click="OpenAbout_Click"
+                            AutomationProperties.Name="关于 Stealth" ToolTipService.ToolTip="查看当前版本、构建时间与版权信息">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xE946;" FontSize="12" AutomationProperties.AccessibilityView="Raw"/>
+                            <TextBlock x:Name="BuildLabel" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
 
                 <InfoBar x:Name="MsgInfoBar" IsOpen="False" Severity="Informational" AutomationProperties.LiveSetting="Polite" />
@@ -101,16 +109,11 @@
                             Click="ResetVaultBtn_Click" />
                 </StackPanel>
 
-                <Grid MinHeight="20">
-                    <TextBlock x:Name="BuildLabel" HorizontalAlignment="Center" VerticalAlignment="Center"
-                               FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                    <StackPanel x:Name="BusyPanel" Visibility="Collapsed" Orientation="Horizontal"
-                                HorizontalAlignment="Center" Spacing="8">
-                        <ProgressRing x:Name="BusyRing" IsActive="False" Width="18" Height="18" />
-                        <TextBlock x:Name="BusyText" FontSize="12" AutomationProperties.LiveSetting="Polite"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Grid>
+                <StackPanel x:Name="BusyPanel" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
+                    <ProgressRing x:Name="BusyRing" IsActive="False" Width="18" Height="18" />
+                    <TextBlock x:Name="BusyText" FontSize="12" AutomationProperties.LiveSetting="Polite"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                </StackPanel>
             </StackPanel>
         </Border>
     </Grid>

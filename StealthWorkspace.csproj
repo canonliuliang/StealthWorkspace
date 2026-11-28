@@ -1,15 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>2026.11.21-r16.1-preview.2.2</Version>
-    <FileVersion>2026.11.21.164</FileVersion>
     <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>StealthWorkspace</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon Condition="Exists('Assets\AppIcon.ico')">Assets\AppIcon.ico</ApplicationIcon>
     <Platforms>x86;x64;ARM64</Platforms>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and ('$(RuntimeIdentifiers)' == 'win-x64' or '$(RuntimeIdentifiers)' == 'win-arm64' or '$(RuntimeIdentifiers)' == 'win-x86')">$(RuntimeIdentifiers)</RuntimeIdentifier>
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())</RuntimeIdentifier>
+    <RuntimeIdentifiers Condition="'$(RuntimeIdentifiers)' == ''">$(RuntimeIdentifier)</RuntimeIdentifiers>
     <PublishProfile Condition="Exists('Properties\PublishProfiles\win-$(Platform).pubxml')">win-$(Platform).pubxml</PublishProfile>
     <UseWinUI>true</UseWinUI>
     <WinUISDKReferences>false</WinUISDKReferences>
@@ -22,10 +22,16 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);artifacts\**</DefaultItemExcludes>
   </PropertyGroup>
 
-
+  <!-- NuGet uses different runtime graphs for the two distributed Windows apps. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifiers)' == '$(RuntimeIdentifier)' and ('$(RuntimeIdentifier)' == 'win-x64' or '$(RuntimeIdentifier)' == 'win-arm64')">
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <NuGetLockFilePath>$(MSBuildProjectDirectory)\build\packages.$(RuntimeIdentifier).lock.json</NuGetLockFilePath>
+    <RestoreLockedMode Condition="'$(RestoreLockedMode)' == ''">true</RestoreLockedMode>
+  </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Assets\BrowserImageViewer.js" />
     <EmbeddedResource Include="Assets\BrowserResource*.js" />
+    <EmbeddedResource Include="THIRD-PARTY-NOTICES.md" LogicalName="StealthWorkspace.About.Notices" />
     <Content Include="Assets\AppIcon.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\AppIcon.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Manifest Include="$(ApplicationManifest)" />
@@ -58,4 +64,5 @@
     <DefineConstants>$(DefineConstants);CORE_VALIDATION</DefineConstants>
     <Optimize>true</Optimize>
   </PropertyGroup>
+  <Import Project="build\Stealth.Version.targets" />
 </Project>

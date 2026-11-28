@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using StealthWorkspace.Controls;
 using StealthWorkspace.Services;
 
 namespace StealthWorkspace.Pages;
@@ -42,6 +43,7 @@ public sealed partial class SettingsPage : Page
     private void SettingsPage_Loaded(object sender, RoutedEventArgs e)
     {
         _isLoaded = false;
+        SettingsAboutVersion.Text = AboutInfo.VersionSummary;
         _pageSession = SettingsService.Instance.ActiveBookmarkSession;
         RuntimeArchitectureText.Text = $"运行架构：{System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture} · .NET {Environment.Version.Major}";
         var cfg = SettingsService.Instance.Data;
@@ -111,6 +113,8 @@ public sealed partial class SettingsPage : Page
         VaultWork.Changed += UpdateActions;
         UpdateActions();
     }
+
+    private async void OpenAbout_Click(object sender, RoutedEventArgs e) => await AboutDialog.OpenAsync(this);
 
     private void RefreshVaultSecuritySection()
     {

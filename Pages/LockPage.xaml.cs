@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using StealthWorkspace.Controls;
 using StealthWorkspace.Services;
 using Windows.System;
 
@@ -16,7 +17,7 @@ public sealed partial class LockPage : Page
     public LockPage()
     {
         InitializeComponent();
-        BuildLabel.Text = "构建 " + AppInfo.BuildStamp;
+        BuildLabel.Text = "关于 Stealth · " + AppInfo.DisplayVersion;
         Loaded += LockPage_Loaded;
         Unloaded += (_, _) => _cooldownCts?.Cancel();
     }
@@ -174,7 +175,7 @@ public sealed partial class LockPage : Page
 
         BusyRing.IsActive = false;
         BusyPanel.Visibility = Visibility.Collapsed;
-        BuildLabel.Visibility = Visibility.Visible;
+        LockAboutButton.Visibility = Visibility.Visible;
         UnlockButton.IsEnabled = false;
         UnlockPasswordBox.IsEnabled = false;
         try
@@ -340,7 +341,7 @@ public sealed partial class LockPage : Page
     {
         _busy = busy;
         BusyText.Text = text;
-        BuildLabel.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+        LockAboutButton.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
         UiMotion.SetVisible(BusyPanel, busy, MotionCue.Fade);
         BusyRing.IsActive = busy;
         UnlockButton.IsEnabled = !busy && _cooldownCts == null;
@@ -352,6 +353,8 @@ public sealed partial class LockPage : Page
         }
         UnlockPasswordBox.IsEnabled = !busy && _cooldownCts == null;
     }
+
+    private async void OpenAbout_Click(object sender, RoutedEventArgs args) => await AboutDialog.OpenAsync(this);
 
     private void SetupMasterPwd_PasswordChanged(object sender, RoutedEventArgs args)
     {

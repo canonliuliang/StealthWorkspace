@@ -66,18 +66,38 @@ public partial class VaultService
                 WriteCatalogTemp(temp, ProtectCatalog(packed));
                 return packed;
             }, token).ConfigureAwait(false);
-            lock (_sync)
+            for (int attempt = 0; ; attempt++)
             {
-                token.ThrowIfCancellationRequested();
-                RequireUnlockEpoch(epoch);
-                if (stillCurrent?.Invoke() == false) throw new OperationCanceledException("收藏会话已结束。");
-                PublishCatalog(temp);
-                publishEdits?.Invoke();
-                candidate.Envelope = envelope;
-                _config = candidate;
+                lock (_sync)
+                {
+                    token.ThrowIfCancellationRequested();
+                    RequireUnlockEpoch(epoch);
+                    if (stillCurrent?.Invoke() == false) throw new OperationCanceledException("收藏会话已结束。");
+                    if (TryPublishSnapshot(temp, attempt))
+                    {
+                        publishEdits?.Invoke();
+                        candidate.Envelope = envelope;
+                        _config = candidate;
+                        return;
+                    }
+                }
+                // Keep the mutation lease and prepared ciphertext, but let Lock() cancel the save.
+                await Task.Delay(25 << attempt, token).ConfigureAwait(false);
             }
         }
         finally { TryDelete(temp); }
+    }
+
+    private bool TryPublishSnapshot(string temp, int attempt)
+    {
+        try { PublishCatalog(temp); return true; }
+        // A reader can briefly prevent deleting the primary or the previous backup.
+        // ReplaceFileW leaves both original names intact after these errors.
+        catch (IOException ex) when (attempt < 5 &&
+            unchecked((uint)ex.HResult) is 0x80070020 or 0x80070021 or 0x80070497)
+        {
+            return false;
+        }
     }
 
     internal sealed record BatchImportResult(int Imported, int OriginalsRetained, List<(string Path, Exception Error)> Failures);

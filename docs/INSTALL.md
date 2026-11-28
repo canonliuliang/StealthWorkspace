@@ -12,7 +12,7 @@ Stealth 是 Windows 桌面应用，当前提供预览版本。建议使用 Windo
 
 便携版建议解压到简短、固定且可写的目录，例如用户目录下的 `Stealth`。旧版在 Windows 未启用长路径支持时，放在多层目录中的 `WorkspaceData` 可能无法完成部分清理或重置。已有保险箱请先在设置中创建并验证加密备份，保留原目录，确认能打开并导出样本文件后再处理旧副本。[旧版路径复测](VALIDATION.md)
 
-当前版本为 `2026.11.21-r16.1-preview.2.2`。便携包使用手动更新，WebView2 Evergreen 运行时由 Microsoft 独立维护。[下载 R16.1 维护版和 SHA-256 清单](https://github.com/canonliuliang/StealthWorkspace/releases/tag/v2026.11.21-r16.1-preview.2.2)
+在锁页标题下方或设置的「关于 Stealth」查看这份程序的版本、构建时间和发布状态。便携包使用手动更新，WebView2 Evergreen 运行时由 Microsoft 独立维护。每个公开版本的下载页提供两种处理器的 ZIP 与 SHA-256 清单。[官方发布记录](https://github.com/canonliuliang/StealthWorkspace/releases)
 
 当前预览包未使用受信任发布者证书签名，Windows 可能显示 SmartScreen 提示。校验值只能检查下载内容是否一致，不能代替发布者签名。由使用者判断是否信任；不要关闭系统保护。参见 [Microsoft 应用声誉说明](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)。
 

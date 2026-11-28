@@ -55,7 +55,6 @@ Generated\ Files/
 # Local collaboration/editor state
 .vscode/
 .openai/
-AGENTS.md
 
 # Private user data must never enter the source repository
 WorkspaceData/
@@ -73,6 +72,7 @@ remove.dat*
 settings.dat*
 *.svault
 *.svbackup
+*.swbackup
 *.bak
 app-log-dump.txt
 selftest-result.txt

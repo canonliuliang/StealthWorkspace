@@ -11,10 +11,13 @@ if (!$PublishDirectory) {
 }
 $runRoot = Join-Path $projectRoot ('artifacts\local-update-' + [guid]::NewGuid().ToString('N'))
 if (!$CandidateDirectory) {
-    $package = Join-Path $runRoot 'package'
-    $project = [xml][IO.File]::ReadAllText((Join-Path $projectRoot 'StealthWorkspace.csproj'))
-    $version = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
-    & (Join-Path $PSScriptRoot 'Build-Release.ps1') -Runtime "win-$architecture" -Version $version -OutputDirectory $package
+    $policy = Get-Content -LiteralPath (Join-Path $projectRoot 'version.json') -Raw | ConvertFrom-Json
+    if ($policy.releaseStatus -eq 'published') {
+        & (Join-Path $PSScriptRoot 'Sync-PublicVersion.ps1') -Version $policy.productVersion -Commit $policy.latestPublicRelease.baselineCommit -RepairVerified
+        return
+    }
+    $package = Join-Path $projectRoot "artifacts/local-builds/$($policy.productVersion)/win-$architecture"
+    & (Join-Path $PSScriptRoot 'Build-Release.ps1') -Runtime "win-$architecture" -OutputDirectory $package
     $CandidateDirectory = Join-Path $package 'app'
 }
 $candidateRoot = (Resolve-Path -LiteralPath $CandidateDirectory).Path.TrimEnd('\')

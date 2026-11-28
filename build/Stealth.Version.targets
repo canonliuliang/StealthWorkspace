@@ -1,0 +1,31 @@
+<Project>
+  <PropertyGroup>
+    <StealthVersionFile Condition="'$(StealthVersionFile)' == ''">$(MSBuildProjectDirectory)\version.json</StealthVersionFile>
+    <_VersionCommand>$(MSBuildThisFileDirectory)..\tools\Version.ps1</_VersionCommand>
+    <_VersionPowerShell Condition="'$(OS)' == 'Windows_NT'">$(SystemRoot)\System32\WindowsPowerShell\v1.0\powershell.exe</_VersionPowerShell>
+    <_VersionPowerShell Condition="'$(_VersionPowerShell)' == ''">pwsh</_VersionPowerShell>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+  <!-- Run once per real inner build, before compilation/resource assignment.
+       Publishing an existing binary must reuse its original identity. -->
+  <Target Name="SetStealthBuildIdentity" BeforeTargets="PrepareForBuild;GetAssemblyVersion;AssignTargetPaths"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true'">
+    <PropertyGroup>
+      <_StampDir>$(IntermediateOutputPath)stealth-version</_StampDir>
+    </PropertyGroup>
+    <Exec Condition="'$(NoBuild)' != 'true'"
+          Command="&quot;$(_VersionPowerShell)&quot; -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(_VersionCommand)&quot; -Action Stamp -Root &quot;$(MSBuildProjectDirectory)&quot; -VersionFile &quot;$(StealthVersionFile)&quot; -OutputDirectory &quot;$(_StampDir)&quot; -Configuration &quot;$(Configuration)&quot; -RuntimeIdentifier &quot;$(RuntimeIdentifier)&quot;"
+          WorkingDirectory="$(MSBuildProjectDirectory)" />
+    <ReadLinesFromFile File="$(_StampDir)\sdk-version.txt"><Output TaskParameter="Lines" PropertyName="Version" /></ReadLinesFromFile>
+    <ReadLinesFromFile File="$(_StampDir)\numeric-version.txt"><Output TaskParameter="Lines" PropertyName="FileVersion" /></ReadLinesFromFile>
+    <ReadLinesFromFile File="$(_StampDir)\display-version.txt"><Output TaskParameter="Lines" PropertyName="InformationalVersion" /></ReadLinesFromFile>
+    <PropertyGroup><AssemblyVersion>$(FileVersion)</AssemblyVersion></PropertyGroup>
+    <ItemGroup>
+      <EmbeddedResource Condition="Exists('$(MSBuildProjectDirectory)\CHANGELOG.md')" Include="$(_StampDir)\release-changelog.md" LogicalName="StealthWorkspace.About.Changelog" />
+      <None Condition="Exists('$(MSBuildProjectDirectory)\CHANGELOG.md')" Include="$(_StampDir)\release-changelog.md" Link="CHANGELOG.md" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
+      <EmbeddedResource Include="$(_StampDir)\build-manifest.json" LogicalName="StealthWorkspace.BuildManifest.json" />
+      <None Include="$(_StampDir)\build-manifest.json" Link="build-manifest.json" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
+      <FileWrites Include="$(_StampDir)\build-manifest.json;$(_StampDir)\numeric-version.txt;$(_StampDir)\sdk-version.txt;$(_StampDir)\display-version.txt;$(_StampDir)\release-changelog.md" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -15,6 +15,7 @@ public sealed partial class SettingsPage
         _searchSections.Clear();
         if (!_isLoaded) SettingsSearch.Text = string.Empty;
         bool decoy = Services.VaultService.Instance.IsDecoyMode;
+        _searchSections.Add((SettingsAboutButton, [new(SettingsAboutButton, $"关于 Stealth {SettingsAboutVersion.Text} 版本 构建 开发者 诊断 更新日志 版权 开源 许可证 官网 反馈 GitHub")]));
         if (!decoy) _searchSections.Add((BackupSection, [new(BackupSection, ReadControlText(BackupSection))]));
         foreach (var group in SettingsSections.Children.OfType<Expander>())
         {

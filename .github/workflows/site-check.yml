@@ -1,16 +1,39 @@
 name: Website checks
 on:
   pull_request:
-    paths: ['website/**', 'Services/AppInfo.cs', 'tools/site.mjs', 'tools/release-readiness*']
+    paths:
+      - 'website/**'
+      - 'version.json'
+      - 'CHANGELOG.md'
+      - 'README.md'
+      - 'tools/site.mjs'
+      - 'tools/public-pages*'
+      - 'tools/publication*'
+      - 'tools/release-readiness*'
+      - '.github/workflows/*'
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+      - 'version.json'
+      - 'CHANGELOG.md'
+      - 'README.md'
+      - 'tools/site.mjs'
+      - 'tools/public-pages*'
+      - 'tools/publication*'
+      - 'tools/release-readiness*'
+      - '.github/workflows/*'
 permissions:
   contents: read
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - run: node tools/site.mjs check
-      - run: node --test tools/release-readiness.test.mjs
+      - run: node --test tools/release-readiness.test.mjs tools/public-pages.test.mjs tools/publication.test.mjs
+      - name: Build the public site locally
+        run: node tools/site.mjs build --dist "$RUNNER_TEMP/checked-site"

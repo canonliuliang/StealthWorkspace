@@ -2,13 +2,21 @@
 
 面向 Windows 的原生浏览器与本地加密媒体工作台。基于 WinUI 3、Windows App SDK 和 Microsoft Edge WebView2。
 
-**在网页右侧展开收藏夹，即可搜索所有收藏、进入子文件夹和编辑链接。** 本次维护版为 2026.11.21-r16.1-preview.2.2，提供 Windows 11 x64 和 ARM64 便携包。
+**RC1.0.0 是新版本体系建立时的本机开发基线。** 在锁页标题下方或「设置 → 关于 Stealth」可核对实际运行的版本、构建时间和发布状态。当前开发版本和最近一次已公开版本均记录在 [version.json](version.json)，下方只列已经公开的下载。
 
-[官网](https://canonliuliang.github.io/StealthWorkspace/) · [R16.1 维护版下载与 SHA-256](https://github.com/canonliuliang/StealthWorkspace/releases/tag/v2026.11.21-r16.1-preview.2.2) · [安装和升级](docs/INSTALL.md) · [问题反馈](https://github.com/canonliuliang/StealthWorkspace/issues)
+<!-- public-release:start -->
+**最新公开版本 · [2026.11.21-r16.1-preview.2.2](https://github.com/canonliuliang/StealthWorkspace/releases/tag/v2026.11.21-r16.1-preview.2.2)**　2026-11-21 UTC
 
-> 上方链接提供 R16.1 未签名预览版，该版本将普通下载以明文保存。当前源码版的下载方式见下文。WebView2 会话可能写入磁盘。保险箱备份依赖原 Windows 用户的 DPAPI。项目尚未接受独立安全审计。
+[Windows x64 ZIP](https://github.com/canonliuliang/StealthWorkspace/releases/download/v2026.11.21-r16.1-preview.2.2/Stealth-2026.11.21-r16.1-preview.2.2-win-x64.zip) · [Windows ARM64 ZIP](https://github.com/canonliuliang/StealthWorkspace/releases/download/v2026.11.21-r16.1-preview.2.2/Stealth-2026.11.21-r16.1-preview.2.2-win-arm64.zip) · [SHA-256](https://github.com/canonliuliang/StealthWorkspace/releases/download/v2026.11.21-r16.1-preview.2.2/SHA256SUMS.txt)
 
-![Stealth 新标签页右侧展开收藏夹，列出「稍后观看」中的网页](website/assets/r161-favorites-sidebar.png)
+此历史维护版加入右侧收藏夹的分层浏览、跨文件夹搜索和就地编辑，普通下载保存在明文目录。
+<!-- public-release:end -->
+
+[官网](https://canonliuliang.github.io/StealthWorkspace/) · [安装和升级](docs/INSTALL.md) · [问题反馈](https://github.com/canonliuliang/StealthWorkspace/issues)
+
+WebView2 会话可能写入磁盘。保险箱备份依赖原 Windows 用户的 DPAPI。项目尚未接受独立安全审计。
+
+![历史界面：R16.1 新标签页右侧展开收藏夹，列出「稍后观看」中的网页](website/assets/r161-favorites-sidebar.png)
 
 ## 使用右侧收藏夹
 
@@ -58,7 +66,7 @@
 dotnet build
 dotnet run
 # 打包并执行核心自检
-./tools/Build-Release.ps1 -Runtime win-arm64 -Version 2026.11.21-r16.1-preview.2.2
+./tools/Build-Release.ps1 -Runtime win-arm64
 # 官网本地预览
 node tools/site.mjs serve
 ```

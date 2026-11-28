@@ -1,115 +1,50 @@
-name: Windows build and preview release
+name: Windows build
 on:
+  pull_request:
   push:
     branches: [main]
-    tags: ['v*']
-  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  governance:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with: {global-json-file: global.json}
+      - shell: pwsh
+        run: ./tools/Version.Tests.ps1 -WithPackageArchives
+      - shell: pwsh
+        run: ./tools/WorkspaceStorage.Tests.ps1
+      - shell: pwsh
+        run: ./tools/Test-ArchiveFiles.Tests.ps1
+      - run: node --test tools/publication.test.mjs tools/public-pages.test.mjs tools/release-readiness.test.mjs
   build:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: windows-latest
-            runtime: win-x64
-          - runner: windows-11-arm
-            runtime: win-arm64
+          - {runner: windows-latest, runtime: win-x64}
+          - {runner: windows-11-arm, runtime: win-arm64}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
-        with:
-          global-json-file: global.json
-      - name: Publish, run core tests, and package clean output
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with: {global-json-file: global.json}
+      - name: Verify and package the checkout locally
         shell: pwsh
         env:
-          RELEASE_REF: ${{ github.ref_name }}
-          RELEASE_TYPE: ${{ github.ref_type }}
           TARGET_RUNTIME: ${{ matrix.runtime }}
-        run: |
-          $version = [regex]::Match((Get-Content Services/AppInfo.cs -Raw), 'DisplayVersion = "([^"]+)"').Groups[1].Value
-          if ($env:RELEASE_TYPE -eq 'tag' -and $env:RELEASE_REF -ne "v$version") { throw 'Tag and AppInfo version differ.' }
-          ./tools/Build-Release.ps1 -Runtime $env:TARGET_RUNTIME -Version $version -OutputDirectory "artifacts/package/$env:TARGET_RUNTIME"
-      - name: Upload portable preview and test report
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        run: ./tools/Build-Release.ps1 -Runtime $env:TARGET_RUNTIME -OutputDirectory "artifacts/ci/$env:TARGET_RUNTIME"
+      - name: Preserve the test report
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: release-${{ matrix.runtime }}
-          path: |
-            artifacts/package/${{ matrix.runtime }}/*.zip
-            artifacts/package/${{ matrix.runtime }}/SHA256SUMS.txt
-            artifacts/package/${{ matrix.runtime }}/core-tests.txt
+          name: core-tests-${{ matrix.runtime }}
+          path: artifacts/ci/*/core-tests.txt
           if-no-files-found: error
-          retention-days: 14
-      - name: Preserve test report on failure
-        if: failure()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: failed-tests-${{ matrix.runtime }}
-          path: artifacts/package/${{ matrix.runtime }}/core-tests.txt
-          if-no-files-found: ignore
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    concurrency:
-      group: publish-${{ github.ref }}
-      cancel-in-progress: false
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-      actions: write
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
-        with:
-          pattern: release-*
-          path: artifacts/downloads
-      - name: Publish preview release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          $checksums = @(Get-ChildItem artifacts/downloads -Recurse -Filter SHA256SUMS.txt | Sort-Object FullName)
-          if ($checksums.Count -ne 2) { throw 'Expected checksums for both architectures.' }
-          $checksums | ForEach-Object { Get-Content $_.FullName } | Set-Content artifacts/downloads/SHA256SUMS.txt -Encoding ascii
-          $commit = git rev-parse HEAD
-          if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the checked-out release commit.' }
-          $version = $env:RELEASE_TAG.Substring(1)
-          ./tools/Test-ReleaseAssetFixtures.ps1 -Directory artifacts/downloads -Version $version -ExpectedCommit $commit
-          $packages = @(Get-ChildItem artifacts/downloads -Recurse -Filter '*.zip' | ForEach-Object FullName)
-          if ($packages.Count -ne 2) { throw 'Expected both portable packages.' }
-          $title = (Get-Content docs/RELEASE-TITLE.txt -Raw).Trim()
-          if ([string]::IsNullOrWhiteSpace($title) -or $title.Length -gt 120 -or $title.Contains("`n")) { throw 'Release title must be one concise line.' }
-          $releaseApi = "$env:GITHUB_API_URL/repos/$env:GH_REPO/releases/tags/$env:RELEASE_TAG"
-          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
-          $response = Invoke-WebRequest -Uri $releaseApi -Headers $headers -SkipHttpErrorCheck
-          switch ([int]$response.StatusCode) {
-            404 {
-              gh release create $env:RELEASE_TAG @packages artifacts/downloads/SHA256SUMS.txt --title $title --notes-file docs/RELEASE-NOTES.md --prerelease --verify-tag
-              if ($LASTEXITCODE -ne 0) { throw 'GitHub Release creation failed.' }
-            }
-            200 {
-              $existing = $response.Content | ConvertFrom-Json
-              if ($existing.tag_name -cne $env:RELEASE_TAG -or $existing.draft -ne $false -or $existing.prerelease -ne $true) {
-                throw 'An existing release has different publication settings.'
-              }
-              Write-Output 'Release already exists. Checking its published assets against the tagged build.'
-            }
-            default { throw "Could not determine release status (HTTP $([int]$response.StatusCode))." }
-          }
-          gh release download $env:RELEASE_TAG --dir artifacts/published
-          if ($LASTEXITCODE -ne 0) { throw 'Could not download the published artifacts.' }
-          if (@(Get-ChildItem artifacts/published -File).Count -ne 3) { throw 'Expected two published ZIPs and one checksum manifest.' }
-          ./tools/Test-ReleaseAssets.ps1 -Directory artifacts/published -ReferenceDirectory artifacts/downloads -Version $version -ExpectedCommit $commit
-          gh workflow run pages.yml --ref main
-          if ($LASTEXITCODE -ne 0) { throw 'Release is published, but website dispatch failed; rerun Official website manually.' }
+          retention-days: 7

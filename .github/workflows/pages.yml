@@ -1,52 +1,103 @@
-name: Official website
+name: Approved official website
 on:
-  push:
-    branches: [main]
-    paths: ['website/**', 'tools/site.mjs', 'tools/release-readiness*', '.github/workflows/pages.yml']
-  workflow_dispatch:
-permissions:
-  contents: read
+  workflow_call:
+    inputs:
+      version:
+        description: Completed, annotated product tag
+        required: true
+        type: string
+      reviewed_commit:
+        description: Full SHA of the reviewed product sources
+        required: true
+        type: string
+      authorization:
+        description: Approval phrase bound to this version and commit
+        required: true
+        type: string
+permissions: {}
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: stealth-approved-pages
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: read
-      pages: read
-    outputs:
-      release-ready: ${{ steps.release.outputs.ready }}
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+      REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
+      AUTHORIZATION: ${{ inputs.authorization }}
     steps:
+      - name: Require a manual approved publication before reading its tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REPOSITORY: ${{ github.repository }}
+          SOURCE_REF: ${{ github.ref }}
+        shell: bash
+        run: |
+          set -eu
+          [[ "$EVENT_NAME" == workflow_dispatch && "$REPOSITORY" == canonliuliang/StealthWorkspace && "$SOURCE_REF" == refs/heads/main ]]
+          [[ "$RELEASE_VERSION" =~ ^RC(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$REVIEWED_COMMIT" =~ ^[0-9a-f]{40}$ && "$AUTHORIZATION" == "PUBLISH $RELEASE_VERSION@$REVIEWED_COMMIT" ]]
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: refs/tags/${{ inputs.version }}
+          fetch-depth: 0
           persist-credentials: false
-      - run: node tools/site.mjs build
-      - run: node --test tools/release-readiness.test.mjs
-      - name: Check published downloads before exposing download buttons
-        id: release
+      - name: Read the live release and verify both downloads against the published digests
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node tools/site.mjs release-ready
-      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
-        if: steps.release.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -eu
+          node tools/publication.mjs snapshot --version "$RELEASE_VERSION" --commit "$REVIEWED_COMMIT" --output "$RUNNER_TEMP/stealth-site-snapshot.json"
+          node --input-type=module <<'NODE'
+          import { writeFile } from 'node:fs/promises';
+          import { join } from 'node:path';
+          import { requireApproval, verifiedGitHubChecksums } from './tools/publication.mjs';
+          const { RELEASE_VERSION: version, REVIEWED_COMMIT: commit, AUTHORIZATION: approval, RUNNER_TEMP: temp } = process.env;
+          requireApproval(version, commit, approval);
+          await writeFile(join(temp, 'stealth-site-SHA256SUMS.txt'), await verifiedGitHubChecksums(version, commit), { flag: 'wx' });
+          NODE
+      - name: Render and check the approved website
+        shell: bash
+        run: |
+          set -eu
+          node tools/site.mjs build --snapshot "$RUNNER_TEMP/stealth-site-snapshot.json" --checksums "$RUNNER_TEMP/stealth-site-SHA256SUMS.txt" --dist "$RUNNER_TEMP/stealth-pages"
+          node tools/public-pages.mjs --snapshot "$RUNNER_TEMP/stealth-site-snapshot.json" --changelog CHANGELOG.md --checksums "$RUNNER_TEMP/stealth-site-SHA256SUMS.txt" --verify-channel official --page "$RUNNER_TEMP/stealth-pages/index.html"
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
-        if: steps.release.outputs.ready == 'true'
         with:
-          path: website/dist
+          path: ${{ runner.temp }}/stealth-pages
+          retention-days: 1
   deploy:
     needs: build
-    if: needs.build.outputs.release-ready == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy
-        id: deployment
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.reviewed_commit }}
+          sparse-checkout: tools/public-pages.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Prevent an older retry from replacing a newer live release
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          curl --proto '=https' --fail --silent --show-error --location --retry 2 --max-time 30 -H 'Cache-Control: no-cache' \
+            "https://canonliuliang.github.io/StealthWorkspace/?release-check=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -o "$RUNNER_TEMP/stealth-current-site.html"
+          curl --proto '=https' --fail --silent --show-error --location --retry 2 --max-time 30 -H 'Cache-Control: no-cache' \
+            "https://raw.githubusercontent.com/canonliuliang/StealthWorkspace/main/README.md?release-check=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -o "$RUNNER_TEMP/stealth-current-README.md"
+          node tools/public-pages.mjs --guard-version "$RELEASE_VERSION" --live-site "$RUNNER_TEMP/stealth-current-site.html" --live-readme "$RUNNER_TEMP/stealth-current-README.md"
+      - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

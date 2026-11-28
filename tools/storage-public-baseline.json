@@ -1,0 +1,26 @@
+[
+  {
+    "tag": "v2026.11.21-r16.1-preview.2.2",
+    "publishedAt": "2026-11-21T13:53:12Z",
+    "assets": {
+      "Stealth-2026.11.21-r16.1-preview.2.2-win-arm64.zip": "a3edf6d46d6aced6c9c3d4664aed565eea3f009f62ef92039492585a1adefb80",
+      "Stealth-2026.11.21-r16.1-preview.2.2-win-x64.zip": "f2542216b9acdbe0685287154f817dd760d31c903a7fcae95299353f478b078f"
+    }
+  },
+  {
+    "tag": "v2026.11.21-r16.1-preview.2.1",
+    "publishedAt": "2026-11-21T08:40:13Z",
+    "assets": {
+      "Stealth-2026.11.21-r16.1-preview.2.1-win-arm64.zip": "c697349abe39f4baca2f3eaeb6c0a163f6f671887585543764a72f0f84e2c256",
+      "Stealth-2026.11.21-r16.1-preview.2.1-win-x64.zip": "0097927aab240d203d3f29d549f690113eab7d9854b9521019f445d97145ad3a"
+    }
+  },
+  {
+    "tag": "v2026.11.21-r16.1-preview.2",
+    "publishedAt": "2026-11-21T06:29:31Z",
+    "assets": {
+      "Stealth-2026.11.21-r16.1-preview.2-win-arm64.zip": "5896455bcf7065e454227a6f35d2340d1739bc111be92eee9c168dd5c77c6a11",
+      "Stealth-2026.11.21-r16.1-preview.2-win-x64.zip": "f361a752deed629d0a5eba060d167fdfe038c700333067e4d70e7ea720363498"
+    }
+  }
+]

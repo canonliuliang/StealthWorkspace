@@ -126,7 +126,7 @@ public sealed partial class BrowserDownloadItem
             }
             else
             {
-                AppLog.Warn("加密下载未完成：" + ex.GetType().Name);
+                AppLog.Warn("加密下载未完成", ex);
                 // Only display application-owned failure text. Network URLs and headers stay out of the task list.
                 string message = ex is InvalidDataException ? ex.Message :
                     ex is UnauthorizedAccessException ? "无法访问此资源或保存位置" :

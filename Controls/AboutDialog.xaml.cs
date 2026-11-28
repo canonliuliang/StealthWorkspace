@@ -1,0 +1,150 @@
+using System.Security;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using StealthWorkspace.Services;
+using Windows.ApplicationModel.DataTransfer;
+
+namespace StealthWorkspace.Controls;
+
+public sealed partial class AboutDialog : ContentDialog
+{
+    private sealed record LicenseDocument(string Name, string? File);
+
+    private readonly XamlRoot _host;
+    private readonly List<LicenseDocument> _documents = [];
+    private bool _legalLoaded;
+    private CancellationTokenSource? _licenseRead;
+    internal Func<DataPackage, ClipboardContentOptions, bool> WriteDiagnostics { private get; set; } = Clipboard.SetContentWithOptions;
+
+    private AboutDialog(XamlRoot root)
+    {
+        InitializeComponent();
+        _host = XamlRoot = root;
+        ProductText.Text = AboutInfo.ProductName;
+        VersionText.Text = AppInfo.DisplayVersion;
+        BuildTimeText.Text = "构建于 " + AboutInfo.LocalTime(AppInfo.BuildTimeUtc);
+        PublicationStatus.Text = AboutInfo.Status;
+        LatestPublicText.Text = "最新公开版本  " + AboutInfo.LatestPublic;
+        if (AppInfo.IsPublic && AppInfo.PublishedAtUtc is { } date)
+        {
+            PublishedDateText.Text = "发布日期  " + AboutInfo.LocalTime(date);
+            PublishedDateText.Visibility = Visibility.Visible;
+        }
+        BuildDetails.Text = string.Join(Environment.NewLine, new[]
+        {
+            $"构建编号  {AppInfo.BuildId}", $"Git 提交  {AppInfo.Commit ?? "无法获取"}", $"源码状态  {AboutInfo.SourceState}",
+            $"Windows 文件版本  {AppInfo.NumericVersion}", $"构建配置  {AppInfo.BuildConfiguration} · {AppInfo.RuntimeIdentifier}"
+        });
+        foreach (string note in AboutInfo.Changes) ChangeList.Children.Add(new TextBlock { Text = "•  " + note, TextWrapping = TextWrapping.Wrap });
+        if (ChangeList.Children.Count == 0) ChangeList.Children.Add(new TextBlock { Text = "此构建未附本版更新记录。", TextWrapping = TextWrapping.Wrap });
+        WebsiteLink.NavigateUri = new(AboutInfo.Website);
+        RepositoryLink.NavigateUri = new(AboutInfo.Repository);
+        IssuesLink.NavigateUri = new(AboutInfo.Issues);
+        UpdateSize();
+        Opened += (_, _) => _host.Changed += HostSizeChanged;
+        Closed += (_, _) =>
+        {
+            _host.Changed -= HostSizeChanged;
+            _licenseRead?.Cancel();
+        };
+    }
+
+    internal static async Task OpenAsync(FrameworkElement owner)
+    {
+        if (!owner.IsLoaded || owner.XamlRoot is not { } root) return;
+        try { await WorkspaceDialogs.ShowAsync(new AboutDialog(root), () => owner.IsLoaded && owner.XamlRoot == root); }
+        catch (Exception ex) { AppLog.Warn("无法显示本机版本信息：" + ex.GetType().Name); }
+    }
+
+    private void HostSizeChanged(XamlRoot sender, XamlRootChangedEventArgs args) => UpdateSize();
+    private void UpdateSize()
+    {
+        AboutScroll.Width = Math.Clamp(_host.Size.Width - 108, 160, 450);
+        AboutScroll.MaxHeight = Math.Clamp(_host.Size.Height - 205, 110, 570);
+    }
+
+    private void CopyDiagnostics_Click(object sender, RoutedEventArgs args)
+    {
+        bool copied = BrowserShareLink.TryWritePrivateClipboard(AboutInfo.Diagnostics(), WriteDiagnostics);
+        CopyFeedback.Text = copied ? "已复制版本、构建和运行环境信息。" : "剪贴板暂不可用，请重试。";
+        CopyFeedback.Visibility = Visibility.Visible;
+    }
+
+    private void Legal_Expanding(Expander sender, ExpanderExpandingEventArgs args)
+    {
+        if (_legalLoaded) return;
+        _legalLoaded = true;
+        foreach (var component in AboutInfo.Components())
+        {
+            if (component.Links.Count == 0)
+            {
+                DependencyLinks.Children.Add(new TextBlock
+                {
+                    Text = component.Name + " · " + component.Terms, TextWrapping = TextWrapping.Wrap, Margin = new(4, 3, 4, 3)
+                });
+                continue;
+            }
+            foreach (var link in component.Links)
+            {
+                var name = component.Name;
+                if (link.AbsolutePath.Contains("third-party", StringComparison.OrdinalIgnoreCase)) name += " · 第三方声明";
+                else if (component.Links.Count > 1) name += " · " + (link.AbsolutePath.Contains("microsoft-ui-xaml") ? "WinUI" :
+                    link.AbsolutePath.Contains("WindowsAppSDK") ? "Windows App SDK" : "许可证");
+                DependencyLinks.Children.Add(new HyperlinkButton
+                {
+                    NavigateUri = link, Content = new TextBlock { Text = name, TextWrapping = TextWrapping.Wrap }, Padding = new(4, 2, 4, 2)
+                });
+            }
+        }
+        if (AboutInfo.EmbeddedLicense().Length > 0) _documents.Add(new("AngleSharp · MIT", null));
+        // Installer-owned license files are the only local documents this lock-screen view can open.
+        try
+        {
+            var root = new DirectoryInfo(Path.Combine(AppContext.BaseDirectory, "licenses"));
+            if (root.Exists && !root.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
+                foreach (var package in root.EnumerateDirectories("*", options).OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
+                    foreach (var file in package.EnumerateFiles("*", options).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
+                    {
+                        if (!IsLicenseFile(file)) continue;
+                        _documents.Add(new(package.Name + " · " + file.Name, file.FullName));
+                    }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException) { }
+        foreach (var doc in _documents) LicensePicker.Items.Add(doc.Name);
+        LicensePicker.IsEnabled = _documents.Count > 0;
+    }
+
+    private static bool IsLicenseFile(FileInfo file)
+    {
+        string stem = Path.GetFileNameWithoutExtension(file.Name);
+        return (file.Extension.Equals(".txt", StringComparison.OrdinalIgnoreCase) || file.Extension.Equals(".md", StringComparison.OrdinalIgnoreCase)) &&
+            (stem.Equals("license", StringComparison.OrdinalIgnoreCase) || stem.Equals("notice", StringComparison.OrdinalIgnoreCase) ||
+             stem.Equals("third-party-notices", StringComparison.OrdinalIgnoreCase)) && file.Length is > 0 and <= 4 * 1024 * 1024;
+    }
+
+    private async void License_Changed(object sender, SelectionChangedEventArgs args)
+    {
+        _licenseRead?.Cancel();
+        int index = LicensePicker.SelectedIndex;
+        if (index < 0 || index >= _documents.Count) return;
+        var doc = _documents[index];
+        using var request = new CancellationTokenSource();
+        _licenseRead = request;
+        LicenseText.Visibility = Visibility.Visible;
+        LicenseText.Text = "正在读取…";
+        try
+        {
+            string content = doc.File == null ? AboutInfo.EmbeddedLicense() : await File.ReadAllTextAsync(doc.File, request.Token);
+            if (!request.IsCancellationRequested) LicenseText.Text = content;
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            if (!request.IsCancellationRequested) LicenseText.Text = "此许可文档暂时无法读取。";
+        }
+        finally { if (ReferenceEquals(_licenseRead, request)) _licenseRead = null; }
+    }
+}

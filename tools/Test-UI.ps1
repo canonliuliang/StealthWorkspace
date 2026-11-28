@@ -1,12 +1,13 @@
 param(
     [Parameter(Mandatory)][string]$AppDirectory,
-    [ValidateSet('Smoke','Render','Browser','Menu','Resources','DownloadCompatibility','Privacy','Experience','Soak','Web','Shield','ViewerClose')][string]$Mode = 'Smoke',
+    [ValidateSet('Smoke','Render','Browser','Menu','Resources','DownloadCompatibility','Privacy','Experience','About','Soak','Web','Shield','ViewerClose')][string]$Mode = 'Smoke',
     [string]$OutputDirectory,
     [ValidateSet('Dark','Light')][string]$Theme = 'Dark',
     [ValidateRange(480,2000)][int]$Width = 1100,
     [ValidateRange(480,1600)][int]$Height = 740,
     [ValidateRange(1,120)][int]$SoakMinutes = 3,
     [switch]$ReducedMotion,
+    [switch]$KeepFixtureData,
     [uri]$Url,
     [switch]$CaptureBookmarkWindow,
     [string]$ShieldBookmarks
@@ -15,11 +16,13 @@ $ErrorActionPreference = 'Stop'
 if ($Mode -eq 'Web' -and (!$Url -or !$Url.IsAbsoluteUri -or $Url.Scheme -notin 'http','https' -or $Url.UserInfo)) {
     throw 'Web requires an absolute HTTP(S) test URL without embedded credentials.'
 }
-$appRoot = (Resolve-Path -LiteralPath $AppDirectory).Path
-$exe = Join-Path $appRoot 'StealthWorkspace.exe'
+$app = Get-Item -LiteralPath $AppDirectory
+$appRoot = if ($app.PSIsContainer) { $app.FullName } else { $app.DirectoryName }
+$exe = if ($app.PSIsContainer) { Join-Path $appRoot 'StealthWorkspace.exe' } else { $app.FullName }
 if (!(Test-Path -LiteralPath $exe)) { throw 'Application executable is missing.' }
-if ($Mode -notin 'Shield','ViewerClose' -and (Get-Process StealthWorkspace -ErrorAction SilentlyContinue)) { throw 'Close the existing Stealth window before running isolated UI tests.' }
-if (!$OutputDirectory) { $OutputDirectory = Join-Path $PSScriptRoot ('../artifacts/ui-' + $Mode.ToLowerInvariant() + '-' + [Guid]::NewGuid().ToString('N')) }
+if ($Mode -notin 'Shield','ViewerClose','About','Resources','Privacy','Web' -and (Get-Process StealthWorkspace -ErrorAction SilentlyContinue)) { throw 'Another Stealth window is active during a foreground-sensitive test.' }
+$automaticOutput = !$OutputDirectory
+if ($automaticOutput) { $OutputDirectory = Join-Path $PSScriptRoot ('../artifacts/ui-tests/' + $Mode.ToLowerInvariant() + '-' + [Guid]::NewGuid().ToString('N')) }
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $output) { throw 'Choose a new output directory; previous reports are preserved.' }
 New-Item -ItemType Directory -Path $output | Out-Null
@@ -47,6 +50,7 @@ switch ($Mode) {
     }
     'Menu' { $info.ArgumentList.Add('--browser-audit'); $info.ArgumentList.Add('--menu-actions-only'); $marker = 'menu actions audit complete' }
     'Experience' { $info.ArgumentList.Add('--experience-test'); $marker = 'EXPERIENCE RESULT: OK' }
+    'About' { $info.ArgumentList.Add('--experience-test'); $info.ArgumentList.Add('--about-audit'); $marker = 'about audit complete' }
     'Soak' { $info.ArgumentList.Add('--browser-soak-minutes'); $info.ArgumentList.Add("$SoakMinutes"); $marker = 'SOAK RESULT: OK' }
     'Web' { $info.ArgumentList.Add('--browser-probe-url'); $info.ArgumentList.Add($Url.AbsoluteUri); $marker = 'NETWORK PROBE: completed' }
 }
@@ -110,4 +114,18 @@ if ($Mode -eq 'Web') {
     if ($metrics.ready -ne 'complete' -or !$metrics.navigation -or $metrics.origin -notmatch '^https?://') { throw "Document did not finish loading. Inspect $report" }
     $metrics | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 -LiteralPath (Join-Path $output 'navigation.json')
     Write-Output "Page loaded: $($metrics.origin), resources=$($metrics.resources)"
+}
+if ($automaticOutput -and !$KeepFixtureData) {
+    $dataPath = Join-Path $output 'data'
+    if (Test-Path -LiteralPath $dataPath) {
+        $fixture = (Resolve-Path -LiteralPath $dataPath).Path
+        $testRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../artifacts/ui-tests'))
+        if ([IO.Path]::GetDirectoryName($fixture) -ne $output -or [IO.Path]::GetDirectoryName($output) -ne $testRoot -or
+            [IO.Path]::GetFileName($output) -notmatch '^[a-z]+-[0-9a-f]{32}$' -or [IO.Path]::GetFileName($fixture) -cne 'data') { throw 'Retained unexpected test directory.' }
+        for ($ancestor = $fixture; $ancestor -and $ancestor -ne (Split-Path $PSScriptRoot -Parent); $ancestor = [IO.Path]::GetDirectoryName($ancestor)) {
+            if ((Get-Item -LiteralPath $ancestor -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Retained redirected test output.' }
+        }
+        if (Get-ChildItem -LiteralPath $fixture -Recurse -Force -Attributes ReparsePoint | Select-Object -First 1) { throw 'Retained a test directory containing a reparse point.' }
+        Remove-Item -LiteralPath $fixture -Recurse -Force
+    }
 }

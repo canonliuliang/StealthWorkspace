@@ -136,6 +136,65 @@ internal static class VaultWebResourceSelfTest
             vault.Lock();
         });
 
+        await check("Web vault keeps transfers intact across brief catalog contention and rolls back cancellation, lock or persistent contention", async () =>
+        {
+            string location = Path.Combine(root, "web-catalog-sharing");
+            string catalog = Path.Combine(location, "system_catalog.dat");
+            var vault = new VaultService(location);
+            await vault.InitializeVaultAsync(Password);
+            await vault.ImportWebResourceAsync(new WebBody([0]), "seed.txt", null);
+
+            async Task WaitForCatalogWrite(Task pending)
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                while (!pending.IsCompleted && !File.Exists(catalog + ".tmp"))
+                    await Task.Delay(5, timeout.Token);
+                if (pending.IsCompleted) await pending;
+                Require(File.Exists(catalog + ".tmp"));
+            }
+
+            byte value = 0;
+            foreach (var heldPath in new[] { catalog, catalog + ".bak" })
+            {
+                byte[] content = [++value];
+                using var reader = File.Open(heldPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                var pending = vault.ImportWebResourceAsync(new WebBody(content), "collected.txt", null, contentLength: 1);
+                await WaitForCatalogWrite(pending);
+                await Task.Delay(45);
+                reader.Dispose();
+                var (item, duplicate) = await pending;
+                using var clear = vault.OpenDecryptedStream(item);
+                Require(!duplicate && clear.ReadByte() == content[0] && clear.ReadByte() == -1);
+            }
+
+            using (var reader = File.Open(catalog, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                using var cancel = new CancellationTokenSource();
+                var pending = vault.ImportWebResourceAsync(new WebBody([9]), "cancelled.txt", null, cancellationToken: cancel.Token);
+                await WaitForCatalogWrite(pending);
+                cancel.Cancel();
+                try { await pending; throw new InvalidOperationException("Cancelled catalog commit succeeded"); }
+                catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+
+                try
+                {
+                    await vault.ImportWebResourceAsync(new WebBody([10]), "busy.txt", null).WaitAsync(TimeSpan.FromSeconds(5));
+                    throw new InvalidOperationException("Busy catalog commit succeeded");
+                }
+                catch (IOException ex) when ((ex.HResult & 0xffff) == 32) { }
+
+                var whileLocking = vault.ImportWebResourceAsync(new WebBody([11]), "locked.txt", null);
+                await WaitForCatalogWrite(whileLocking);
+                vault.Lock();
+                try { await whileLocking; throw new InvalidOperationException("Locked catalog commit succeeded"); }
+                catch (OperationCanceledException) when (!vault.IsUnlocked) { }
+            }
+            Require(!File.Exists(catalog + ".tmp") && Directory.EnumerateFiles(Path.Combine(location, "MediaVault")).Count() == 3);
+            var reopened = new VaultService(location);
+            Require(reopened.ApplyUnlock(reopened.VerifyPassword(Password)) && reopened.VisibleItems.Count == 3);
+            reopened.Lock();
+        });
+
         await check("Web vault: legacy equal-sized items, atomic metadata rollback and damaged-duplicate recovery", async () =>
         {
             string location = Path.Combine(root, "web-legacy");

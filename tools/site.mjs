@@ -1,74 +1,92 @@
-import { readFile, appendFile, mkdir, stat, cp } from 'node:fs/promises';
+import { readFile, appendFile, mkdir, stat, cp, realpath } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { resolve, dirname, join, extname, relative, sep } from 'node:path';
+import { resolve, dirname, join, extname, relative, sep, isAbsolute } from 'node:path';
+import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { expectedDownloads, releaseIsReady } from './release-readiness.mjs';
+import { archive, makePublicRelease, officialPage, preparePublicPages, verifyChannel } from './public-pages.mjs';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'website');
-const output = join(root, 'dist');
-const allowed = ['index.html', '404.html', 'styles.css', 'app.js', '.nojekyll', 'assets'];
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const root = join(repoRoot, 'website'), changelog = join(repoRoot, 'CHANGELOG.md');
+const files = ['index.html', '404.html', 'styles.css', 'app.js', '.nojekyll', 'assets'];
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { snapshot: { type: 'string' }, checksums: { type: 'string' }, dist: { type: 'string' }, port: { type: 'string' } } });
+const command = positionals[0] ?? 'check', output = resolve(values.dist ?? join(root, 'dist'));
+if (positionals.length > 1 || !['check','build','serve','release-ready'].includes(command)) throw new Error('Use check, build, serve or release-ready.');
+const policy = JSON.parse(await readFile(values.snapshot ?? join(repoRoot, 'version.json'), 'utf8'));
+const issued = policy.latestPublicRelease;
+if (!issued?.productVersion || !issued.tag || issued.channels?.github?.status !== 'verified') throw new Error('The version ledger has no verified public release.');
+if (values.snapshot && (policy.releaseStatus !== 'published' || policy.productVersion !== issued.productVersion))
+  throw new Error('An explicit website snapshot must describe the actual published version.');
+const current = /^RC\d+\.\d+\.\d+$/.test(issued.productVersion);
+const snapshot = { schemaVersion: policy.schemaVersion, productVersion: issued.productVersion, releaseStatus: 'published', latestPublicRelease: issued };
+const reviewed = await readFile(join(root, 'index.html'), 'utf8');
+const release = current ? makePublicRelease(snapshot, await readFile(changelog, 'utf8'), values.checksums ? await readFile(values.checksums, 'utf8') : undefined) : null;
+const html = release ? officialPage(release, reviewed) : reviewed;
+const allowed = release ? [...files, 'history.html'] : files;
+
 async function check() {
-  const html = await readFile(join(root, 'index.html'), 'utf8');
-  const identity = await readFile(join(root, '..', 'Services', 'AppInfo.cs'), 'utf8');
-  const version = /DisplayVersion\s*=\s*"([^"]+)"/.exec(identity)?.[1];
-  if (!version) throw new Error('Cannot find the display version for the download page.');
-  const project = 'https://github.com/canonliuliang/StealthWorkspace/releases';
-  for (const { tag, name } of expectedDownloads(html)) {
-    if (tag !== `v${version}` || !['x64', 'arm64'].some(arch => name === `Stealth-${version}-win-${arch}.zip`))
-      throw new Error('A website ZIP link does not match the application version and package name.');
-  }
-  for (const url of [`${project}/tag/v${version}`, `${project}/download/v${version}/SHA256SUMS.txt`]) {
-    if (!html.includes(`href="${url}"`)) throw new Error(`Missing current release link: ${url}`);
-  }
-  const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]));
+  const releases = 'https://github.com/canonliuliang/StealthWorkspace/releases';
+  for (const { tag, name } of expectedDownloads(html))
+    if (tag !== issued.tag || !['x64', 'arm64'].some(arch => name === 'Stealth-' + issued.productVersion + '-win-' + arch + '.zip'))
+      throw new Error('Website links differ from the latest verified PUBLIC release in version.json.');
+  for (const url of [releases + '/tag/' + issued.tag, releases + '/download/' + issued.tag + '/SHA256SUMS.txt'])
+    if (!html.includes('href="' + url + '"')) throw new Error('Missing public release link: ' + url);
+  if (release) verifyChannel('official', html, release);
+  const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));
   for (const [, target] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
-    if (/^https:\/\//.test(target)) continue;
+    if (target.startsWith('https://')) continue;
     if (target.startsWith('#')) {
-      if (!ids.has(target.slice(1))) throw new Error(`Missing anchor: ${target}`);
+      if (!ids.has(target.slice(1))) throw new Error('Missing website anchor: ' + target);
     } else {
-      const path = resolve(root, target);
-      if (path !== root && !path.startsWith(root + sep)) throw new Error(`Escaped local reference: ${target}`);
-      await stat(path);
+      if (target === 'history.html' && release) continue;
+      const file = resolve(root, target);
+      if (file !== root && !file.startsWith(root + sep)) throw new Error('Website reference escapes the source: ' + target);
+      await stat(file);
     }
   }
-  for (const required of ['lang="zh-CN"', 'name="viewport"', '未签名', 'DPAPI', 'GitHub', '预览版']) {
-    if (!html.includes(required)) throw new Error(`Missing release/accessibility information: ${required}`);
-  }
+  for (const label of ['lang="zh-CN"', 'name="viewport"', 'GitHub', 'DPAPI', ...(release ? [] : ['未签名', '预览版'])])
+    if (!html.includes(label)) throw new Error('Missing website information: ' + label);
   if (/<(?:script|iframe)[^>]+src="https?:/i.test(html)) throw new Error('Unexpected third-party script or embed.');
-  console.log('Website references, anchors and release information: PASS');
+  console.log('Website references, accessibility and published release: PASS (' + issued.tag + ')');
 }
-const command = process.argv[2] || 'check';
-if (command === 'check') await check();
-else if (command === 'release-ready') {
-  const expected = expectedDownloads(await readFile(join(root, 'index.html'), 'utf8'));
+
+await check();
+if (command === 'build') {
+  if (release) {
+    await preparePublicPages({ snapshot, changelog, checksums: values.checksums, 'site-source': root, 'site-dist': output });
+  } else {
+    const within = relative(root, output), back = relative(output, root);
+    const outside = rel => isAbsolute(rel) || rel === '..' || rel.startsWith('..' + sep);
+    if ((!outside(within) && within !== 'dist') || !outside(back)) throw new Error('Use website/dist or a separate output directory.');
+    await mkdir(output, { recursive: true });
+    if ((await realpath(root)) === (await realpath(output))) throw new Error('Output must differ from website source.');
+    for (const name of files) await cp(join(root, name), join(output, name), { recursive: true });
+  }
+  console.log('Website built: ' + output);
+} else if (command === 'release-ready') {
+  const expected = expectedDownloads(html);
   const headers = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
-  if (process.env.GH_TOKEN) headers.Authorization = `Bearer ${process.env.GH_TOKEN}`;
-  const response = await fetch(`https://api.github.com/repos/canonliuliang/StealthWorkspace/releases/tags/${encodeURIComponent(expected[0].tag)}`, {
-    headers, signal: AbortSignal.timeout(20000)
-  });
-  if (!response.ok && response.status !== 404) throw new Error(`Release verification returned HTTP ${response.status}`);
+  if (process.env.GH_TOKEN) headers.Authorization = 'Bearer ' + process.env.GH_TOKEN;
+  const response = await fetch('https://api.github.com/repos/canonliuliang/StealthWorkspace/releases/tags/' + encodeURIComponent(issued.tag),
+    { headers, signal: AbortSignal.timeout(20000) });
+  if (!response.ok && response.status !== 404) throw new Error('Release metadata HTTP ' + response.status);
   const ready = releaseIsReady(response.ok ? await response.json() : null, expected);
-  if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `ready=${ready}\n`);
-  console.log(ready ? 'Release assets ready: both architectures and checksums.' : 'Deployment deferred: release assets are not all published yet.');
-}
-else if (command === 'build') {
-  await check();
-  await mkdir(output, { recursive: true });
-  for (const name of allowed) await cp(join(root, name), join(output, name), { recursive: true });
-  console.log(`Static website built: ${output}`);
+  if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, 'ready=' + ready + '\n');
+  console.log(ready ? 'Both packages and their checksum file are listed on the public release.' : 'Published assets are incomplete.');
 } else if (command === 'serve') {
-  await check();
+  const port = Number(values.port ?? 4173);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid local preview port.');
   const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
   const server = createServer(async (req, res) => {
     try {
-      const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
-      const file = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
-      const rel = relative(root, file);
-      if (!file.startsWith(root + sep) || !allowed.includes(rel.split(sep)[0])) { res.writeHead(404).end('Not found'); return; }
-      const data = await readFile(file);
-      res.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-      res.end(data);
+      const name = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+      const file = resolve(root, '.' + (name === '/' ? '/index.html' : name));
+      const path = relative(root, file);
+      if (!file.startsWith(root + sep) || !allowed.includes(path.split(sep)[0])) { res.writeHead(404).end('Not found'); return; }
+      const body = path === 'index.html' ? html : path === 'history.html' && release ? archive(reviewed) : await readFile(file);
+      res.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream', 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff' });
+      res.end(body);
     } catch { res.writeHead(404).end('Not found'); }
   });
-  server.listen(4173, '127.0.0.1', () => console.log('Preview: http://127.0.0.1:4173'));
-} else throw new Error(`Unknown command: ${command}`);
+  server.listen(port, '127.0.0.1', () => console.log('Preview: http://127.0.0.1:' + server.address().port));
+}
