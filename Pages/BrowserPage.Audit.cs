@@ -108,7 +108,9 @@ public sealed partial class BrowserPage
             .Select(popup => BrowserTabControl.FindFixtureButton(popup.Child, name)).FirstOrDefault(button => button != null);
         async Task AnswerAsync(string name)
         {
-            _ = RequestEndSessionAsync();
+            TabListFlyout.ShowAt(TabSearchButton);
+            await WaitAuditAsync(() => EndSessionBtn.IsLoaded && TabListFlyout.IsOpen);
+            MediaAcceptance.Invoke(EndSessionBtn);
             await WaitAuditAsync(() => _confirmingEnd && DialogButton(name) != null);
             MediaAcceptance.Invoke(DialogButton(name)!);
         }
@@ -125,7 +127,7 @@ public sealed partial class BrowserPage
             _selectedTab is { IsLoaded: true } fresh && !ReferenceEquals(selected, fresh), 30_000);
         var blank = _selectedTab!;
         AuditRequire(SmokeSessionIsEmpty && string.IsNullOrEmpty(blank.CurrentUrl) && !SessionNotice.IsOpen &&
-            BrowserProfileManager.LastPersonalHistoryCleanupSucceeded &&
+            BrowserProfileManager.LastPersonalHistoryCleanupSucceeded && EndSessionBtn.IsEnabled &&
             BrowserTabView.IsAddTabButtonVisible, "confirming end-session clears native history and leaves one usable blank tab");
         await blank.NavigateAuditAsync(fixture.Address + "/page?after-session-end");
         AuditRequire(blank.CurrentUrl == fixture.Address + "/page?after-session-end" && BrowserTabView.TabItems.Count == 1,

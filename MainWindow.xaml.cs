@@ -283,13 +283,6 @@ public sealed partial class MainWindow : Window
             OnUnlocked();
             await Task.Delay(500);
 
-            if (arguments.Contains("--design-audit"))
-            {
-                await CheckDesignAsync();
-                SmokeTest.Report("experience complete");
-                return;
-            }
-
             if (SmokeTest.ShieldVisualAudit)
             {
                 await CapturePrivacyShieldsAsync();
@@ -325,7 +318,7 @@ public sealed partial class MainWindow : Window
                 await Task.Delay(400);
                 await ImageExperienceAcceptance.RunAsync((VaultPage)NavFrame.Content, NavigateToPlayer,
                     () => NavFrame.Content as PlayerPage, () => NavFrame.Content as VaultPage,
-                    NavigateToVault);
+                    () => NavigateToPage(typeof(PlayerPage), null, "player", force: true));
                 SmokeTest.Report("experience complete");
                 return;
             }
@@ -723,12 +716,12 @@ public sealed partial class MainWindow : Window
         if (_shutdownStarted || _windowClosed) return;
         var work = VaultWork.Current;
         bool busy = work != null && !_isLocked;
-        StatusDot.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+        StatusShield.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
         StatusProgress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         StatusProgress.IsActive = busy;
         StatusBadge.IsEnabled = !_pageNavigationBlocked && !busy;
 
-        (string label, string hint) = ("已解锁", "加密空间已解锁，点击查看本机痕迹");
+        (string label, string hint) = ("隐私清理", "查看可清理的本地文件与上次清理结果");
         if (busy && work != null)
         {
             string taskName = SettingsService.Instance.Data.CamouflageIndex > 0 ? "处理中" : work.Label;
@@ -739,15 +732,14 @@ public sealed partial class MainWindow : Window
         else if (SettingsService.Instance.ReadDeferred)
             (label, hint) = ("设置暂时只读", "设置文件暂不可访问。解除占用后重启，即可读取并保存最新设置。");
         else if (_pendingResidueCount > 0)
-            (label, hint) = ($"{_pendingResidueCount} 项痕迹", "上次扫描发现的本机痕迹，点击查看详情");
+            (label, hint) = ("系统缩略图缓存", $"Windows 资源管理器有 {_pendingResidueCount} 个缩略图缓存文件。点击查看清理选项。");
         else if (!BossKeyService.Instance.IsBossKeyEnabled && SettingsService.Instance.Data.BossKeyEnabled)
             (label, hint) = ("老板键未注册", BossKeyService.Instance.LastBossKeyError);
         else if (SettingsService.Instance.LoadFailed)
             (label, hint) = ("设置未能读取", "本次启动使用默认配置。");
-        EndSessionMenu.IsEnabled = !_isLocked && !_pageNavigationBlocked;
         StatusBadgeText.Text = label;
         ToolTipService.SetToolTip(StatusBadge, hint);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(StatusBadge, busy ? label : $"{label}，打开清理痕迹");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(StatusBadge, busy ? label : $"{label}，打开痕迹清理");
     }
 
     private void StatusBadge_Tapped(object sender, RoutedEventArgs e)
@@ -1090,7 +1082,6 @@ public sealed partial class MainWindow : Window
             NavView.IsPaneVisible = false;
             AppTitleBar.IsPaneToggleButtonVisible = false;
             StatusBadge.Visibility = Visibility.Collapsed;
-            LockActions.Visibility = Visibility.Collapsed;
 
             if (NavFrame.CurrentSourcePageType != typeof(LockPage))
             {
@@ -1128,7 +1119,6 @@ public sealed partial class MainWindow : Window
         NavView.IsPaneVisible = true;
         AppTitleBar.IsPaneToggleButtonVisible = true;
         StatusBadge.Visibility = Visibility.Visible;
-        LockActions.Visibility = Visibility.Visible;
         RefreshStatusBadge();
 
         string startPage = SettingsService.Instance.Data.DefaultStartPage;
@@ -1139,6 +1129,9 @@ public sealed partial class MainWindow : Window
                 break;
             case "cleaner":
                 NavigateToPage(typeof(CleanerPage), null, "cleaner", force: true);
+                break;
+            case "player":
+                NavigateToPage(typeof(PlayerPage), null, "player", force: true);
                 break;
             default:
                 NavigateToVault();
@@ -1201,7 +1194,11 @@ public sealed partial class MainWindow : Window
                 : MotionCue.Page;
             NavFrame.Navigate(pageType, parameter, new SuppressNavigationTransitionInfo());
 
-
+            if (pageType == typeof(CleanerPage))
+            {
+                _pendingResidueCount = 0;
+                RefreshStatusBadge();
+            }
         }
         catch (Exception ex)
         {
@@ -1217,8 +1214,7 @@ public sealed partial class MainWindow : Window
         var items = (gallery?.DisplayedItems ?? VaultService.Instance.VisibleItems)
             .Where(media => media.MediaType == item.MediaType).DistinctBy(media => media.Id).ToList();
         if (items.All(media => media.Id != item.Id)) items.Add(item);
-        gallery?.PrepareViewerTransition(item);
-        NavigateToPage(typeof(PlayerPage), new MediaOpenRequest(item, items, gallery?.CaptureViewState()), "vault", force: true);
+        NavigateToPage(typeof(PlayerPage), new MediaOpenRequest(item, items, gallery?.CaptureViewState()), "player", force: true);
     }
 
     public void NavigateToVault()
@@ -1245,11 +1241,15 @@ public sealed partial class MainWindow : Window
                 case "vault":
                     NavigateToPage(typeof(VaultPage), null, null);
                     break;
+                case "player":
+                    NavigateToPage(typeof(PlayerPage), null, null, force: true);
+                    break;
                 case "browser":
                     NavigateToPage(typeof(BrowserPage), null, null);
                     break;
                 case "cleaner":
                     NavigateToPage(typeof(CleanerPage), null, null);
+                    _pendingResidueCount = 0;
                     break;
             }
         }
@@ -1291,11 +1291,10 @@ public sealed partial class MainWindow : Window
             }
         }
 
-        NavView.IsPaneVisible = !_isLocked && e.Content is not PlayerPage;
         UpdateTitleLayout();
         if (AppTitleBar != null)
         {
-            AppTitleBar.IsBackButtonVisible = e.Content is PlayerPage;
+            AppTitleBar.IsBackButtonVisible = false;
         }
 
         if (SmokeTest.Enabled)
@@ -1311,41 +1310,10 @@ public sealed partial class MainWindow : Window
 
     private void TitleBar_BackRequested(TitleBar sender, object args)
     {
-        if (!_isLocked && NavFrame.Content is PlayerPage viewer) viewer.ReturnToGallery();
+        // Deliberately no-op: navigating back could reveal a locked page.
     }
 
-    internal void ReportTraceCount(int count)
-    {
-        _pendingResidueCount = count;
-        RefreshStatusBadge();
-    }
-
-    internal void OpenBrowserSettings()
-    {
-        if (_isLocked || _pageNavigationBlocked) return;
-        NavView.SelectedItem = NavView.SettingsItem;
-        if (NavFrame.Content is not SettingsPage) NavigateToPage(typeof(SettingsPage), null, null);
-        (NavFrame.Content as SettingsPage)?.OpenBrowserCategory();
-    }
-
-    private async void EndSession_Click(object sender, RoutedEventArgs e)
-    {
-        if (_isLocked || _pageNavigationBlocked) return;
-        if (NavFrame.Content is not BrowserPage) NavigateToPage(typeof(BrowserPage), null, "browser");
-        if (NavFrame.Content is BrowserPage page)
-        {
-            if (page.IsLoaded) await page.RequestEndSessionAsync();
-            else page.Loaded += EndWhenLoaded;
-        }
-        async void EndWhenLoaded(object source, RoutedEventArgs args)
-        {
-            var browser = (BrowserPage)source;
-            browser.Loaded -= EndWhenLoaded;
-            await browser.RequestEndSessionAsync();
-        }
-    }
-
-    private void LockActions_Click(SplitButton sender, SplitButtonClickEventArgs e)
+    private void QuickLockBtn_Click(object sender, RoutedEventArgs e)
     {
         LockWorkspace();
     }
@@ -1362,9 +1330,6 @@ public sealed partial class MainWindow : Window
         if (AppTitleBar != null)
         {
             AppTitleBar.Title = newTitle;
-            AppTitleBar.IconSource = SettingsService.Instance.Data.CamouflageIndex > 0
-                ? new FontIconSource { Glyph = "\uE7F4" }
-                : new BitmapIconSource { UriSource = new Uri("ms-appx:///Assets/AppIcon.png"), ShowAsMonochrome = false };
             if (VaultWork.IsBusy) RefreshStatusBadge();
         }
     }

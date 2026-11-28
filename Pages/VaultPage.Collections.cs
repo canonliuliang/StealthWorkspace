@@ -1,4 +1,3 @@
-using StealthWorkspace.Models;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -30,12 +29,13 @@ public sealed partial class VaultPage
         _settingCollectionSelector = true;
         try
         {
-            if (CollectionSelector.ItemsSource == null || !names.SequenceEqual(_collectionChoices))
+            if (!names.SequenceEqual(_collectionChoices))
             {
                 _collectionChoices = names;
-                CollectionSelector.ItemsSource = new[] { "全部收藏集" }.Concat(names).ToArray();
+                CollectionSelector.ItemsSource = names;
             }
-            CollectionSelector.SelectedIndex = IsCollectionCurrent ? Array.IndexOf(names, _collectionName!) + 1 : 0;
+            CollectionSelector.SelectedItem = IsCollectionCurrent ? _collectionName : null;
+            CollectionSelector.Visibility = names.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
         finally { _settingCollectionSelector = false; }
     }
@@ -51,9 +51,7 @@ public sealed partial class VaultPage
     private void CollectionSelector_SelectionChanged(object sender, SelectionChangedEventArgs args)
     {
         if (!_loaded || _settingCollectionSelector || _collectionOperation || !VaultService.Instance.IsUnlocked) return;
-        if (CollectionSelector.SelectedIndex < 0) return;
-        string? name = CollectionSelector.SelectedIndex == 0 ? null : CollectionSelector.SelectedItem as string;
-        if (!string.Equals(_collectionName, name, StringComparison.OrdinalIgnoreCase)) SwitchCollection(name);
+        if (CollectionSelector.SelectedItem is string name) SwitchCollection(name);
     }
 
     private void SwitchCollection(string? name)
@@ -65,7 +63,7 @@ public sealed partial class VaultPage
         _collectionEpoch = VaultService.Instance.CollectionEpoch;
         RefreshCollectionChoices();
         SearchBox.Text = "";
-        SetKind(0);
+        MediaFilter.SelectedIndex = 0;
         ApplyFilterAndSearch();
         UpdateUIState();
     }
@@ -85,14 +83,10 @@ public sealed partial class VaultPage
 
     private async void SaveCollection_Click(object sender, RoutedEventArgs args)
     {
-        var batch = ReferenceEquals(sender, SaveCollectionButton) ? _batch : null;
+        if (!SaveCollectionButton.IsEnabled || _batch is not { IsCurrent: true } batch || XamlRoot == null) return;
         var vault = VaultService.Instance;
-        long epoch = vault.CollectionEpoch;
-        if (_collectionOperation || !vault.IsUnlocked || XamlRoot == null || (batch != null && !batch.IsCurrent)) return;
-        var ids = (batch != null ? vault.VisibleItems.Where(item => batch.SavedIds.Contains(item.Id)) :
-            MediaGridView.SelectedItems.OfType<VaultItem>()).Select(item => item.Id).ToArray();
-        if (ids.Length == 0) return;
-        bool Current() => _loaded && vault.IsUnlocked && vault.CollectionEpoch == epoch && (batch == null || batch == _batch && batch.IsCurrent);
+        var ids = vault.VisibleItems.Where(item => batch.SavedIds.Contains(item.Id)).Select(item => item.Id).ToArray();
+        if (ids.Length == 0) { StatusText.Text = "这批文件已从媒体库移除。"; return; }
         _collectionOperation = true;
         UpdateCollectionCommands();
         var input = new TextBox { Header = "收藏集名称", MaxLength = VaultService.CollectionNameLimit };
@@ -102,8 +96,8 @@ public sealed partial class VaultPage
         content.Children.Add(input);
         content.Children.Add(new TextBlock
         {
-            Text = $"将所选的 {ids.Length} 个文件加入收藏集。同名收藏集会合并，每个文件只保留一个引用。" +
-                (batch?.PendingCount > 0 ? "其余项目完成后，可用相同名称继续添加。" : ""),
+            Text = $"将本批已保存的 {ids.Length} 个文件加入收藏集。同名收藏集会合并，每个文件只保留一个引用。" +
+                (batch.PendingCount > 0 ? "其余项目完成后，可用相同名称继续添加。" : ""),
             TextWrapping = TextWrapping.Wrap
         });
         var dialog = new ContentDialog
@@ -116,11 +110,11 @@ public sealed partial class VaultPage
         try
         {
             if (await WorkspaceDialogs.ShowAsync(dialog) != ContentDialogResult.Primary ||
-                !Current()) return;
+                !_loaded || !ReferenceEquals(_batch, batch) || !batch.IsCurrent) return;
             using var work = VaultWork.TryBegin("保存收藏集");
             if (work == null) { StatusText.Text = "当前操作正在处理，请稍后保存收藏集。"; return; }
             var result = await vault.SaveCollectionAsync(input.Text, ids, work.Token);
-            if (!Current()) return;
+            if (!_loaded || !batch.IsCurrent) return;
             SwitchCollection(result.Name);
             StatusText.Text = result.Merged
                 ? $"已合并到「{result.Name}」，新增 {result.AddedCount} 个文件，共 {result.TotalCount} 个。"
@@ -128,7 +122,7 @@ public sealed partial class VaultPage
         }
         catch (Exception ex)
         {
-            if (Current()) StatusText.Text = "收藏集未保存，请检查剩余空间后重试。";
+            if (_loaded && batch.IsCurrent) StatusText.Text = "收藏集未保存，请检查剩余空间后重试。";
             AppLog.Warn("Save media collection: " + ex.GetType().Name);
         }
         finally

@@ -12,7 +12,7 @@ namespace StealthWorkspace.Services;
 
 internal static class ImageExperienceAcceptance
 {
-    internal static async Task RunAsync(VaultPage gallery, Action<VaultItem> open, Func<PlayerPage?> current, Func<VaultPage?> currentGallery, Action openGallery)
+    internal static async Task RunAsync(VaultPage gallery, Action<VaultItem> open, Func<PlayerPage?> current, Func<VaultPage?> currentGallery, Action openFromSidebar)
     {
         // Import deliberately rejects files inside the vault data root.
         string root = Path.Combine(Path.GetDirectoryName(SmokeTest.OutputPath!)!, "r11-image-fixtures");
@@ -70,13 +70,12 @@ internal static class ImageExperienceAcceptance
         await Task.Delay(300);
         var restored = currentGallery() ?? throw new InvalidOperationException("Gallery return failed");
         var state = restored.CaptureViewState();
-        SmokeTest.Report($"gallery return: query={state.Search}, filter={state.FilterIndex}, selection={state.SelectedId == items[2].Id}, displayed={restored.DisplayedItems.Count()}");
         Require(state.Search == "switch-" && state.FilterIndex == 2 && state.SelectedId == items[2].Id && restored.DisplayedItems.Count() == 4,
             "return restores search, filter and current selection");
-        open(items[2]);
+        openFromSidebar();
         page = current()!;
         for (int i = 0; i < 100 && !page.IsImageReady && page.MediaError == null; i++) await Task.Delay(50);
-        Require(page.IsImageReady && page.CurrentMediaId == items[2].Id, "gallery reopens the selected item in this unlock session");
+        Require(page.IsImageReady && page.CurrentMediaId == items[2].Id, "sidebar reopens the last item in this unlock session");
         page.ReturnToGallery();
         await Task.Delay(200);
         await CheckAnimationsAsync(root, currentGallery()!, open, current);
@@ -90,8 +89,9 @@ internal static class ImageExperienceAcceptance
         Require(!page.IsImageReady && page.CurrentMediaId == null, "lock during image load clears private content");
         using var unlock = await VaultService.Instance.VerifyPasswordAsync("SmokeTest#123");
         Require(VaultService.Instance.ApplyUnlock(unlock), "isolated vault unlocked again");
-        openGallery();
-        Require(current() == null && currentGallery() != null, "a new unlock session opens the gallery without restoring a decrypted viewer");
+        openFromSidebar();
+        Require(current() is { CurrentMediaId: null, IsImageReady: false, HasPlaybackElement: false }, "a new unlock session opens an empty player without a native playback control");
+        current()!.ReturnToGallery();
         var deleteGallery = currentGallery()!;
         for (int i = 0; i < 100 && !deleteGallery.IsLoaded; i++) await Task.Delay(50);
         if (Environment.GetCommandLineArgs().Contains("--gallery-navigation-stress"))
@@ -102,14 +102,17 @@ internal static class ImageExperienceAcceptance
                 using var verified = await VaultService.Instance.VerifyPasswordAsync("SmokeTest#123");
                 if (!VaultService.Instance.ApplyUnlock(verified)) throw new InvalidOperationException("Stress fixture could not unlock");
                 MainWindow.Current!.OnUnlocked();
-                openGallery();
-                var library = currentGallery() ?? throw new InvalidOperationException("Library did not open.");
-                for (int turn = 0; turn < 100 && !library.IsLoaded; turn++) await Task.Delay(10);
-                open(items[0]);
-                var viewer = current() ?? throw new InvalidOperationException("Gallery did not open the requested image.");
-                for (int turn = 0; turn < 100 && !viewer.IsLoaded; turn++) await Task.Delay(10);
-                if (viewer.HasPlaybackElement) throw new InvalidOperationException("An image created a native playback control");
-                viewer.ReturnToGallery();
+                openFromSidebar();
+                var empty = current() ?? throw new InvalidOperationException("Stress fixture player not opened");
+                if (empty.HasPlaybackElement) throw new InvalidOperationException("Empty player created a native playback control");
+                if (i % 2 == 0) empty.ReturnToGallery();
+                else
+                {
+                    for (int turn = 0; turn < 100 && !empty.IsLoaded; turn++) await Task.Delay(10);
+                    var button = (Button)empty.FindName("OpenLibraryButton");
+                    if (!empty.IsLoaded || !button.IsLoaded || empty.HasPlaybackElement) throw new InvalidOperationException("Loaded empty player did not provide a gallery button without a native playback control");
+                    MediaAcceptance.Invoke(button);
+                }
                 deleteGallery = currentGallery() ?? throw new InvalidOperationException("Stress fixture gallery not restored");
                 for (int turn = 0; turn < 100 && !deleteGallery.IsLoaded; turn++) await Task.Delay(10);
                 if (!deleteGallery.IsLoaded) throw new InvalidOperationException("Gallery did not load");
@@ -235,7 +238,7 @@ internal static class ImageExperienceAcceptance
             "confirmed removal selects " + (expected?.OriginalFileName ?? "empty state"));
     }
 
-    internal static Button? FindConfirm(DependencyObject? element, string label = "安全删除")
+    internal static Button? FindConfirm(DependencyObject? element, string label = "粉碎删除")
     {
         if (element == null) return null;
         if (element is Button { Name: "PrimaryButton", IsEnabled: true } primary && Equals(primary.Content, label)) return primary;

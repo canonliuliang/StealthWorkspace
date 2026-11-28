@@ -10,7 +10,7 @@ const r = makePublicRelease(JSON.parse(await readFile(snapshot, 'utf8')), await 
 const previous = await readFile(join(dist, 'index.html'), 'utf8');
 const project = 'https://github.com/canonliuliang/StealthWorkspace';
 const esc = text => String(text).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch]);
-const hasFilm = r.version === 'RC1.1.0';
+const hasFilm = r.version === 'RC1.0.0';
 const film = `<section id="film" class="film"><div class="shell film-grid"><div><p class="eyebrow">产品短片 · 40 秒</p><h2>把喜欢的留下</h2><p>三张网页图片，从选择、加密保存到锁定工作空间。</p><p class="film-credit">拍摄版本 RC1.0.0</p></div><video controls playsinline preload="none" poster="release/film-poster.jpg" width="1920" height="1080" aria-label="把喜欢的留下，40 秒产品短片" src="Stealth-RC1.0.0-Fluent-1080p60.mp4"></video></div></section>`;
 const values = {
   official:r.urls.official, project, github:r.urls.github, version:esc(r.display), date:r.dateLabel, dateTime:r.publishedAtUtc, checksums:r.checksumsUrl,
@@ -27,7 +27,7 @@ const html=(await readFile(join(source,'page.html'),'utf8')).replace(/\{\{(\w+)\
 });
 verifyChannel('official', html, r);
 await mkdir(join(dist,'release'), {recursive:true});
-for (const file of ['site.css','rc110-light.webp','rc110-light-840.webp','rc110-dark.webp','rc110-dark-840.webp', ...(hasFilm?['film-poster.jpg']:[])]) {
+for (const file of ['site.css','rc100-light.webp','rc100-light-840.webp','rc100-dark.webp','rc100-dark-840.webp', ...(hasFilm?['film-poster.jpg']:[])]) {
   await copyFile(join(source,file),join(dist,'release',file));
 }
 await writeFile(join(dist,'index.html'),html);

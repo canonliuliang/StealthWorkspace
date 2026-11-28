@@ -174,7 +174,6 @@ public sealed partial class BrowserPage : Page
             });
         };
 
-        tabControl.RecentTabsRequested += ShowRecentlyClosed;
         tabControl.DocumentAddressChanged += ScheduleOpenTabRefresh;
         tabControl.AudioPlayingChanged += isPlaying =>
         {
@@ -304,7 +303,7 @@ public sealed partial class BrowserPage : Page
         SmokeTest.Report("browser: privacy mute covers background and newly initialized tabs=" + privacyMute);
         if (!privacyMute) return false;
         int countBeforeConfirm = BrowserTabView.TabItems.Count;
-        _ = RequestEndSessionAsync();
+        BurnAllTabs_Click(EndSessionBtn, new RoutedEventArgs());
         bool prompted = _confirmingEnd && !_isBurningAll;
         await Task.Delay(150);
         WorkspaceDialogs.DismissForPrivacy();
@@ -568,6 +567,7 @@ public sealed partial class BrowserPage : Page
         _isBurningAll = true;
         CloseTabSearch();
         _tabOpeners.Clear();
+        EndSessionBtn.IsEnabled = false;
         BrowserTabView.IsAddTabButtonVisible = false;
         SessionNotice.Title = "正在结束会话";
         SessionNotice.Message = "正在关闭标签并清除本次浏览数据。";
@@ -616,7 +616,8 @@ public sealed partial class BrowserPage : Page
                 MainWindow.Current?.SetFullScreenMode(false);
             }
             _isBurningAll = false;
-                BrowserTabView.IsAddTabButtonVisible = true;
+            EndSessionBtn.IsEnabled = true;
+            BrowserTabView.IsAddTabButtonVisible = true;
             EnsureTabExists();
         }
     }
@@ -642,7 +643,13 @@ public sealed partial class BrowserPage : Page
         CreateNewTab();
     }
 
-    internal async Task RequestEndSessionAsync()
+    private async void BurnAllTabs_Click(object sender, RoutedEventArgs e)
+    {
+        if (_tabSearchOpen) CloseTabSearch();
+        await RequestEndSessionAsync();
+    }
+
+    private async Task RequestEndSessionAsync()
     {
         if (_confirmingEnd || _confirmingCloseOthers || _isBurningAll || _isUnloading) return;
         var session = SettingsService.Instance.ActiveBookmarkSession;
@@ -658,7 +665,7 @@ public sealed partial class BrowserPage : Page
             {
                 var dialog = new ContentDialog
                 {
-                    XamlRoot = XamlRoot, Title = "结束会话？",
+                    XamlRoot = XamlRoot, Title = "结束本次浏览会话？",
                     Content = (session?.Temporary == true
                         ? "将关闭所有临时网页并清除浏览记录和登录状态。"
                         : "将关闭所有标签并清除本次浏览记录，网站登录会保留。未提交的表单会丢失。") +

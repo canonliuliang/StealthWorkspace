@@ -57,7 +57,7 @@ public sealed class BrowserResourceTile : INotifyPropertyChanged
         Detail = visual ? $"{size} · {Format}" : Format;
         if (!onPage) Detail += " · 已离开列表";
         OriginalLabel = !resource.HasOriginalCandidate ? "" : resource.HasDeclaredOriginal
-            ? resource.HasVerifiedOriginal ? "原图可读" : "网页提供原图链接"
+            ? resource.HasVerifiedOriginal ? "原图可读" : "原图线索"
             : resource.HasVerifiedOriginal ? "候选图可读" : "高清候选";
         AccessibleName = $"{Name}，{kind}，{Detail}" + (OriginalLabel.Length == 0 ? "" : "，" + OriginalLabel);
         if (AccessibleName != oldLabel) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(""));
@@ -549,17 +549,14 @@ public sealed partial class BrowserResourcePicker : UserControl
         ToolTipService.SetToolTip(OnlySelectedButton, offPage > 0
             ? $"查看全部选择，其中 {offPage} 项已离开网页列表。"
             : "查看全部选择，包括当前筛选隐藏的资源。");
-        OnlySelectedButton.Content = $"已选 {_picked.Count}";
-        SaveButton.Content = $"加密保存 {_picked.Count} 项";
-        SaveButton.Visibility = _picked.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        SaveHint.Visibility = _picked.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        OnlySelectedButton.IsEnabled = _picked.Count > 0 || OnlySelectedButton.IsChecked == true;
         RefreshButton.IsEnabled = _scanRequest == null;
         LoadMoreButton.Visibility = _truncated && _scanLimit < MaxScanLimit ? Visibility.Visible : Visibility.Collapsed;
         LoadMoreButton.IsEnabled = _scanRequest == null;
         ScanProgress.IsIndeterminate = _scanRequest != null;
         ScanProgress.Visibility = _scanRequest != null ? Visibility.Visible : Visibility.Collapsed;
         EmptyState.Visibility = count == 0 && _scanRequest == null ? Visibility.Visible : Visibility.Collapsed;
-        EmptyText.Text = onlySelected && _picked.Count == 0 ? "还没有选择资源。返回网页列表，勾选要保存的项目。" :
+        EmptyText.Text = onlySelected && _picked.Count == 0 ? "选择清单已清空。" :
             _all.Length > 0 || _picked.Count > 0 ? "没有符合筛选条件的资源。" :
             _scanFailed ? "暂时无法读取本页资源。" : "本页暂未发现资源，向下浏览后可刷新。";
         ResetFiltersButton.Content = onlySelected ? "返回网页列表" : "清除筛选";

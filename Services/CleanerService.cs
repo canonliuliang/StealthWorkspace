@@ -109,7 +109,7 @@ public class CleanerItem : INotifyPropertyChanged
 }
 
 /// <summary>
-/// 清理痕迹服务。公开方法只做后台计算并返回新的结果列表，
+/// 痕迹清理服务。公开方法只做后台计算并返回新的结果列表，
 /// 绝不修改传入的实例、也绝不触发任何 UI 通知。
 /// </summary>
 public class CleanerService
@@ -637,7 +637,7 @@ public class CleanerService
         }
 
         var parts = new List<string>();
-        if (deleted > 0) parts.Add($"已删除 {deleted} 个缩略图缓存文件" + (options.SecureShredFiles ? "（已覆写）" : string.Empty));
+        if (deleted > 0) parts.Add($"已删除 {deleted} 个缩略图缓存文件" + (options.SecureShredFiles ? "（已覆写粉碎）" : string.Empty));
         if (locked > 0)
         {
             parts.Add(options.RestartExplorerForThumbnails

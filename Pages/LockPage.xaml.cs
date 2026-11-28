@@ -17,7 +17,7 @@ public sealed partial class LockPage : Page
     public LockPage()
     {
         InitializeComponent();
-        ApplyLockAppearance();
+        BuildLabel.Text = "关于 Stealth · " + AppInfo.DisplayVersion;
         Loaded += LockPage_Loaded;
         Unloaded += (_, _) => _cooldownCts?.Cancel();
     }
@@ -30,7 +30,7 @@ public sealed partial class LockPage : Page
         {
             SetupMasterPwd.Password = SetupConfirmPwd.Password = string.Empty;
             SetupDecoyPwd.Password = SetupDecoyConfirmPwd.Password = string.Empty;
-            ShowSetupStep(0);
+            SetDecoyPassword.IsChecked = false;
         }
         if (IsLoaded) CheckVaultState();
     }
@@ -55,21 +55,13 @@ public sealed partial class LockPage : Page
                 : vault.LoadError;
         }
 
-        ApplyLockAppearance();
-        ForgotButton.Visibility = unlock || corrupted ? Visibility.Visible : Visibility.Collapsed;
+        ForgotButton.Visibility = unlock ? Visibility.Visible : Visibility.Collapsed;
         UiMotion.SetVisible(UnlockPanel, unlock);
         bool setup = !corrupted && !unlock;
         if (setup && SetupPanel == null) FindName(nameof(SetupPanel));
         if (SetupPanel != null) UiMotion.SetVisible(SetupPanel, setup);
         UiMotion.SetVisible(CorruptPanel, corrupted);
-        FocusField(corrupted ? RetryButton : unlock ? UnlockPasswordBox : NewVaultButton);
-    }
-
-    private void ApplyLockAppearance()
-    {
-        bool neutral = SettingsService.Instance.Data.CamouflageIndex > 0;
-        BrandHeader.Visibility = neutral ? Visibility.Collapsed : Visibility.Visible;
-        NeutralHeader.Visibility = neutral ? Visibility.Visible : Visibility.Collapsed;
+        FocusField(corrupted ? RetryButton : unlock ? UnlockPasswordBox : SetupMasterPwd);
     }
 
     private void FocusField(Control target)
@@ -183,7 +175,7 @@ public sealed partial class LockPage : Page
 
         BusyRing.IsActive = false;
         BusyPanel.Visibility = Visibility.Collapsed;
-        LockMenu.Visibility = Visibility.Visible;
+        LockAboutButton.Visibility = Visibility.Visible;
         UnlockButton.IsEnabled = false;
         UnlockPasswordBox.IsEnabled = false;
         try
@@ -215,18 +207,32 @@ public sealed partial class LockPage : Page
         FocusField(UnlockPasswordBox);
     }
 
-    private async Task CreateVaultAsync(bool withDecoy)
+    private async void SetupConfirmBtn_Click(object sender, RoutedEventArgs e)
     {
         if (_busy) return;
 
         string master = SetupMasterPwd.Password;
         string confirm = SetupConfirmPwd.Password;
-        string decoy = withDecoy ? SetupDecoyPwd.Password : string.Empty;
-        string decoyConfirm = withDecoy ? SetupDecoyConfirmPwd.Password : string.Empty;
+        string decoy = SetDecoyPassword.IsChecked == true ? SetupDecoyPwd.Password : string.Empty;
+        string decoyConfirm = SetDecoyPassword.IsChecked == true ? SetupDecoyConfirmPwd.Password : string.Empty;
 
-        if (!ValidateMaster(master, confirm)) return;
+        if (string.IsNullOrWhiteSpace(master))
+        {
+            ShowMessage("访问密码不能为空", InfoBarSeverity.Warning, SetupMasterPwd);
+            return;
+        }
+        if (master.Length < 6)
+        {
+            ShowMessage("访问密码至少需要 6 个字符", InfoBarSeverity.Warning, SetupMasterPwd);
+            return;
+        }
+        if (!string.Equals(master, confirm, StringComparison.Ordinal))
+        {
+            ShowMessage("两次输入的密码不一致", InfoBarSeverity.Warning, SetupConfirmPwd);
+            return;
+        }
 
-        if (withDecoy)
+        if (SetDecoyPassword.IsChecked == true)
         {
             if (decoy.Length < 6)
             {
@@ -289,7 +295,6 @@ public sealed partial class LockPage : Page
             return;
         }
 
-        LockMenu.Flyout.Hide();
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
@@ -300,7 +305,6 @@ public sealed partial class LockPage : Page
             DefaultButton = ContentDialogButton.Close
         };
 
-        WorkspaceDialogs.MarkDestructive(dialog);
         ContentDialogResult result;
         try
         {
@@ -315,7 +319,7 @@ public sealed partial class LockPage : Page
         if (result != ContentDialogResult.Primary) return;
 
         _cooldownCts?.Cancel();
-        SetBusy(true, "正在重置保险箱…");
+        SetBusy(true, "正在销毁保险箱…");
         try
         {
             await VaultService.Instance.ResetVaultAsync();
@@ -337,70 +341,35 @@ public sealed partial class LockPage : Page
     {
         _busy = busy;
         BusyText.Text = text;
-        LockMenu.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+        LockAboutButton.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
         UiMotion.SetVisible(BusyPanel, busy, MotionCue.Fade);
         BusyRing.IsActive = busy;
         UnlockButton.IsEnabled = !busy && _cooldownCts == null;
         if (SetupPanel != null)
         {
             SetupButton.IsEnabled = SetupMasterPwd.IsEnabled = SetupConfirmPwd.IsEnabled = !busy;
-            NewVaultButton.IsEnabled = NextSetupButton.IsEnabled = SetupBack.IsEnabled = SkipDecoyButton.IsEnabled = !busy;
-            SetupDecoyPwd.IsEnabled = SetupDecoyConfirmPwd.IsEnabled = !busy;
+            SetDecoyPassword.IsEnabled = SetupDecoyPwd.IsEnabled = SetupDecoyConfirmPwd.IsEnabled = !busy;
             RestoreBackupButton.IsEnabled = !busy;
         }
         UnlockPasswordBox.IsEnabled = !busy && _cooldownCts == null;
     }
 
-    private async void OpenAbout_Click(object sender, RoutedEventArgs args)
-    {
-        LockMenu.Flyout.Hide();
-        await AboutDialog.OpenAsync(this);
-    }
+    private async void OpenAbout_Click(object sender, RoutedEventArgs args) => await AboutDialog.OpenAsync(this);
 
     private void SetupMasterPwd_PasswordChanged(object sender, RoutedEventArgs args)
     {
         if (PasswordLengthHint == null) return;
-        string value = ((PasswordBox)sender).Password;
-        int length = value.Length;
-        PasswordLengthHint.Visibility = length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        PasswordLengthHint.Text = length < 6 ? $"弱 · 还需 {6 - length} 个字符"
-            : length < 10 || value.Distinct().Count() < 4 ? "弱 · 建议使用更长的密码" : length >= 14 ? "强" : "可用";
+        int length = ((PasswordBox)sender).Password.Length;
+        PasswordLengthHint.Visibility = length > 0 && length < 6 ? Visibility.Visible : Visibility.Collapsed;
+        PasswordLengthHint.Text = length is > 0 and < 6 ? $"还需 {6 - length} 个字符" : string.Empty;
     }
 
-    private bool ValidateMaster(string master, string confirm)
+    private void DecoySetupChanged(object sender, RoutedEventArgs args)
     {
-        if (string.IsNullOrWhiteSpace(master) || master.Length < 6)
-            ShowMessage("访问密码至少需要 6 个字符", InfoBarSeverity.Warning, SetupMasterPwd);
-        else if (master != confirm)
-            ShowMessage("两次输入的密码不一致", InfoBarSeverity.Warning, SetupConfirmPwd);
-        else return true;
-        return false;
-    }
-
-    private void ShowSetupStep(int step)
-    {
-        MsgInfoBar.IsOpen = false;
-        SetupChoices.Visibility = step == 0 ? Visibility.Visible : Visibility.Collapsed;
-        MasterFields.Visibility = step == 1 ? Visibility.Visible : Visibility.Collapsed;
-        DecoySetupFields.Visibility = step == 2 ? Visibility.Visible : Visibility.Collapsed;
-        SetupBack.Visibility = step > 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (step != 2) SetupDecoyPwd.Password = SetupDecoyConfirmPwd.Password = "";
-        if (step == 0) SetupMasterPwd.Password = SetupConfirmPwd.Password = "";
-        FocusField(step == 0 ? NewVaultButton : step == 1 ? SetupMasterPwd : SetupDecoyPwd);
-    }
-
-    private void NewVault_Click(object sender, RoutedEventArgs e) => ShowSetupStep(1);
-    private void SetupBack_Click(object sender, RoutedEventArgs e) =>
-        ShowSetupStep(DecoySetupFields.Visibility == Visibility.Visible ? 1 : 0);
-    private void NextSetup_Click(object sender, RoutedEventArgs e)
-    {
-        if (ValidateMaster(SetupMasterPwd.Password, SetupConfirmPwd.Password)) ShowSetupStep(2);
-    }
-    private async void SetupConfirmBtn_Click(object sender, RoutedEventArgs e) => await CreateVaultAsync(true);
-    private async void SkipDecoy_Click(object sender, RoutedEventArgs e)
-    {
-        SetupDecoyPwd.Password = SetupDecoyConfirmPwd.Password = "";
-        await CreateVaultAsync(false);
+        if (DecoySetupFields == null) return;
+        bool enabled = SetDecoyPassword.IsChecked == true;
+        UiMotion.SetVisible(DecoySetupFields, enabled);
+        if (!enabled) SetupDecoyPwd.Password = SetupDecoyConfirmPwd.Password = string.Empty;
     }
 
     internal async Task CheckSetupControlsAsync(bool createDecoy, Func<LockPage?> currentLock)
@@ -410,25 +379,22 @@ public sealed partial class LockPage : Page
             throw new InvalidOperationException("Setup controls require an empty isolated test vault");
         if (!IsLoaded || SetupPanel?.Visibility != Visibility.Visible) throw new InvalidOperationException("First-run form is missing");
         const string master = "SmokeTest#123", decoy = "Secondary#Fixture17";
-        MediaAcceptance.Invoke(NewVaultButton);
-        await Task.Yield();
         SetupMasterPwd.Password = SetupConfirmPwd.Password = master;
-        MediaAcceptance.Invoke(NextSetupButton);
-        await Task.Yield();
+        SetDecoyPassword.IsChecked = true;
         MediaAcceptance.Invoke(SetupButton);
         for (int i = 0; i < 80 && !MsgInfoBar.IsOpen; i++) await Task.Delay(20);
         if (vault.HasVault || !MsgInfoBar.IsOpen || MsgInfoBar.Severity != InfoBarSeverity.Warning)
             throw new InvalidOperationException("An enabled blank secondary password must require a correction");
         SetupDecoyPwd.Password = SetupDecoyConfirmPwd.Password = decoy;
-        SetupBack_Click(this, new RoutedEventArgs());
+        SetDecoyPassword.IsChecked = false;
         if (SetupDecoyPwd.Password.Length != 0 || SetupDecoyConfirmPwd.Password.Length != 0 || DecoySetupFields.Visibility != Visibility.Collapsed)
             throw new InvalidOperationException("Clearing the optional password left input behind");
-        NextSetup_Click(this, new RoutedEventArgs());
         if (createDecoy)
         {
+            SetDecoyPassword.IsChecked = true;
             SetupDecoyPwd.Password = SetupDecoyConfirmPwd.Password = decoy;
         }
-        MediaAcceptance.Invoke(createDecoy ? SetupButton : SkipDecoyButton);
+        MediaAcceptance.Invoke(SetupButton);
         for (int i = 0; i < 300 && !vault.IsUnlocked; i++) await Task.Delay(20);
         if (!vault.IsUnlocked || vault.IsDecoyMode) throw new InvalidOperationException("Setup failed to open the primary vault");
         async Task<LockPage> OpenLockAsync()

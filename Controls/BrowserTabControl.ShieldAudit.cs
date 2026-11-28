@@ -15,7 +15,7 @@ public sealed partial class BrowserTabControl
             for (int i = 0; i < 100 && PrivacyContent is not { IsLoaded: true }; i++) await Task.Delay(40);
             if (!PrivacyFlyout.IsOpen || PrivacyContent is not { IsLoaded: true }) throw new InvalidOperationException("The privacy menu did not open.");
             PrivacySections.SelectedItem = CookiesSection;
-            Control[] buttons = [AccountScope, ClearAccountDataButton];
+            Button[] buttons = [SiteCookiesOnlyButton, AllCookiesOnlyButton, ForgetSiteButton, ClearAllAccountsBtn];
             for (int i = 0; i < 100 && !buttons.All(button => button.IsLoaded && button.IsEnabled && button.ActualHeight > 0); i++)
                 await Task.Delay(40);
             PrivacyContent.UpdateLayout();
@@ -28,7 +28,7 @@ public sealed partial class BrowserTabControl
                     throw new InvalidOperationException("Unavailable or clipped site account action: " + button.Name);
             }
             await UiCapture.SaveAsync(PrivacyContent, "site-account-panel-light.png");
-            SmokeTest.Report("shield audit: scope and clear action visible and enabled on isolated loopback page.");
+            SmokeTest.Report("shield audit: all four site account actions visible and enabled on isolated loopback page.");
         }
         finally { PrivacyFlyout.Hide(); }
     }

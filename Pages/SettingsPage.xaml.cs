@@ -23,8 +23,6 @@ public sealed partial class SettingsPage : Page
     public SettingsPage()
     {
         InitializeComponent();
-        CategoryRail.ItemsSource = CategoryCompact.ItemsSource = Categories;
-        SelectCategory(_category);
         var find = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.F, Modifiers = Windows.System.VirtualKeyModifiers.Control };
         find.Invoked += (_, e) =>
         {
@@ -63,7 +61,7 @@ public sealed partial class SettingsPage : Page
         };
         LockOnMinimizeToggle.IsOn = cfg.LockOnMinimize;
         LockOnSystemToggle.IsOn = cfg.LockOnSystemSessionEnd;
-        StartPageCombo.SelectedIndex = cfg.DefaultStartPage switch { "vault" or "player" => 1, "cleaner" => 2, _ => 0 };
+        StartPageCombo.SelectedIndex = cfg.DefaultStartPage switch { "vault" => 1, "player" => 2, "cleaner" => 3, _ => 0 };
 
         ShredPassesCombo.SelectedIndex = cfg.ShredPasses switch
         {
@@ -140,7 +138,7 @@ public sealed partial class SettingsPage : Page
     private void StartPageCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_isLoaded) return;
-        SettingsService.Instance.Data.DefaultStartPage = StartPageCombo.SelectedIndex switch { 1 => "vault", 2 => "cleaner", _ => "browser" };
+        SettingsService.Instance.Data.DefaultStartPage = StartPageCombo.SelectedIndex switch { 1 => "vault", 2 => "player", 3 => "cleaner", _ => "browser" };
         SavePreferences();
     }
 
@@ -526,8 +524,8 @@ public sealed partial class SettingsPage : Page
         if (VaultWork.IsBusy) return;
 
         if (!await ShowDialogAsync("重置保险箱",
-                "此操作会永久删除真实保险箱与诱饵空间的全部加密媒体和配置，无法恢复。建议先导出重要资料。",
-                "永久删除")) return;
+                "此操作会永久销毁真实保险箱与诱饵空间的全部加密媒体和配置，无法恢复。建议先导出重要资料。",
+                "永久销毁")) return;
 
         if (!BeginWork("重置保险箱")) return;
         try

@@ -79,7 +79,7 @@ public sealed partial class BrowserTabControl
         BrowserProgressBar.Visibility = originalVisibility;
         if (!stable) throw new InvalidOperationException("Browser viewport resized when the load indicator changed");
 
-        var dismiss = ((Panel)DownloadToast.Child).Children.OfType<Button>()
+        var dismiss = ((StackPanel)DownloadToast.Child).Children.OfType<Button>()
             .Single(button => AutomationProperties.GetName(button) == "关闭下载提示");
         var deadline = TimeSpan.FromSeconds(5);
         async Task ClickDismissAsync()

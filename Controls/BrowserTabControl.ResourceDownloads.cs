@@ -119,7 +119,6 @@ public sealed partial class BrowserTabControl
         if (!CanPickPageResources) return records;
         var token = ResourceDocumentToken;
         string? site = DownloadSite(_hookedCore!.Source);
-        var sourceIcon = site != null && IconOrigin(_hookedCore.Source) == _faviconOrigin ? _nativeSiteIcon : null;
         var members = new List<BrowserDownloadItem>(selection.Count);
         BrowserDownloadBatch? batch = null;
         BrowserDownloads.BatchChanges(() =>
@@ -149,7 +148,7 @@ public sealed partial class BrowserTabControl
                     record.PropertyChanged -= RemoveKey;
                 }
                 record.PropertyChanged += RemoveKey;
-                record.QueueForVault((progress, ct) => ImportPageResourceAsync(resource, site, sourceIcon, progress, ct), token);
+                record.QueueForVault((progress, ct) => ImportPageResourceAsync(resource, site, progress, ct), token);
                 records.Add(record);
                 members.Add(record);
             }
@@ -161,7 +160,7 @@ public sealed partial class BrowserTabControl
         return records;
     }
 
-    private async Task<VaultDownloadResult> ImportPageResourceAsync(BrowserPageResource resource, string? site, byte[]? sourceIcon,
+    private async Task<VaultDownloadResult> ImportPageResourceAsync(BrowserPageResource resource, string? site,
         IProgress<double> progress, CancellationToken ct)
     {
         _readingPageResource = true;
@@ -172,7 +171,7 @@ public sealed partial class BrowserTabControl
             await using var content = opened.Content;
             ct.ThrowIfCancellationRequested();
             var (item, duplicate) = await VaultService.Instance.ImportWebResourceAsync(content, opened.Name,
-                site, progress, ct, opened.ContentLength, sourceIcon: sourceIcon);
+                site, progress, ct, opened.ContentLength);
             return new(item, duplicate, opened.UsedFallback, opened.IsDisplayedVersion,
                 HasVersionChoice: resource.HasOriginalCandidate, HasDeclaredOriginal: resource.HasDeclaredOriginal);
         }

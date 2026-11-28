@@ -117,7 +117,7 @@ public sealed partial class BrowserTabControl
 
     private void StartPageScroller_SizeChanged(object sender, SizeChangedEventArgs args)
     {
-        StartContent.MaxWidth = Math.Clamp(args.NewSize.Width - 32, 1, 520);
+        StartContent.MaxWidth = Math.Clamp(args.NewSize.Width - 48, 1, 740);
     }
 
     private void CloseBookmarkPane()

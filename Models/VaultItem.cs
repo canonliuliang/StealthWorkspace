@@ -26,19 +26,9 @@ public class VaultItem : INotifyPropertyChanged
     public bool IsWebCollection { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceHost { get; set; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public byte[]? SourceIconPng { get; set; }
-
-    [JsonIgnore]
-    public Microsoft.UI.Xaml.Visibility ExtensionVisibility => MediaType is "Image" or "Video" or "Audio"
-        ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
 
     [JsonIgnore]
     public string DisplayDuration { get; private set; } = "";
-
-    [JsonIgnore]
-    public Microsoft.UI.Xaml.Visibility DurationVisibility => DisplayDuration.Length > 0
-        ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
 
     internal void SetVideoDuration(TimeSpan duration)
     {
@@ -49,7 +39,6 @@ public class VaultItem : INotifyPropertyChanged
         if (text == DisplayDuration) return;
         DisplayDuration = text;
         PropertyChanged?.Invoke(this, new(nameof(DisplayDuration)));
-        PropertyChanged?.Invoke(this, new(nameof(DurationVisibility)));
     }
 
     internal VaultItem CopyForCatalog() => (VaultItem)MemberwiseClone();

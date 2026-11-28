@@ -234,9 +234,9 @@ public sealed partial class BrowserTabControl
             BrowserDownloads.ClearFinished();
             MainWindow.Current!.ReturnToVault(null);
             await WaitForResourceAuditAsync(() => libraryFrame.Content is VaultPage full && full.CaptureViewState().CollectionName == null &&
-                full.FindName("CollectionSelector") is ListView { Items.Count: > 0 }, "reopen library after clearing download receipts");
+                full.FindName("CollectionSelector") is ComboBox { Items.Count: > 0 }, "reopen library after clearing download receipts");
             galleryPage = (VaultPage)libraryFrame.Content;
-            ((ListView)galleryPage.FindName("CollectionSelector")).SelectedItem = collectionName;
+            ((ComboBox)galleryPage.FindName("CollectionSelector")).SelectedItem = collectionName;
             await WaitForResourceAuditAsync(() => galleryPage.CaptureViewState().CollectionName == collectionName, "open the collection from the library selector");
             ResourceCheck(!recentBatch.IsCurrent && galleryPage.DisplayedItems.Select(i => i.Id).ToHashSet().SetEquals(savedIds),
                 "the named collection remains usable after clearing download history and reopening the library");

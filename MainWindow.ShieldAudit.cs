@@ -39,7 +39,7 @@ public sealed partial class MainWindow
         }
         if (tab?.FindName("AddressPrivacyShield") is not PrivacyShield addressShield ||
             tab.FindName("SiteShieldBtn") is not Button addressButton ||
-            StatusDot.Visibility != Visibility.Visible || !StatusBadge.IsEnabled ||
+            StatusShield.Visibility != Visibility.Visible || !StatusBadge.IsEnabled ||
             !AutomationProperties.GetName(StatusBadge).Contains("清理") || AutomationProperties.GetName(addressButton) != "站点隐私")
             throw new InvalidOperationException("Both privacy buttons must be present, enabled and named.");
 
@@ -53,7 +53,7 @@ public sealed partial class MainWindow
             await UiCapture.SaveAsync(RootGrid, $"new-tab-{mode}.png");
             await UiCapture.SaveAsync(StatusBadge, $"title-entry-{mode}.png");
             await UiCapture.SaveAsync(addressButton, $"address-entry-{mode}.png");
-            await UiCapture.SaveAsync(StatusDot, $"title-status-{mode}.png");
+            await UiCapture.SaveAsync(StatusShield, $"title-shield-{mode}.png");
             await UiCapture.SaveAsync(addressShield, $"address-shield-{mode}.png");
         }
 
@@ -62,7 +62,7 @@ public sealed partial class MainWindow
             RootGrid.RequestedTheme = theme;
             await Capture(theme.ToString().ToLowerInvariant());
             if (!systemContrast)
-                foreach (var shield in new[] { addressShield })
+                foreach (var shield in new[] { StatusShield, addressShield })
                 {
                     byte[] pixels = await UiCapture.PixelsAsync(shield);
                     int ink = 0, clear = 0;
@@ -77,6 +77,7 @@ public sealed partial class MainWindow
         }
 
         RootGrid.RequestedTheme = ElementTheme.Light;
+        StatusShield.PreviewSystemContrast();
         addressShield.PreviewSystemContrast();
         await Capture(systemContrast ? "system-high-contrast" : "system-color-preview");
         if (!File.Exists(fixture)) await CheckBookmarkPaneAsync(tab);

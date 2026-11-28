@@ -28,9 +28,6 @@ public class AppSettingsData
 {
     // Appearance
     public string AppTheme { get; set; } = "Dark";
-    public bool OverwriteAfterImport { get; set; }
-    public int GalleryDensity { get; set; }
-
     public string DefaultStartPage { get; set; } = "browser";
     public bool BrowserFirstExperience { get; set; }
     public bool IsCompactNav { get; set; } = false;
@@ -472,8 +469,7 @@ public partial class SettingsService
 
         d.DefaultStartPage = d.DefaultStartPage switch
         {
-            "player" => "vault",
-            "vault" or "browser" or "cleaner" => d.DefaultStartPage,
+            "vault" or "browser" or "cleaner" or "player" => d.DefaultStartPage,
             _ => "browser"
         };
 

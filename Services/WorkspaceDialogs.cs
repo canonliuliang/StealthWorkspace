@@ -23,11 +23,6 @@ internal static class WorkspaceDialogs
     private static readonly List<Presentation> Active = new();
     private static long _privacyGeneration;
 
-    internal static void MarkDestructive(ContentDialog dialog)
-    {
-        dialog.PrimaryButtonStyle = (Microsoft.UI.Xaml.Style)Microsoft.UI.Xaml.Application.Current.Resources["DestructiveButtonStyle"];
-    }
-
     internal static async Task<ContentDialogResult> ShowAsync(ContentDialog dialog, Func<bool>? canShowAfterClosing = null)
     {
         long generation = _privacyGeneration;
