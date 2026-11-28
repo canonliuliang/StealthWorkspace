@@ -11,7 +11,7 @@ concurrency:
   group: stealth-public-release
   cancel-in-progress: false
 env:
-  VERSION: ${{ inputs.version }}
+  RELEASE_PRODUCT_VERSION: ${{ inputs.version }}
   REVIEWED: ${{ inputs.reviewed_commit }}
   APPROVAL: ${{ inputs.authorization }}
 jobs:
@@ -22,16 +22,16 @@ jobs:
         shell: bash
         run: |
           [[ "$GITHUB_REF" == refs/heads/main ]]
-          [[ "$VERSION" =~ ^RC(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$RELEASE_PRODUCT_VERSION" =~ ^RC(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           [[ "$REVIEWED" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$APPROVAL" == "PUBLISH $VERSION@$REVIEWED" ]]
+          [[ "$APPROVAL" == "PUBLISH $RELEASE_PRODUCT_VERSION@$REVIEWED" ]]
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with: {ref: 'refs/tags/${{ inputs.version }}', fetch-depth: 0, persist-credentials: false}
       - name: Verify reviewed source, recorded local tag and default branch ancestry
         run: |
           test "$(git rev-parse HEAD)" = "$REVIEWED"
           git merge-base --is-ancestor "$REVIEWED" origin/main
-          node tools/publication.mjs plan --version "$VERSION" --commit "$REVIEWED"
+          node tools/publication.mjs plan --version "$RELEASE_PRODUCT_VERSION" --commit "$REVIEWED"
           node --test tools/publication.test.mjs tools/public-pages.test.mjs tools/release-readiness.test.mjs
   open:
     needs: gate
@@ -42,7 +42,7 @@ jobs:
         with: {ref: 'refs/tags/${{ inputs.version }}', fetch-depth: 0, persist-credentials: false}
       - name: Open or resume the approved GitHub release
         env: {GH_TOKEN: '${{ github.token }}'}
-        run: node tools/publication.mjs open --version "$VERSION" --commit "$REVIEWED" --authorization "$APPROVAL" --output "$RUNNER_TEMP/snapshot.json"
+        run: node tools/publication.mjs open --version "$RELEASE_PRODUCT_VERSION" --commit "$REVIEWED" --authorization "$APPROVAL" --output "$RUNNER_TEMP/snapshot.json"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: publication-snapshot
@@ -79,23 +79,7 @@ jobs:
           $expected = (Get-Content global.json -Raw | ConvertFrom-Json).sdk.version
           if ((dotnet --version) -ne $expected) { throw "Expected SDK $expected" }
           dotnet restore StealthWorkspace.csproj --runtime $env:TARGET_RUNTIME --locked-mode --verbosity normal
-          if ($LASTEXITCODE) {
-            $graph = Get-Content obj/project.assets.json -Raw | ConvertFrom-Json -AsHashtable
-            $graph.logs | ConvertTo-Json -Depth 6 | Write-Output
-            # Resolve the cold runner's framework packs into its cache, then use the
-            # unchanged, reviewed lock file for the restore and both final builds.
-            $scratch = Join-Path $env:RUNNER_TEMP 'framework-bootstrap.lock.json'
-            dotnet restore StealthWorkspace.csproj --runtime $env:TARGET_RUNTIME "-p:NuGetLockFilePath=$scratch" -p:RestoreLockedMode=false
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            dotnet restore StealthWorkspace.csproj --runtime $env:TARGET_RUNTIME --locked-mode --force
-            if ($LASTEXITCODE) {
-              $graph = Get-Content obj/project.assets.json -Raw | ConvertFrom-Json -AsHashtable
-              $graph.logs | ConvertTo-Json -Depth 6 | Write-Output
-              $approved = "build/packages.$env:TARGET_RUNTIME.lock.json"
-              git diff --no-index -- $approved $scratch
-              exit 1
-            }
-          }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Produce and test the native package from the reviewed source
         shell: pwsh
         env: {TARGET_RUNTIME: '${{ matrix.runtime }}'}
@@ -121,7 +105,7 @@ jobs:
         with: {pattern: 'reviewed-*', path: 'artifacts/reviewed'}
       - shell: pwsh
         env: {GH_TOKEN: '${{ github.token }}'}
-        run: ./tools/Publish-Assets.ps1 -Version $env:VERSION -Commit $env:REVIEWED -Authorization $env:APPROVAL -BuiltDirectory artifacts/reviewed
+        run: ./tools/Publish-Assets.ps1 -Version $env:RELEASE_PRODUCT_VERSION -Commit $env:REVIEWED -Authorization $env:APPROVAL -BuiltDirectory artifacts/reviewed
   readme:
     needs: assets
     runs-on: ubuntu-latest
@@ -130,7 +114,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with: {ref: 'refs/tags/${{ inputs.version }}', fetch-depth: 0, persist-credentials: false}
       - env: {GH_TOKEN: '${{ github.token }}'}
-        run: node tools/publication.mjs readme --version "$VERSION" --commit "$REVIEWED" --authorization "$APPROVAL"
+        run: node tools/publication.mjs readme --version "$RELEASE_PRODUCT_VERSION" --commit "$REVIEWED" --authorization "$APPROVAL"
   official:
     needs: assets
     permissions: {contents: read, pages: write, id-token: write}
@@ -152,7 +136,7 @@ jobs:
       - name: Prepare verified download, news and RSS materials
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |
-          gh release download "$VERSION" -p SHA256SUMS.txt -D "$RUNNER_TEMP/publication"
+          gh release download "$RELEASE_PRODUCT_VERSION" -p SHA256SUMS.txt -D "$RUNNER_TEMP/publication"
           node tools/public-pages.mjs --snapshot "$RUNNER_TEMP/publication/snapshot.json" --checksums "$RUNNER_TEMP/publication/SHA256SUMS.txt" --changelog CHANGELOG.md --materials artifacts/materials
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with: {name: personal-publication-materials, path: artifacts/materials, retention-days: 14, overwrite: true}
@@ -170,7 +154,7 @@ jobs:
           cd artifacts/personal-site
           git add -u
           if ! git diff --cached --quiet; then
-            git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Publish Stealth $VERSION"
+            git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Publish Stealth $RELEASE_PRODUCT_VERSION"
             git push
           fi
       - if: env.HAS_PERSONAL_SITE != 'true'
@@ -187,7 +171,7 @@ jobs:
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |
           for attempt in 1 2 3; do
-            if node tools/publication.mjs verify --version "$VERSION" --commit "$REVIEWED" --output artifacts/public-status.json; then
+            if node tools/publication.mjs verify --version "$RELEASE_PRODUCT_VERSION" --commit "$REVIEWED" --output artifacts/public-status.json; then
               echo "Public channels verified. Complete Sync-PublicVersion.ps1 on the reviewed Windows installation." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
