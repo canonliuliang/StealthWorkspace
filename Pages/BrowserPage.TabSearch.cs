@@ -95,13 +95,12 @@ public sealed partial class BrowserPage
         {
             foreach (var item in BrowserTabView.TabItems.OfType<TabViewItem>())
             {
-                if (item.Content is not BrowserTabControl tab) continue;
                 string title = item.Header?.ToString() ?? "新标签页";
-                string address = tab.CurrentUrl;
+                string address = TabAddress(item);
                 bool blank = string.IsNullOrEmpty(address) || address == "about:blank";
                 _tabSearchRows.Add(new BrowserTabSearchItem(item, title,
                     blank ? "尚未打开网页" : BrowserTabControl.DisplayAddress(address), item.IconSource,
-                    BrowserTabView.TabItems.Count > 1 || !blank || tab.HasBrowserControl));
+                    BrowserTabView.TabItems.Count > 1 || !blank || item.Content is BrowserTabControl { HasBrowserControl: true }));
             }
         }
         FilterTabList();

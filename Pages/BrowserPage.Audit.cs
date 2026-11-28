@@ -9,6 +9,18 @@ public sealed partial class BrowserPage
 {
     internal async Task RunBrowserAuditAsync()
     {
+        if (Environment.GetCommandLineArgs().Contains("--group-performance"))
+        {
+            await CheckGroupPerformanceAsync(Environment.GetCommandLineArgs().Contains("--eager-group-baseline"));
+            SmokeTest.Report("tab group performance audit complete");
+            return;
+        }
+        if (Environment.GetCommandLineArgs().Contains("--video-performance"))
+        {
+            await (SmokeSelectedTab ?? throw new InvalidOperationException("Missing video performance tab")).CheckVideoPerformanceAsync();
+            SmokeTest.Report("video performance audit complete");
+            return;
+        }
         if (Environment.GetCommandLineArgs().Contains("--video-download-audit"))
         {
             await (SmokeSelectedTab ?? throw new InvalidOperationException("Missing video audit tab")).CheckVideoDownloadAsync();

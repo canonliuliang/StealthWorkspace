@@ -7,6 +7,7 @@ namespace StealthWorkspace.Services;
 
 internal sealed partial class BrowserHttpFixture
 {
+    internal byte[]? VideoBenchmarkBody { get; set; }
     internal const string ResourcePath = "/resource-audit/";
     internal const string ResourceWikiPath = "/wiki/File:ResourceAuditMountain.svg";
     private const string ResourceCookie = "resource_audit_session=fixture";
@@ -113,6 +114,7 @@ internal sealed partial class BrowserHttpFixture
     internal async Task<byte[]> ResourceBodyAsync(string name)
     {
         // A 32 × 32 canvas animation encoded with Chromium MediaRecorder (VP8).
+        if (name == "benchmark.webm" && VideoBenchmarkBody != null) return VideoBenchmarkBody;
         if (name == "canvas.webm") return Convert.FromBase64String(
             "GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwEAAAAAAAILEU2bdLlNu4tTq4QV" +
             "SalmU6yBbk27i1OrhBZUrmtTrIGTTbuLU6uEH0O2dVOsgdRNu4xTq4QcU7trU6yCAfnsrgAAAAAAAAAA" +

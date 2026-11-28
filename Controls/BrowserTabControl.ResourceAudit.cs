@@ -15,6 +15,48 @@ namespace StealthWorkspace.Controls;
 
 public sealed partial class BrowserTabControl
 {
+    internal async Task CheckVideoPerformanceAsync()
+    {
+        if (!SmokeTest.UiSmoke || !AppPaths.HasDataRootOverride || !VaultService.Instance.IsUnlocked)
+            throw new InvalidOperationException("Video performance audit requires isolated test data.");
+        await using var fixture = new BrowserHttpFixture();
+        byte[] clip = await fixture.ResourceBodyAsync("canvas.webm");
+        const int padding = 8 * 1024 * 1024;
+        byte[] body = new byte[clip.Length + 5 + padding];
+        clip.CopyTo(body, 0);
+        // Append an EBML Void with an explicit four-byte size to the tiny playable sample.
+        body[clip.Length] = 0xec;
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(body.AsSpan(clip.Length + 1), 0x10000000 | padding);
+        new Random(137).NextBytes(body.AsSpan(clip.Length + 5));
+        fixture.VideoBenchmarkBody = body;
+        await NavigateAuditAsync(fixture.Address + BrowserHttpFixture.ResourcePath + "gallery");
+        await EvaluateAuditAsync("""
+            (() => { const player = document.createElement('video'); player.preload = 'none';
+                player.src = 'benchmark.webm'; document.body.append(player); })()
+            """);
+        var selected = AuditResource(await DiscoverPageResourcesAsync(), "benchmark.webm");
+        using var process = Process.GetCurrentProcess();
+        for (int run = 0; run <= 5; run++)
+        {
+            long peakRss = 0;
+            long allocated = GC.GetTotalAllocatedBytes(true);
+            var watch = Stopwatch.StartNew();
+            var job = QueuePageResources([selected]).Single();
+            while (job.IsPending && watch.Elapsed < TimeSpan.FromSeconds(60))
+            {
+                process.Refresh();
+                peakRss = Math.Max(peakRss, process.WorkingSet64);
+                await Task.Delay(15);
+            }
+            watch.Stop();
+            allocated = GC.GetTotalAllocatedBytes(true) - allocated;
+            await AwaitResourceJobsAsync([job]);
+            var verified = await VerifyResourceItemAsync(body, SettingsService.Instance.Data.RememberDownloadSite ? "127.0.0.1" : null);
+            SmokeTest.Report($"video-benchmark run={run} bytes={body.Length} elapsedMs={watch.ElapsedMilliseconds} allocatedBytes={allocated} peakRss={peakRss} sha256={verified.ContentSha256}");
+            await VaultService.Instance.DeleteItemAsync(verified);
+        }
+    }
+
     internal async Task CheckVideoDownloadAsync()
     {
         if (!SmokeTest.UiSmoke || !AppPaths.HasDataRootOverride || !VaultService.Instance.IsUnlocked)

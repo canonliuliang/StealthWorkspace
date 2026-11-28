@@ -519,12 +519,13 @@ public static class CryptoService
         VaultFileHeader header = ReadHeader(input);
         byte[] fileKey = header.Format == VaultFileFormat.V2 ? DeriveFileKey(masterKey, header.FileSalt) : (byte[])masterKey.Clone();
 
-        byte[] plainBuffer = new byte[header.ChunkSize];
+        int bufferSize = (int)Math.Min(header.PlainLength, header.ChunkSize);
+        byte[] plainBuffer = new byte[bufferSize];
         try
         {
             using var aes = new AesGcm(fileKey, TagSize);
 
-            byte[] cipherScratch = new byte[header.ChunkSize];
+            byte[] cipherScratch = new byte[bufferSize];
             long processed = 0;
 
             for (int index = 0; index < header.ChunkCount; index++)

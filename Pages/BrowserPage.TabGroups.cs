@@ -31,7 +31,7 @@ public sealed partial class BrowserPage
             {
                 var tabs = Members();
                 open.IsPrimaryButtonEnabled = tabs.Length > 0;
-                detail.Text = $"将在新标签页中打开 {tabs.Length} 个网页。可在收藏夹中整理此组。";
+                detail.Text = $"共 {tabs.Length} 个网页。打开后先加载第一页，其余页面在选中时加载。";
             }
             picker.SelectionChanged += (_, _) => Update();
             Update();
@@ -39,13 +39,7 @@ public sealed partial class BrowserPage
             if (!Current()) return;
             if (action == ContentDialogResult.Primary)
             {
-                int i = 0;
-                foreach (var tab in Members())
-                {
-                    if (!Current() || CreateNewTab(tab.Url, select: i++ == 0) == null) break;
-                    // Let WinUI process navigation and lock input between tabs.
-                    await Task.Yield();
-                }
+                await OpenSavedGroupAsync(Members(), Current);
                 return;
             }
             if (action != ContentDialogResult.Secondary) return;
@@ -54,8 +48,9 @@ public sealed partial class BrowserPage
         var tabsToSave = new List<BookmarkItem>();
         foreach (var item in BrowserTabView.TabItems.OfType<TabViewItem>())
         {
-            if (item.Content is not BrowserTabControl tab || !SettingsService.IsGroupAddress(tab.CurrentUrl)) continue;
-            tabsToSave.Add(new BookmarkItem { Title = item.Header?.ToString() ?? "", Url = tab.CurrentUrl });
+            string url = TabAddress(item);
+            if (!SettingsService.IsGroupAddress(url)) continue;
+            tabsToSave.Add(new BookmarkItem { Title = item.Header?.ToString() ?? "", Url = url });
         }
         if (tabsToSave.Count == 0)
         {
@@ -89,5 +84,15 @@ public sealed partial class BrowserPage
         SessionNotice.Message = saved ? "可从标签页菜单重新打开，也可以在收藏夹中整理。" : "请检查组名后重试。";
         SessionNotice.Severity = saved ? InfoBarSeverity.Success : InfoBarSeverity.Error;
         UiMotion.Open(SessionNotice);
+    }
+
+    private async Task OpenSavedGroupAsync(IReadOnlyList<BookmarkItem> members, Func<bool> current)
+    {
+        for (int index = 0; index < members.Count && current(); index++)
+        {
+            if (CreateNewTab(select: index == 0, savedTab: members[index]) == null) return;
+            // Present the first page immediately and let lock/navigation input run between batches.
+            if (index % 8 == 0) await Task.Yield();
+        }
     }
 }

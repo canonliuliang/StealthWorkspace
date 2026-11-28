@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][string]$AppDirectory,
-    [ValidateSet('Smoke','Render','Browser','Menu','Resources','Video','DownloadCompatibility','Privacy','Experience','About','Soak','Web','Shield','ViewerClose')][string]$Mode = 'Smoke',
+    [ValidateSet('Smoke','Render','Browser','Menu','Resources','Video','VideoPerformance','TabGroups','TabGroupsBaseline','DownloadCompatibility','Privacy','Experience','About','Soak','Web','Shield','ViewerClose')][string]$Mode = 'Smoke',
     [string]$OutputDirectory,
     [ValidateSet('Dark','Light')][string]$Theme = 'Dark',
     [ValidateRange(480,2000)][int]$Width = 1100,
@@ -20,7 +20,7 @@ $app = Get-Item -LiteralPath $AppDirectory
 $appRoot = if ($app.PSIsContainer) { $app.FullName } else { $app.DirectoryName }
 $exe = if ($app.PSIsContainer) { Join-Path $appRoot 'StealthWorkspace.exe' } else { $app.FullName }
 if (!(Test-Path -LiteralPath $exe)) { throw 'Application executable is missing.' }
-if ($Mode -notin 'Shield','ViewerClose','About','Resources','Video','Privacy','Web' -and (Get-Process StealthWorkspace -ErrorAction SilentlyContinue)) { throw 'Another Stealth window is active during a foreground-sensitive test.' }
+if ($Mode -notin 'Shield','ViewerClose','About','Resources','Video','VideoPerformance','TabGroups','TabGroupsBaseline','Privacy','Web' -and (Get-Process StealthWorkspace -ErrorAction SilentlyContinue)) { throw 'Another Stealth window is active during a foreground-sensitive test.' }
 $automaticOutput = !$OutputDirectory
 if ($automaticOutput) { $OutputDirectory = Join-Path $PSScriptRoot ('../artifacts/ui-tests/' + $Mode.ToLowerInvariant() + '-' + [Guid]::NewGuid().ToString('N')) }
 $output = [IO.Path]::GetFullPath($OutputDirectory)
@@ -41,9 +41,16 @@ switch ($Mode) {
     'Shield' { $info.ArgumentList.Add('--shield-visual-audit'); $marker = 'SHIELD VISUAL AUDIT: OK' }
     'Render' { $info.ArgumentList.Add('--browser-render-audit'); $marker = 'RENDER AUDIT: OK' }
     'Browser' { $info.ArgumentList.Add('--browser-audit'); $marker = 'AUDIT RESULT: OK' }
+    'VideoPerformance' { $info.ArgumentList.Add('--browser-audit'); $info.ArgumentList.Add('--video-performance'); $marker = 'video performance audit complete' }
     'Video' { $info.ArgumentList.Add('--browser-audit'); $info.ArgumentList.Add('--video-download-audit'); $marker = 'video download audit complete' }
     'Resources' { $info.ArgumentList.Add('--browser-audit'); $info.ArgumentList.Add('--resource-audit'); $marker = 'resource audit complete' }
     'Privacy' { $info.ArgumentList.Add('--browser-audit'); $info.ArgumentList.Add('--privacy-audit'); $marker = 'browser privacy audit complete' }
+    { $_ -in 'TabGroups','TabGroupsBaseline' } {
+        $info.ArgumentList.Add('--browser-audit')
+        $info.ArgumentList.Add('--group-performance')
+        if ($Mode -eq 'TabGroupsBaseline') { $info.ArgumentList.Add('--eager-group-baseline') }
+        $marker = 'tab group performance audit complete'
+    }
     'DownloadCompatibility' { $info.ArgumentList.Add('--browser-audit'); $info.ArgumentList.Add('--download-compatibility'); $marker = 'download audit complete' }
     'ViewerClose' {
         foreach ($argument in @('--ui-interactive','--ui-fixture','--resource-fixture','--image-close-fixture')) { $info.ArgumentList.Add($argument) }

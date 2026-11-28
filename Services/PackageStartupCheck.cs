@@ -11,6 +11,14 @@ public static partial class SmokeTest
     internal const string PackageStartupArgument = "--check-startup";
     private static DirectoryInfo? _packageStartupRoot;
     internal static bool CheckingPackageStartup => _packageStartupRoot != null;
+    private static double? _lockPageLoadedMs;
+
+    internal static void RecordPackageLockPageLoaded()
+    {
+        if (!CheckingPackageStartup || _lockPageLoadedMs.HasValue) return;
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        _lockPageLoadedMs = (DateTime.UtcNow - process.StartTime.ToUniversalTime()).TotalMilliseconds;
+    }
 
     internal static bool BeginPackageStartup()
     {
@@ -86,7 +94,9 @@ public static partial class SmokeTest
         bool ok = visible && closed && locked && browserClean && removed && !error;
         try
         {
-            // Only these fixed status fields cross the process boundary.
+            // Emit measurements and status only, never paths or workspace contents.
+            if (_lockPageLoadedMs is double elapsed)
+                Console.WriteLine(FormattableString.Invariant($"lock-page-loaded-ms={elapsed:F1}"));
             Console.WriteLine($"lock-page-visible={visible}");
             Console.WriteLine($"window-closed={closed}");
             Console.WriteLine($"vault-locked={locked}");

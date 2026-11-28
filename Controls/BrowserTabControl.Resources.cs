@@ -495,6 +495,7 @@ public sealed partial class BrowserTabControl
                     // Decode on the vault worker without materializing another
                     // block-sized immutable Base64 string on the UI thread.
                     if (raw.Length > 6 * 256 * 1024 + 2048) throw new InvalidDataException("浏览器返回了无效的数据块。");
+                    if (TryDecodeIntoDestination(raw, buffer.Span, out int written)) return Advance(written);
                     using var message = JsonDocument.Parse(raw);
                     var block = ResourceValue(message.RootElement);
                     if (block.ValueKind == JsonValueKind.Object && block.TryGetProperty("error", out var error) &&
@@ -514,11 +515,30 @@ public sealed partial class BrowserTabControl
                 _block.AsMemory(_offset, count).CopyTo(buffer);
                 CryptographicOperations.ZeroMemory(_block.AsSpan(_offset, count));
                 _offset += count;
-                _position += count;
-                if (length > 0) progress?.Report(Math.Min(1, (double)_position / length.Value));
-                return count;
+                return Advance(count);
             }
             finally { _reads.Release(); }
+        }
+
+        private int Advance(int count)
+        {
+            _position += count;
+            if (length > 0) progress?.Report(Math.Min(1, (double)_position / length.Value));
+            return count;
+        }
+
+        private static bool TryDecodeIntoDestination(string response, Span<byte> destination, out int written)
+        {
+            // Chromium's compact string reply can go straight into the vault's
+            // bounded input buffer. Other JSON layouts, escapes, partial reads,
+            // error objects and EOF retain the normal protocol parser below.
+            const string start = "{\"result\":{\"type\":\"string\",\"value\":\"";
+            const string end = "\"}}";
+            written = 0;
+            if (!response.StartsWith(start, StringComparison.Ordinal) || !response.EndsWith(end, StringComparison.Ordinal)) return false;
+            int chars = response.Length - start.Length - end.Length;
+            if (chars is <= 0 or > 256 * 1024 || (chars & 3) != 0) return false;
+            return Convert.TryFromBase64Chars(response.AsSpan(start.Length, chars), destination, out written) && written > 0;
         }
 
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>

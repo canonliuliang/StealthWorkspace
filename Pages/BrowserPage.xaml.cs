@@ -148,20 +148,40 @@ public sealed partial class BrowserPage : Page
 
     #region Tab creation
 
-    private TabViewItem? CreateNewTab(string? initialUrl = null, [System.Runtime.CompilerServices.CallerMemberName] string origin = "", bool select = true, int? position = null)
+    private TabViewItem? CreateNewTab(string? initialUrl = null, [System.Runtime.CompilerServices.CallerMemberName] string origin = "", bool select = true,
+        int? position = null, BookmarkItem? savedTab = null)
     {
         if (!_isPageLoaded || _isUnloading || _isBurningAll || !VaultService.Instance.IsUnlocked) return null;
         if (SmokeTest.Enabled) SmokeTest.Report($"tab-create: origin={origin}; existing={BrowserTabView.TabItems.Count}; live={BrowserTabControl.LiveTabCount}");
 
         var tabItem = new TabViewItem
         {
-            Header = "新标签页",
+            Header = savedTab?.ToString() ?? "新标签页",
             IconSource = new FontIconSource { Glyph = "\uE774" },
             IsClosable = true,
         };
 
-        var tabControl = new BrowserTabControl { SharedBookmarkRail = () => _bookmarkRail ??= new BookmarkManager() };
         if (BrowserTabView.SelectedItem is TabViewItem opener) _tabOpeners[tabItem] = opener;
+        if (savedTab != null && !select)
+        {
+            tabItem.Tag = savedTab;
+            ToolTipService.SetToolTip(tabItem, savedTab.ToString());
+        }
+        else AttachBrowser(tabItem, savedTab?.Url ?? initialUrl);
+        AttachTabMenu(tabItem);
+        if (position is int index) BrowserTabView.TabItems.Insert(Math.Clamp(index, 0, BrowserTabView.TabItems.Count), tabItem);
+        else BrowserTabView.TabItems.Add(tabItem);
+        if (select) BrowserTabView.SelectedItem = tabItem;
+        UpdateTabCount();
+        return tabItem;
+    }
+
+    private static string TabAddress(TabViewItem item) => item.Tag is BookmarkItem saved ? saved.Url :
+        (item.Content as BrowserTabControl)?.CurrentUrl ?? "";
+
+    private void AttachBrowser(TabViewItem tabItem, string? initialUrl)
+    {
+        var tabControl = new BrowserTabControl { SharedBookmarkRail = () => _bookmarkRail ??= new BookmarkManager() };
         if (initialUrl == null) tabControl.FocusAddressWhenLoaded();
 
         tabControl.TitleChanged += title =>
@@ -224,32 +244,28 @@ public sealed partial class BrowserPage : Page
             tabItem.IconSource = tabControl.TabIcon;
             ScheduleOpenTabRefresh();
         };
+        tabItem.Content = tabControl;
+        if (initialUrl != null) DispatcherQueue.TryEnqueue(() =>
+        {
+            if (BrowserTabView.TabItems.Contains(tabItem) && !_isUnloading && !_isBurningAll && VaultService.Instance.IsUnlocked)
+                tabControl.NavigateToText(initialUrl);
+        });
+    }
+
+    private void AttachTabMenu(TabViewItem tabItem)
+    {
         var menu = new MenuFlyout();
         var duplicate = new MenuFlyoutItem { Text = "复制标签页" };
-        duplicate.Click += (_, _) => CreateNewTab(tabControl.CurrentUrl);
+        duplicate.Click += (_, _) => CreateNewTab(TabAddress(tabItem));
         var mute = new MenuFlyoutItem { Text = "静音 / 取消静音" };
-        mute.Click += (_, _) => tabControl.ToggleAudioMute();
+        mute.Click += (_, _) => (tabItem.Content as BrowserTabControl)?.ToggleAudioMute();
+        menu.Opening += (_, _) => mute.IsEnabled = tabItem.Content is BrowserTabControl;
         var closeOthers = new MenuFlyoutItem { Text = "关闭其他标签页" };
         closeOthers.Click += async (_, _) => await CloseOtherTabsAsync(tabItem);
         var close = new MenuFlyoutItem { Text = "关闭标签页    Ctrl+W" };
         close.Click += async (_, _) => await CloseTabAsync(tabItem);
         menu.Items.Add(duplicate); menu.Items.Add(mute); menu.Items.Add(closeOthers); menu.Items.Add(new MenuFlyoutSeparator()); menu.Items.Add(close);
         tabItem.ContextFlyout = menu;
-
-        tabItem.Content = tabControl;
-
-        if (position is int index) BrowserTabView.TabItems.Insert(Math.Clamp(index, 0, BrowserTabView.TabItems.Count), tabItem);
-        else BrowserTabView.TabItems.Add(tabItem);
-        if (select) BrowserTabView.SelectedItem = tabItem;
-        UpdateTabCount();
-
-        // An empty tab shows a local start page and does not create a WebView2 session.
-        if (initialUrl != null) DispatcherQueue.TryEnqueue(() =>
-        {
-            if (!BrowserTabView.TabItems.Contains(tabItem)) return;
-            tabControl.NavigateToText(initialUrl);
-        });
-        return tabItem;
     }
 
     private void EnsureTabExists()
@@ -515,15 +531,18 @@ public sealed partial class BrowserPage : Page
                 BrowserTabView.TabItems.Remove(tabItem);
                 if (!_isBurningAll && !_isUnloading && tabItem.Content is BrowserTabControl closed)
                     BrowserSessionHistory.RememberClosed(closed.CurrentTitle, closed.CurrentUrl, closedPosition);
+                else if (!_isBurningAll && !_isUnloading && tabItem.Tag is BookmarkItem pending)
+                    BrowserSessionHistory.RememberClosed(pending.ToString(), pending.Url, closedPosition);
             }
             catch (Exception ex)
             {
                 AppLog.Warn($"CloseTabAsync: 从 TabView 移除标签失败（{ex.GetType().Name}）");
             }
 
-            if (tabItem.Content is BrowserTabControl tabControl)
+            var tabControl = tabItem.Content as BrowserTabControl;
+            ReleaseClosedTabItem(tabItem);
+            if (tabControl != null)
             {
-                ReleaseClosedTabItem(tabItem);
                 try
                 {
                     if (!_isBurningAll && !_isUnloading && tabControl.HasPendingDownloads)
@@ -557,6 +576,7 @@ public sealed partial class BrowserPage : Page
         // contents as well as the visual content so closed tabs can be collected.
         if (item.ContextFlyout is MenuFlyout menu) menu.Items.Clear();
         item.ContextFlyout = null;
+        item.Tag = null;
         item.IconSource = null;
         ToolTipService.SetToolTip(item, null);
         item.Content = null;
@@ -630,7 +650,13 @@ public sealed partial class BrowserPage : Page
 
     private void BrowserTabView_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        var selected = (BrowserTabView.SelectedItem as TabViewItem)?.Content as BrowserTabControl;
+        var item = BrowserTabView.SelectedItem as TabViewItem;
+        if (item?.Tag is BookmarkItem pending && !_isUnloading && !_isBurningAll && _isPageLoaded && VaultService.Instance.IsUnlocked)
+        {
+            item.Tag = null;
+            AttachBrowser(item, pending.Url);
+        }
+        var selected = item?.Content as BrowserTabControl;
         if (ReferenceEquals(selected, _selectedTab)) return;
         _selectedTab?.SetTabSelected(false);
         _selectedTab = selected;

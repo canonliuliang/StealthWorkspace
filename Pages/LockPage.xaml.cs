@@ -40,6 +40,7 @@ public sealed partial class LockPage : Page
     private void LockPage_Loaded(object sender, RoutedEventArgs e)
     {
         CheckVaultState();
+        SmokeTest.RecordPackageLockPageLoaded();
     }
 
     private void CheckVaultState()
