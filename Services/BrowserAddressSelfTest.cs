@@ -101,5 +101,14 @@ internal static class BrowserAddressSelfTest
         var narrowed = BrowserAddressSuggestions.Get("稀有标题二", newer, history, Search, edit);
         report(latest.Any(s => s.Target == shared) && latest.Any(s => s.Target == "https://added.invalid/") &&
             narrowed.Any(s => s.Target == "https://history.invalid/"), "Narrowing suggestions observes new bookmark versions and live history", "");
+
+        var ordinary = Enumerable.Range(0, 200).Select(i => new BookmarkItem { Title = $"收藏 {i}", Url = $"https://local.invalid/{i}" }).ToImmutableList();
+        var ordinaryEdit = BrowserAddressSuggestions.ForBookmarkCount(ordinary.Count, null);
+        BrowserAddressSuggestions.Get("missing", ordinary, [], Search, ordinaryEdit);
+        bool skipsRuledOutRows = ordinaryEdit != null &&
+            ordinaryEdit.TryGetRanges(ordinary, "missing letter", out var prior, out var tail) && prior.IsEmpty && tail.IsEmpty;
+        report(skipsRuledOutRows && ReferenceEquals(ordinaryEdit, BrowserAddressSuggestions.ForBookmarkCount(ordinary.Count, ordinaryEdit)) &&
+            BrowserAddressSuggestions.ForBookmarkCount(8, ordinaryEdit) == null && BrowserAddressSuggestions.ForBookmarkCount(0, null) == null,
+            "An ordinary bookmark collection skips previously rejected rows on the next key; a single dropdown needs no edit cache", "");
     }
 }

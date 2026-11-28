@@ -78,7 +78,7 @@ public sealed partial class BrowserTabControl
             return;
         }
         var bookmarks = SettingsService.Instance.CurrentBookmarks;
-        if (bookmarks.Count >= 256) _addressEdit ??= new();
+        _addressEdit = BrowserAddressSuggestions.ForBookmarkCount(bookmarks.Count, _addressEdit);
         sender.ItemsSource = BrowserAddressSuggestions.Get(sender.Text, bookmarks,
             BrowserSessionHistory.Items, SettingsService.Instance.GetSearchUrl, _addressEdit);
     }

@@ -203,17 +203,22 @@ internal static class Program
                 string[] prefixes = Enumerable.Range(1, phrase.Length).Select(n => phrase[..n]).ToArray();
                 IReadOnlyList<BrowserAddressSuggestion> Sequence(bool baseline, IReadOnlyList<BookmarkItem> input)
                 {
-                    var edit = !baseline && count >= 256 ? new BrowserAddressSuggestions.EditSession() : null;
+                    BrowserAddressSuggestions.EditSession? edit = null;
+                    IReadOnlyList<BrowserAddressSuggestion> CurrentPrefix(string prefix)
+                    {
+                        edit = BrowserAddressSuggestions.ForBookmarkCount(input.Count, edit);
+                        return BrowserAddressSuggestions.Get(prefix, input, history, Search, edit);
+                    }
                     IReadOnlyList<BrowserAddressSuggestion> rows = [];
 #if BASELINE_EDIT
                     var legacyEdit = baseline && count >= 256 ? new Baseline.Services.BrowserAddressSuggestions.EditSession() : null;
                     foreach (var prefix in prefixes)
                         rows = baseline ? Baseline.Services.BrowserAddressSuggestions.Get(prefix, input, history, Search, legacyEdit) :
-                            BrowserAddressSuggestions.Get(prefix, input, history, Search, edit);
+                            CurrentPrefix(prefix);
 #else
                     foreach (var prefix in prefixes)
                         rows = baseline ? Baseline.Services.BrowserAddressSuggestions.Get(prefix, input, history, Search) :
-                            BrowserAddressSuggestions.Get(prefix, input, history, Search, edit);
+                            CurrentPrefix(prefix);
 #endif
                     return rows;
                 }

@@ -5,6 +5,13 @@ namespace StealthWorkspace.Services;
 
 internal static class BrowserAddressSuggestions
 {
+    private const int RowLimit = 8;
+
+    // A collection that fits in one dropdown is cheaper to scan directly.
+    // Larger collections can skip rows already ruled out during this edit.
+    internal static EditSession? ForBookmarkCount(int count, EditSession? current) =>
+        count > RowLimit ? current ?? new EditSession() : null;
+
     // Reuse a completely scanned, small matching set as a query narrows.
     // History remains live across tabs and is checked on every keystroke.
     internal sealed class EditSession
@@ -12,15 +19,16 @@ internal static class BrowserAddressSuggestions
         private ImmutableList<BookmarkItem>? _source;
         private ImmutableList<BookmarkItem>? _deepScan;
         private string _query = "";
-        private BookmarkItem[] _previous = new BookmarkItem[8];
-        private BookmarkItem[] _current = new BookmarkItem[8];
+        private BookmarkItem[] _previous = new BookmarkItem[RowLimit];
+        private BookmarkItem[] _current = new BookmarkItem[RowLimit];
         private int _previousCount, _currentCount;
         private int _scannedThrough;
         private bool _narrowing;
 
         // Successive prefixes usually keep several of the same top results.
         // Keep only one dropdown's worth, for the lifetime of this address edit.
-        private readonly (BookmarkItem? Item, string? Title, BrowserAddressSuggestion? Row)[] _rows = new (BookmarkItem?, string?, BrowserAddressSuggestion?)[8];
+        private readonly (BookmarkItem? Item, string? Title, BrowserAddressSuggestion? Row)[] _rows =
+            new (BookmarkItem?, string?, BrowserAddressSuggestion?)[RowLimit];
         private int _nextRow;
         internal BrowserAddressSuggestion? BookmarkRow(BookmarkItem item)
         {
@@ -88,7 +96,7 @@ internal static class BrowserAddressSuggestions
         IEnumerable<HistorySessionItem> history, Func<string, string> search, EditSession? edit = null)
     {
         string query = text.Trim();
-        var result = new List<BrowserAddressSuggestion>(8);
+        var result = new List<BrowserAddressSuggestion>(RowLimit);
         if (query.Length > 0 && BrowserAddress.Resolve(query, search, out bool isSearch) is { } target)
         {
             result.Add(new BrowserAddressSuggestion { Title = isSearch ? $"搜索“{query}”" : "访问 " + target.Host,
@@ -111,7 +119,7 @@ internal static class BrowserAddressSuggestions
         {
             edit?.Match(bookmark);
             Add(edit == null ? CreateRow(bookmark.Title, bookmark.Url, true) : edit.BookmarkRow(bookmark));
-            return result.Count == 8;
+            return result.Count == RowLimit;
         }
 
         bool Scan(ReadOnlySpan<BookmarkItem> rows)
@@ -141,7 +149,7 @@ internal static class BrowserAddressSuggestions
         foreach (var item in history)
         {
             if (Matches(item.Title, item.Url)) Add(CreateRow(item.Title, item.Url, false));
-            if (result.Count == 8) break;
+            if (result.Count == RowLimit) break;
         }
         return result;
     }
