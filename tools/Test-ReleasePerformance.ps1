@@ -85,6 +85,21 @@ function Measure-Startup([string]$build, [int]$pair) {
             SystemCpuPercent=$load; PeakWorkingSetMiB=[Math]::Round($workingSet / 1MB,2) }
     } finally { $process.Dispose() }
 }
+# Keep the preceding compiler and UI suite out of the start of the experiment.
+# Use a fixed settling period for both packages; never trim or replace a sample.
+$beforeWarmup = @()
+if ($Competition) {
+    $previous = Read-CpuTimes
+    $beforeWarmup = @(foreach ($interval in 1..5) {
+        Start-Sleep -Seconds 3
+        $now = Read-CpuTimes
+        $elapsed = $now.Total - $previous.Total
+        if ($elapsed -le 0) { throw 'Unable to record pre-run system activity.' }
+        [pscustomobject]@{ Interval=$interval; Seconds=3; SystemCpuPercent=[math]::Round(100 * (1 - ($now.Idle - $previous.Idle) / $elapsed), 1) }
+        $previous = $now
+    })
+    $beforeWarmup | Export-Csv -LiteralPath (Join-Path $root 'before-warmup.csv') -NoTypeInformation
+}
 $rows = foreach ($pair in 0..$Pairs) {
     $order = if ($pair % 2) { 'Candidate','Baseline' } else { 'Baseline','Candidate' }
     foreach ($build in $order) {
@@ -135,7 +150,7 @@ $os = Get-CimInstance Win32_OperatingSystem
 $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
 $machine = Get-CimInstance Win32_ComputerSystem
 [ordered]@{ Passed=$passed; Pairs=$Pairs; FinishedUtc=[DateTime]::UtcNow.ToString('o');
-    Competition=[bool]$Competition; WindowPollingMs=$pollMs;
+    Competition=[bool]$Competition; WindowPollingMs=$pollMs; BeforeWarmup=$beforeWarmup;
     Scope='New process and empty synthetic vault, warm filesystem. Start to first observed main window. The package independently confirms a loaded visible lock page and clean shutdown. Peak app-process working set sampled through shutdown.';
     OS=$os.Caption; OSBuild=$os.BuildNumber; CPU=$cpu.Name; Model=$machine.Model; LogicalProcessors=$machine.NumberOfLogicalProcessors; MemoryBytes=$machine.TotalPhysicalMemory;
     Baseline=$packages.Baseline; Candidate=$packages.Candidate; LockPageLoaded=$loadedStats; Metrics=$metrics } |

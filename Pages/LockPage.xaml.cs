@@ -40,12 +40,11 @@ public sealed partial class LockPage : Page
     private void LockPage_Loaded(object sender, RoutedEventArgs e)
     {
         CheckVaultState();
-        SmokeTest.RecordPackageLockPageLoaded();
     }
 
     private void CheckVaultState()
     {
-        if (!ReferenceEquals(Frame?.Content, this)) return;
+        if (Frame is not { IsEnabled: true } frame || !ReferenceEquals(frame.Content, this)) return;
         var vault = VaultService.Instance;
         MsgInfoBar.IsOpen = false;
 
@@ -64,15 +63,32 @@ public sealed partial class LockPage : Page
         if (setup && SetupPanel == null) FindName(nameof(SetupPanel));
         if (SetupPanel != null) UiMotion.SetVisible(SetupPanel, setup);
         UiMotion.SetVisible(CorruptPanel, corrupted);
-        FocusField(corrupted ? RetryButton : unlock ? UnlockPasswordBox : SetupMasterPwd);
+        FocusField(corrupted ? RetryButton : unlock ? UnlockPasswordBox : SetupMasterPwd, reportLockReady: true);
     }
 
-    private void FocusField(Control target)
+    private void FocusField(Control target, bool reportLockReady = false)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (IsLoaded && ReferenceEquals(Frame?.Content, this) && target.IsEnabled) target.Focus(FocusState.Programmatic);
+            if (!IsLoaded || Frame is not { IsEnabled: true } frame || !ReferenceEquals(frame.Content, this) || !target.IsEnabled) return;
+            target.Focus(FocusState.Programmatic);
+            if (!reportLockReady || !SmokeTest.CheckingPackageStartup) return;
+            if (target.IsLoaded && target.Visibility == Visibility.Visible && target.ActualWidth > 0 && target.ActualHeight > 0) SmokeTest.RecordPackageLockPageLoaded();
+            else
+            {
+                target.SizeChanged -= ReportLockFieldReady;
+                target.SizeChanged += ReportLockFieldReady;
+            }
         });
+    }
+
+    private void ReportLockFieldReady(object sender, SizeChangedEventArgs args)
+    {
+        var target = (Control)sender;
+        if (!IsLoaded || Frame is not { IsEnabled: true } frame || !ReferenceEquals(frame.Content, this) || !target.IsEnabled ||
+            target.XamlRoot == null || !target.IsLoaded || target.Visibility != Visibility.Visible || args.NewSize.Width <= 0 || args.NewSize.Height <= 0) return;
+        target.SizeChanged -= ReportLockFieldReady;
+        SmokeTest.RecordPackageLockPageLoaded();
     }
 
     private void UnlockBtn_Click(object sender, RoutedEventArgs e)

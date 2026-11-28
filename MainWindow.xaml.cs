@@ -22,6 +22,7 @@ public sealed partial class MainWindow : Window
     public static IntPtr CurrentHandle { get; private set; } = IntPtr.Zero;
 
     private readonly DispatcherTimer _idleTimer = new();
+    private NavigationView? _navigation;
     private bool _rootLoaded;
     private bool _isLocked;
     private bool _locking;
@@ -83,6 +84,8 @@ public sealed partial class MainWindow : Window
         Closed += OnClosed;
 
         SetupWindowPlacement();
+        // The window presents the real lock page on its first frame.
+        NavFrame.Navigate(typeof(LockPage), null, new SuppressNavigationTransitionInfo());
 
         if (Content is FrameworkElement root)
         {
@@ -167,7 +170,7 @@ public sealed partial class MainWindow : Window
             bossKey.SystemResumed += RefreshIdleDeadline;
             bossKey.WindowVisibilityChanged += OnWindowVisibilityChanged;
             SetupIdleDetection();
-            NavView.IsEnabled = true;
+            NavFrame.IsEnabled = true;
         }
         catch (Exception ex)
         {
@@ -186,8 +189,9 @@ public sealed partial class MainWindow : Window
         catch (Exception ex) { AppLog.Warn("窗口图标初始化失败: " + ex.GetType().Name); }
         _ = StartupMaintenanceAsync();
 
+        bool paneVisible = _navigation?.IsPaneVisible == true;
         SmokeTest.Report($"UI ready: page={NavFrame.CurrentSourcePageType?.Name ?? "null"}, title={Title}, " +
-                         $"paneVisible={NavView.IsPaneVisible}, lockPageVisible={NavView.IsPaneVisible == false}");
+                         $"paneVisible={paneVisible}, lockPageVisible={NavFrame.Content is LockPage}, navigationCreated={_navigation != null}");
 
         if (SmokeTest.Enabled)
         {
@@ -203,7 +207,7 @@ public sealed partial class MainWindow : Window
                 DispatcherQueue.TryEnqueue(async () =>
                 {
                     await Task.Delay(1500);
-                    if (SmokeTest.CheckingPackageStartup && _isLocked && !NavView.IsPaneVisible && AppWindow.IsVisible &&
+                    if (SmokeTest.CheckingPackageStartup && _isLocked && _navigation?.IsPaneVisible != true && AppWindow.IsVisible &&
                         NavFrame.Content is LockPage { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0, Visibility: Visibility.Visible })
                         SmokeTest.Report("startup-check: lock page visible");
                     SmokeTest.Report("smoke: 关闭窗口");
@@ -667,7 +671,8 @@ public sealed partial class MainWindow : Window
                 _ => ElementTheme.Default
             };
 
-            NavView.PaneDisplayMode = cfg.IsCompactNav ? NavigationViewPaneDisplayMode.LeftCompact : NavigationViewPaneDisplayMode.Auto;
+            if (_navigation != null)
+                _navigation.PaneDisplayMode = cfg.IsCompactNav ? NavigationViewPaneDisplayMode.LeftCompact : NavigationViewPaneDisplayMode.Auto;
 
             RefreshStatusBadge();
         }
@@ -1094,12 +1099,14 @@ public sealed partial class MainWindow : Window
             }
             ExitFullScreenIfNeeded();
 
-            _suppressNavSelection = true;
-            try { NavView.SelectedItem = null; } catch { }
-            finally { _suppressNavSelection = false; }
-
-            NavView.IsPaneOpen = false;
-            NavView.IsPaneVisible = false;
+            if (_navigation != null)
+            {
+                _suppressNavSelection = true;
+                try { _navigation.SelectedItem = null; }
+                finally { _suppressNavSelection = false; }
+                _navigation.IsPaneOpen = false;
+                _navigation.IsPaneVisible = false;
+            }
             AppTitleBar.IsPaneToggleButtonVisible = false;
             StatusBadge.Visibility = Visibility.Collapsed;
 
@@ -1111,6 +1118,15 @@ public sealed partial class MainWindow : Window
             else if (NavFrame.Content is LockPage existingLockPage)
             {
                 existingLockPage.ClearSensitiveInputs();
+            }
+            if (_navigation is { } navigation && ReferenceEquals(navigation.Content, NavFrame))
+            {
+                // Navigate away from private content and clear its journal before
+                // returning the same frame to the lightweight lock host.
+                _navigation.Content = null;
+                _navigation.Visibility = Visibility.Collapsed;
+                _navigation.IsEnabled = false;
+                WorkspaceContent.Children.Add(NavFrame);
             }
         }
         catch (Exception ex)
@@ -1135,10 +1151,18 @@ public sealed partial class MainWindow : Window
         if (!VaultService.Instance.IsUnlocked) return;
         SettingsService.Instance.SetBookmarkWorkspace(VaultService.Instance.IsDecoyMode);
         PrepareWorkspaceChrome();
-        NavView.IsSettingsVisible = true;
+        var navigation = _navigation!;
+        if (!ReferenceEquals(navigation.Content, NavFrame))
+        {
+            WorkspaceContent.Children.Remove(NavFrame);
+            navigation.Content = NavFrame;
+        }
+        navigation.PaneDisplayMode = SettingsService.Instance.Data.IsCompactNav ? NavigationViewPaneDisplayMode.LeftCompact : NavigationViewPaneDisplayMode.Auto;
+        navigation.IsEnabled = true;
+        navigation.IsPaneVisible = true;
+        navigation.Visibility = Visibility.Visible;
         _isLocked = false;
         RefreshIdleDeadline();
-        NavView.IsPaneVisible = true;
         AppTitleBar.IsPaneToggleButtonVisible = true;
         StatusBadge.Visibility = Visibility.Visible;
         RefreshStatusBadge();
@@ -1167,14 +1191,25 @@ public sealed partial class MainWindow : Window
 
     internal void PrepareWorkspaceChrome()
     {
-        if (_shutdownStarted || _windowClosed || NavView.MenuItems.Count == 4) return;
-        // Retry a partially installed set before exposing the pane.
-        if (NavView.MenuItems.Count > 0) NavView.MenuItems.Clear();
-        // Password derivation runs on a worker. The lock page stays opaque and
-        // keeps the navigation pane hidden until the vault has authenticated.
+        if (_shutdownStarted || _windowClosed || _navigation != null) return;
+        // Preparing static controls during password derivation cannot reveal or
+        // detach the live lock page. Only successful authentication moves its frame.
         SystemBackdrop ??= new Microsoft.UI.Xaml.Media.MicaBackdrop
         {
             Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt
+        };
+        var navigation = new NavigationView
+        {
+            Name = "NavView",
+            IsEnabled = false,
+            Visibility = Visibility.Collapsed,
+            IsPaneOpen = false,
+            IsPaneVisible = false,
+            IsPaneToggleButtonVisible = false,
+            IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed,
+            ExpandedModeThresholdWidth = 1050,
+            CompactModeThresholdWidth = 500,
+            OpenPaneLength = 224
         };
         static NavigationViewItem Item(string label, string tag, string glyph) => new()
         {
@@ -1182,31 +1217,40 @@ public sealed partial class MainWindow : Window
             Tag = tag,
             Icon = new FontIcon { Glyph = glyph }
         };
-        NavView.MenuItems.Add(Item("浏览器", "browser", "\uE774"));
-        NavView.MenuItems.Add(Item("媒体库", "vault", "\uE8B7"));
-        NavView.MenuItems.Add(Item("播放器", "player", "\uE768"));
-        NavView.MenuItems.Add(Item("痕迹清理", "cleaner", "\uE74D"));
+        navigation.MenuItems.Add(Item("浏览器", "browser", "\uE774"));
+        navigation.MenuItems.Add(Item("媒体库", "vault", "\uE8B7"));
+        navigation.MenuItems.Add(Item("播放器", "player", "\uE768"));
+        navigation.MenuItems.Add(Item("痕迹清理", "cleaner", "\uE74D"));
+        navigation.SelectionChanged += NavView_SelectionChanged;
+        Grid.SetRow(navigation, 1);
+        WorkspaceContent.Children.Add(navigation);
+        _navigation = navigation;
+        navigation.ApplyTemplate();
     }
 
     internal void SetPageNavigationBlocked(Page owner, bool blocked)
     {
         if (!ReferenceEquals(owner, NavFrame.Content) || _pageNavigationBlocked == blocked) return;
         _pageNavigationBlocked = blocked;
-        foreach (var item in NavView.MenuItems.OfType<NavigationViewItem>()) item.IsEnabled = !blocked;
-        if (NavView.SettingsItem is NavigationViewItem settings) settings.IsEnabled = !blocked;
+        if (_navigation != null)
+        {
+            foreach (var item in _navigation.MenuItems.OfType<NavigationViewItem>()) item.IsEnabled = !blocked;
+            if (_navigation.SettingsItem is NavigationViewItem settings) settings.IsEnabled = !blocked;
+        }
         RefreshStatusBadge();
     }
 
     private void SelectMenuItem(string tag)
     {
-        foreach (var menuItem in NavView.MenuItems.OfType<NavigationViewItem>())
+        if (_navigation == null) return;
+        foreach (var menuItem in _navigation.MenuItems.OfType<NavigationViewItem>())
         {
             if (string.Equals(menuItem.Tag?.ToString(), tag, StringComparison.Ordinal))
             {
-                if (!ReferenceEquals(NavView.SelectedItem, menuItem))
+                if (!ReferenceEquals(_navigation.SelectedItem, menuItem))
                 {
                     _suppressNavSelection = true;
-                    try { NavView.SelectedItem = menuItem; }
+                    try { _navigation.SelectedItem = menuItem; }
                     finally { _suppressNavSelection = false; }
                 }
                 return;
@@ -1324,20 +1368,20 @@ public sealed partial class MainWindow : Window
                 UiMotion.Reveal(target, page is BrowserPage || _browserNavigationLayout ? MotionCue.Fade : _navigationCue);
         }
         bool isBrowser = e.SourcePageType == typeof(BrowserPage);
-        if (isBrowser != _browserNavigationLayout)
+        if (_navigation != null && isBrowser != _browserNavigationLayout)
         {
             _browserNavigationLayout = isBrowser;
             if (isBrowser)
             {
-                _paneOpenBeforeBrowser = NavView.IsPaneOpen;
-                NavView.PaneDisplayMode = NavigationViewPaneDisplayMode.LeftCompact;
-                NavView.IsPaneOpen = false;
+                _paneOpenBeforeBrowser = _navigation.IsPaneOpen;
+                _navigation.PaneDisplayMode = NavigationViewPaneDisplayMode.LeftCompact;
+                _navigation.IsPaneOpen = false;
             }
             else
             {
-                NavView.PaneDisplayMode = SettingsService.Instance.Data.IsCompactNav
+                _navigation.PaneDisplayMode = SettingsService.Instance.Data.IsCompactNav
                     ? NavigationViewPaneDisplayMode.LeftCompact : NavigationViewPaneDisplayMode.Auto;
-                NavView.IsPaneOpen = !_isLocked && _paneOpenBeforeBrowser;
+                _navigation.IsPaneOpen = !_isLocked && _paneOpenBeforeBrowser;
             }
         }
 
@@ -1355,7 +1399,7 @@ public sealed partial class MainWindow : Window
 
     private void TitleBar_PaneToggleRequested(TitleBar sender, object args)
     {
-        if (!_isLocked) NavView.IsPaneOpen = !NavView.IsPaneOpen;
+        if (!_isLocked && _navigation != null) _navigation.IsPaneOpen = !_navigation.IsPaneOpen;
     }
 
     private void TitleBar_BackRequested(TitleBar sender, object args)
@@ -1409,7 +1453,7 @@ public sealed partial class MainWindow : Window
         TitleBarHost.Height = integrated ? 32 : 44;
         TitleBarHost.Visibility = fullScreen ? Visibility.Collapsed : Visibility.Visible;
         AppTitleBar.Visibility = integrated ? Visibility.Collapsed : Visibility.Visible;
-        NavView.IsPaneToggleButtonVisible = integrated;
+        if (_navigation != null) _navigation.IsPaneToggleButtonVisible = integrated;
         var region = integrated ? browser!.TabDragRegion : AppTitleBar;
         if (ExtendsContentIntoTitleBar && !ReferenceEquals(_dragRegion, region))
         {
@@ -1432,17 +1476,17 @@ public sealed partial class MainWindow : Window
             if (enable)
             {
                 if (AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen) return;
-                _paneVisibleBeforeFullScreen = NavView.IsPaneVisible;
+                _paneVisibleBeforeFullScreen = _navigation?.IsPaneVisible == true;
                 AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
                 UpdateTitleLayout();
-                NavView.IsPaneVisible = false;
+                if (_navigation != null) _navigation.IsPaneVisible = false;
             }
             else
             {
                 if (AppWindow.Presenter.Kind != AppWindowPresenterKind.FullScreen) return;
                 AppWindow.SetPresenter(AppWindowPresenterKind.Default);
                 UpdateTitleLayout();
-                NavView.IsPaneVisible = !_isLocked && _paneVisibleBeforeFullScreen;
+                if (_navigation != null) _navigation.IsPaneVisible = !_isLocked && _paneVisibleBeforeFullScreen;
             }
         }
         catch (Exception ex)

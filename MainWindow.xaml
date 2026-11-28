@@ -79,22 +79,7 @@
             </StackPanel>
         </Grid>
 
-        <!-- Main Navigation View -->
-        <NavigationView
-            x:Name="NavView"
-            IsSettingsVisible="False"
-            IsEnabled="False"
-            IsPaneVisible="False"
-            Grid.Row="1"
-            IsBackButtonVisible="Collapsed"
-            IsPaneToggleButtonVisible="False"
-            PaneDisplayMode="Auto"
-            ExpandedModeThresholdWidth="1050"
-            CompactModeThresholdWidth="500"
-            OpenPaneLength="224"
-            SelectionChanged="NavView_SelectionChanged">
-            <Frame x:Name="NavFrame" Navigated="NavFrame_Navigated" />
-        </NavigationView>
+        <Frame x:Name="NavFrame" Grid.Row="1" IsEnabled="False" Navigated="NavFrame_Navigated" />
       </Grid>
 
         <!-- Camouflage Windows Update Screen (BossKeyAction == 2) -->
