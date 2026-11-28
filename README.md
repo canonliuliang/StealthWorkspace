@@ -2,7 +2,7 @@
 
 面向 Windows 的原生浏览器与本地加密媒体工作台。基于 WinUI 3、Windows App SDK 和 Microsoft Edge WebView2。
 
-**RC1.0.0 是新版本体系建立时的本机开发基线。** 在锁页标题下方或「设置 → 关于 Stealth」可核对实际运行的版本、构建时间和发布状态。当前开发版本和最近一次已公开版本均记录在 [version.json](version.json)，下方只列已经公开的下载。
+**RC1.0.0 是新版本体系建立时的本机开发基线。** 从锁页右上角「⋯ → 关于」或「设置 → 关于」可核对实际运行的版本、构建时间和发布状态。当前开发版本和最近一次已公开版本均记录在 [version.json](version.json)，下方只列已经公开的下载。
 
 <!-- public-release:start -->
 **最新公开版本 · [2026.11.21-r16.1-preview.2.2](https://github.com/canonliuliang/StealthWorkspace/releases/tag/v2026.11.21-r16.1-preview.2.2)**　2026-11-21 UTC
@@ -11,6 +11,12 @@
 
 此历史维护版加入右侧收藏夹的分层浏览、跨文件夹搜索和就地编辑，普通下载保存在明文目录。
 <!-- public-release:end -->
+
+### 把喜欢的留下
+
+40 秒短片记录了三张网页图片从浏览器进入加密收藏集、再锁定工作空间的过程。片中界面摄于 RC1.0.0。
+
+[在线观看](https://canonliuliang.github.io/StealthWorkspace/#film) · [下载 4K 成片](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC1.1.0/Stealth-RC1.0.0-Fluent-4K60.mp4)
 
 [官网](https://canonliuliang.github.io/StealthWorkspace/) · [安装和升级](docs/INSTALL.md) · [问题反馈](https://github.com/canonliuliang/StealthWorkspace/issues)
 
