@@ -71,10 +71,10 @@ public sealed partial class BrowserTabControl
                     if (_isDisposed || !IsForegroundTab || core != _hookedCore || document != _imageDocumentId) return false;
                     browser.Focus(FocusState.Programmatic);
                     await Task.Delay(20);
-                    focused = BrowserZoomInput.IsOwnerForeground(MainWindow.CurrentHandle) &&
+                    focused = BrowserZoomInput.IsOwnerForeground(BrowserWindowHandle) &&
                         await core.ExecuteScriptAsync("document.hasFocus()").AsTask().WaitAsync(TimeSpan.FromMilliseconds(700)) == "true";
                 }
-                if (!focused || !BrowserZoomInput.Send(MainWindow.CurrentHandle, key)) throw new InvalidOperationException("Browser focus unavailable");
+                if (!focused || !BrowserZoomInput.Send(BrowserWindowHandle, key)) throw new InvalidOperationException("Browser focus unavailable");
                 for (int attempt = 0; attempt < 20; attempt++)
                 {
                     await Task.Delay(25);
@@ -93,7 +93,7 @@ public sealed partial class BrowserTabControl
         catch (Exception ex)
         {
             if (SmokeTest.BrowserAudit)
-                SmokeTest.Report($"zoom command failed: {ex.GetType().Name}; foreground={BrowserZoomInput.IsOwnerForeground(MainWindow.CurrentHandle)}; tab={IsForegroundTab}; viewFocus={_browserControl?.FocusState}");
+                SmokeTest.Report($"zoom command failed: {ex.GetType().Name}; foreground={BrowserZoomInput.IsOwnerForeground(BrowserWindowHandle)}; tab={IsForegroundTab}; viewFocus={_browserControl?.FocusState}");
             if (!_isDisposed && IsForegroundTab && document == _imageDocumentId)
             {
                 AppLog.Warn("Browser zoom: " + ex.GetType().Name);
@@ -146,6 +146,11 @@ public sealed partial class BrowserTabControl
 
     private void ShowZoomPanel()
     {
+        // Both panels sit above the same native document; reserve the find
+        // controls' actual height when zoom is requested during a search.
+        double top = FindBar.Visibility == Visibility.Visible
+            ? 12 + FindBar.ActualHeight + FindBar.Margin.Top + FindBar.Margin.Bottom : 12;
+        ZoomPanel.Margin = new Thickness(12, top, 12, 12);
         UiMotion.SetOverlayVisible(ZoomPanel, true, MotionCue.FromAbove);
         if (_zoomPanelTimer == null)
         {

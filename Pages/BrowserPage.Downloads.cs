@@ -15,6 +15,7 @@ public sealed partial class BrowserPage
             tab.DownloadsActivityChanged -= handler;
             DownloadHosts.Children.Remove(tab);
             await tab.DisposeTabAsync();
+            DetachedHost?.FinishRetirement();
         });
         _downloadOwners.Add(tab, changed);
         tab.DownloadsActivityChanged += changed;

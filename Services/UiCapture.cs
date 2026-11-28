@@ -7,6 +7,31 @@ namespace StealthWorkspace.Services;
 
 internal static class UiCapture
 {
+    internal static async Task CaptureFixtureWindowAsync(string stem, string? currentAddress, string expectedAddress)
+    {
+        if (!SmokeTest.UiSmoke || !AppPaths.HasDataRootOverride || currentAddress != expectedAddress ||
+            !Uri.TryCreate(expectedAddress, UriKind.Absolute, out var uri) || !uri.IsLoopback)
+            throw new InvalidOperationException("A capture requires the isolated loopback fixture.");
+        string output = Path.GetDirectoryName(SmokeTest.OutputPath!)!;
+        var protection = BossKeyService.Instance;
+        bool restore = protection.IsDisplayAffinityProtected;
+        if (restore && !protection.SetDisplayAffinityProtection(false))
+            throw new InvalidOperationException("The synthetic window could not be prepared for capture.");
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(output, stem + ".request"), "");
+            string ready = Path.Combine(output, stem + ".ready");
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            while (!File.Exists(ready) && elapsed.Elapsed < TimeSpan.FromSeconds(20)) await Task.Delay(50);
+            if (!File.Exists(ready)) throw new TimeoutException("The native window screenshot was not captured.");
+        }
+        finally
+        {
+            if (restore && !protection.SetDisplayAffinityProtection(true))
+                throw new InvalidOperationException("The synthetic window's capture setting could not be restored.");
+        }
+    }
+
     // Render only synthetic test visuals, without driving or capturing the desktop.
     internal static async Task<byte[]> PixelsAsync(UIElement element)
     {

@@ -30,6 +30,8 @@ public class AppSettingsData
     public string AppTheme { get; set; } = "Dark";
     public string DefaultStartPage { get; set; } = "browser";
     public bool BrowserFirstExperience { get; set; }
+    public string BookmarkDestination { get; set; } = "tab";
+    public bool ActivateNewBrowserTabs { get; set; }
     public bool IsCompactNav { get; set; } = false;
 
     // Security & Vault

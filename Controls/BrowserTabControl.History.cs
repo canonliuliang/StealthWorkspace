@@ -8,6 +8,7 @@ namespace StealthWorkspace.Controls;
 
 public sealed partial class BrowserTabControl
 {
+    private bool _historySearchActive;
     private bool _focusHistoryOnOpen;
     private bool _historyAfterMenuClose;
 
@@ -22,15 +23,18 @@ public sealed partial class BrowserTabControl
     private void SetHistorySearchActive(bool active)
     {
         _sessionHistory.CollectionChanged -= SessionHistory_CollectionChanged;
+        _historySearchActive = active && !_isDisposed && HistoryListView != null;
         if (HistorySearchBox == null || HistoryListView == null) return;
-        if (_isDisposed)
+        if (!_historySearchActive)
         {
             HistoryListView.ItemsSource = null;
+            HistorySearchBox.Text = "";
             return;
         }
-        if (active) _sessionHistory.CollectionChanged += SessionHistory_CollectionChanged;
-        else HistorySearchBox.Text = "";
+        // Bind before observing changes so an unfiltered list has received its
+        // collection update by the time we check whether it is empty.
         FilterSessionHistory();
+        _sessionHistory.CollectionChanged += SessionHistory_CollectionChanged;
     }
 
     private void SessionHistory_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs args) => FilterSessionHistory();
@@ -38,12 +42,7 @@ public sealed partial class BrowserTabControl
 
     private void FilterSessionHistory()
     {
-        if (HistoryListView == null || HistorySearchBox == null || HistoryEmptyText == null) return;
-        if (_isDisposed)
-        {
-            HistoryListView.ItemsSource = null;
-            return;
-        }
+        if (!_historySearchActive || HistoryListView == null || HistorySearchBox == null || HistoryEmptyText == null) return;
         string query = HistorySearchBox.Text.Trim();
         HistoryListView.ItemsSource = query.Length == 0 ? _sessionHistory :
             _sessionHistory.Where(item => item.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
@@ -54,7 +53,21 @@ public sealed partial class BrowserTabControl
 
     private void HistorySearchBox_KeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Key != VirtualKey.Enter || HistoryListView.Items.FirstOrDefault() is not HistorySessionItem first) return;
+        if (args.Key is not (VirtualKey.Enter or VirtualKey.Down) ||
+            HistoryListView.Items.FirstOrDefault() is not HistorySessionItem first) return;
+        if (args.Key == VirtualKey.Down)
+        {
+            HistoryListView.ScrollIntoView(first);
+            void FocusRow()
+            {
+                if (_historySearchActive && HistorySearchBox.FocusState != Microsoft.UI.Xaml.FocusState.Unfocused &&
+                    HistoryListView.ContainerFromItem(first) is ListViewItem row) row.Focus(Microsoft.UI.Xaml.FocusState.Keyboard);
+            }
+            if (HistoryListView.ContainerFromItem(first) == null) DispatcherQueue.TryEnqueue(FocusRow);
+            else FocusRow();
+            args.Handled = true;
+            return;
+        }
         args.Handled = true;
         PrivacyFlyout.Hide();
         NavigateToText(first.Url);

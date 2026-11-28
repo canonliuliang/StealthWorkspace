@@ -11,6 +11,7 @@ namespace StealthWorkspace.Pages;
 public sealed partial class BrowserPage
 {
     private bool _tabSearchOpen;
+    private string? _pendingTabQuery;
     private bool _tabRefreshQueued;
     private readonly List<BrowserTabSearchItem> _tabSearchRows = new();
     private readonly FontIconSource _closedTabIcon = new() { Glyph = "\uE81C" };
@@ -36,22 +37,39 @@ public sealed partial class BrowserPage
         else TabSearchBox.Focus(FocusState.Keyboard);
     }
 
-    private void SearchTabsAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        args.Handled = true;
-        if (_isPageLoaded && !_isUnloading && !_isBurningAll) TabListFlyout.ShowAt(TabSearchButton);
-    }
-
     private void TabListFlyout_Opening(object sender, object args)
     {
         TabGroupsButton.Visibility = SettingsService.Instance.PersonalBookmarkSession != null ? Visibility.Visible : Visibility.Collapsed;
         TabSearchScope.SelectedItem = OpenTabsSection;
-        TabSearchBox.Text = "";
+        bool switching = !string.IsNullOrEmpty(_pendingTabQuery);
+        TabSearchBox.Text = _pendingTabQuery ?? "";
+        _pendingTabQuery = null;
         _tabSearchOpen = true;
         RefreshTabList();
+        if (switching && TabSearchResults.Items.OfType<BrowserTabSearchItem>()
+                .FirstOrDefault(row => !ReferenceEquals(row.Tab, BrowserTabView.SelectedItem)) is { } other)
+            TabSearchResults.SelectedItem = other;
     }
 
-    private void TabListFlyout_Opened(object sender, object args) => TabSearchBox.Focus(FocusState.Programmatic);
+    private void FindOpenTab(string query)
+    {
+        if (!_isPageLoaded || _isUnloading || _isBurningAll || !VaultService.Instance.IsUnlocked) return;
+        if (_tabSearchOpen)
+        {
+            TabSearchScope.SelectedItem = OpenTabsSection;
+            TabSearchBox.Text = query;
+            TabSearchBox.Focus(FocusState.Keyboard);
+            return;
+        }
+        _pendingTabQuery = query;
+        TabListFlyout.ShowAt(TabSearchButton);
+    }
+
+    private void TabListFlyout_Opened(object sender, object args)
+    {
+        TabSearchBox.Focus(FocusState.Programmatic);
+        TabSearchBox.Select(TabSearchBox.Text.Length, 0);
+    }
     private void TabListFlyout_Closed(object sender, object args) => ClearTabSearch();
     private void TabSearchBox_TextChanged(object sender, TextChangedEventArgs args) { if (_tabSearchOpen) FilterTabList(); }
     private void TabSearchScope_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
@@ -63,6 +81,7 @@ public sealed partial class BrowserPage
     private void ClearTabSearch()
     {
         _tabSearchOpen = false;
+        _pendingTabQuery = null;
         TabSearchResults.ItemsSource = null;
         _tabSearchRows.Clear();
         TabSearchBox.Text = "";

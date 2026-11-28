@@ -216,7 +216,7 @@ public sealed partial class BrowserTabControl
         // used 750 ms cutoff lost the user's choice before WebView2 requested a tab.
         if (background)
         {
-            _pointerPopupInBackground = true;
+            _pointerPopupTarget = Services.BrowserTarget.BackgroundTab;
             await Task.Delay(900);
         }
         await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new

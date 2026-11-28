@@ -16,7 +16,12 @@ public sealed partial class BrowserPage
         double stripHeight = fullScreen && _selectedTab != null
             ? _selectedTab.TransformToVisual(BrowserTabView).TransformPoint(default).Y : 0;
         BrowserTabView.Margin = fullScreen ? new Thickness(0, -Math.Max(0, stripHeight), 0, 0) : new Thickness(0);
-        try { MainWindow.Current?.SetFullScreenMode(fullScreen); }
+        try
+        {
+            if (DetachedHost != null)
+                DetachedHost.AppWindow.SetPresenter(fullScreen ? Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen : Microsoft.UI.Windowing.AppWindowPresenterKind.Default);
+            else MainWindow.Current?.SetFullScreenMode(fullScreen);
+        }
         catch (Exception ex) { AppLog.Warn("Update page fullscreen: " + ex.GetType().Name); }
     }
 }

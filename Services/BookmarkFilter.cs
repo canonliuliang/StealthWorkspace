@@ -9,8 +9,10 @@ internal sealed class BookmarkFilter
     // Keep one sequential view per large immutable snapshot. It references the
     // existing rows, and expires with that snapshot after a collection edit.
     private static readonly ConditionalWeakTable<ImmutableList<BookmarkItem>, BookmarkItem[]> SearchRows = new();
+    internal static BookmarkItem[] SequentialRows(ImmutableList<BookmarkItem> source) =>
+        SearchRows.GetValue(source, static items => items.ToArray());
     internal static IReadOnlyList<BookmarkItem> FullScan(ImmutableList<BookmarkItem> source) =>
-        source.Count >= 4096 ? SearchRows.GetValue(source, static items => items.ToArray()) : source;
+        source.Count >= 4096 ? SequentialRows(source) : source;
     internal static IEnumerable<BookmarkItem> AvailableRows(IEnumerable<BookmarkItem> source) =>
         source is ImmutableList<BookmarkItem> { Count: >= 4096 } snapshot && SearchRows.TryGetValue(snapshot, out var rows) ? rows : source;
 

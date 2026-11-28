@@ -65,15 +65,10 @@ public sealed partial class BrowserTabControl
                 var existing = settings.FirstBookmark(settings.CurrentBookmarks, address, manager.CurrentFolderId);
                 manager.EditPage(existing, existing?.Title ?? CurrentTitle, address.AbsoluteUri);
             };
-            manager.OpenUrl = url =>
+            manager.OpenLink = (url, target) =>
             {
                 if (_isDisposed || !ReferenceEquals(session, settings.ActiveBookmarkSession)) return;
-
-                NavigateToText(url);
-            };
-            manager.OpenNewTab = (url, background) =>
-            {
-                if (!_isDisposed && ReferenceEquals(session, settings.ActiveBookmarkSession)) NewTabRequested?.Invoke(url, background);
+                OpenBrowserLink(url, target);
             };
             UpdateBookmarkStarState();
         }
@@ -144,9 +139,9 @@ public sealed partial class BrowserTabControl
             try { confirmation = await WorkspaceDialogs.ShowAsync(warning); }
             finally { _bookmarkDialog = null; }
             if (confirmation != ContentDialogResult.Primary || lifetime.IsCancellationRequested || !ReferenceEquals(session, settings.PersonalBookmarkSession)) return;
-            var picker = new FileSavePicker(MainWindow.Current.AppWindow.Id) { SuggestedFileName = "Stealth-bookmarks", DefaultFileExtension = ".html" };
+            var picker = new FileSavePicker(XamlRoot.ContentIslandEnvironment.AppWindowId) { SuggestedFileName = "Stealth-bookmarks", DefaultFileExtension = ".html" };
             picker.FileTypeChoices.Add("HTML", new List<string> { ".html", ".htm" });
-            var result = await WorkspaceNativeDialogs.PickAsync(picker.PickSaveFileAsync);
+            var result = await WorkspaceNativeDialogs.PickAsync(picker.PickSaveFileAsync, BrowserWindowHandle);
             if (result == null || lifetime.IsCancellationRequested || !ReferenceEquals(session, settings.PersonalBookmarkSession)) return;
             var library = settings.GetBookmarkLibrary();
             int written = await VaultService.Instance.ExportBookmarksAsync(result.Path, library.Items, lifetime.Token, library.Folders);
@@ -169,10 +164,10 @@ public sealed partial class BrowserTabControl
         bool saved = false;
         try
         {
-            var picker = new FileOpenPicker(MainWindow.Current.AppWindow.Id) { CommitButtonText = "导入收藏" };
+            var picker = new FileOpenPicker(XamlRoot.ContentIslandEnvironment.AppWindowId) { CommitButtonText = "导入收藏" };
             picker.FileTypeFilter.Add(".html");
             picker.FileTypeFilter.Add(".htm");
-            var result = await WorkspaceNativeDialogs.PickAsync(picker.PickSingleFileAsync);
+            var result = await WorkspaceNativeDialogs.PickAsync(picker.PickSingleFileAsync, BrowserWindowHandle);
             if (result == null || !ReferenceEquals(session,settings.PersonalBookmarkSession) || lifetime.IsCancellationRequested) return;
             var token = lifetime.Token;
             message = await Task.Run(async () =>

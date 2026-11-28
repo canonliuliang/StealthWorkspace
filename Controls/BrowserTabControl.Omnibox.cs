@@ -10,6 +10,32 @@ public sealed partial class BrowserTabControl
 {
     private BrowserAddressSuggestions.EditSession? _addressEdit;
     private bool _addressHasUserInput;
+    internal event Action<string>? FindOpenTabRequested;
+
+    private static bool TryReadScope(string input, string prefix, out string query)
+    {
+        string text = input.TrimStart();
+        if (text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+            (text.Length == prefix.Length || char.IsWhiteSpace(text[prefix.Length])))
+        {
+            query = text[prefix.Length..].Trim();
+            return true;
+        }
+        query = "";
+        return false;
+    }
+
+    private static bool TryReadTabScope(string text, out string query) =>
+        TryReadScope(text, "@标签", out query) || TryReadScope(text, "@tabs", out query);
+
+    internal void FocusSearchBar()
+    {
+        FocusAddressBar();
+        UrlTextBox.Text = "? ";
+        _addressHasUserInput = true;
+        if (FindAddressEditor(UrlTextBox) is { } editor) editor.Select(editor.Text.Length, 0);
+        UrlTextBox.IsSuggestionListOpen = false;
+    }
 
     private static TextBox? FindAddressEditor(DependencyObject root)
     {
@@ -36,6 +62,21 @@ public sealed partial class BrowserTabControl
         _addressHasUserInput = true;
         // No request leaves the computer while typing. Enter alone commits a
         // search/navigation; arrows select only local bookmarks/session history.
+        if (TryReadTabScope(sender.Text, out var tabQuery))
+        {
+            _addressEdit = null;
+            sender.ItemsSource = new[] { new BrowserAddressSuggestion { Title = "查找此窗口的标签页",
+                Input = sender.Text, Detail = tabQuery.Length == 0 ? "按 Enter 浏览已打开的标签" : tabQuery, Glyph = "\uE8FD" } };
+            return;
+        }
+        if (TryReadScope(sender.Text, "?", out var searchQuery))
+        {
+            _addressEdit = null;
+            sender.ItemsSource = searchQuery.Length == 0 ? Array.Empty<BrowserAddressSuggestion>() :
+                new[] { new BrowserAddressSuggestion { Title = $"搜索“{searchQuery}”", Input = sender.Text,
+                    Detail = "使用当前搜索引擎" } };
+            return;
+        }
         var bookmarks = SettingsService.Instance.CurrentBookmarks;
         if (bookmarks.Count >= 256) _addressEdit ??= new();
         sender.ItemsSource = BrowserAddressSuggestions.Get(sender.Text, bookmarks,
@@ -53,8 +94,20 @@ public sealed partial class BrowserTabControl
         _addressEdit = null;
         _addressHasUserInput = false;
         sender.IsSuggestionListOpen = false;
-        string input = args.ChosenSuggestion is BrowserAddressSuggestion suggestion ? suggestion.Target : args.QueryText;
-        SubmitAddress(input);
+        var suggestion = args.ChosenSuggestion as BrowserAddressSuggestion;
+        string input = suggestion?.Input ?? args.QueryText;
+        if (TryReadTabScope(input, out var tabQuery))
+        {
+            sender.Text = DisplayAddress(CurrentUrl);
+            if (IsForegroundTab && !_isDisposed) FindOpenTabRequested?.Invoke(tabQuery);
+            return;
+        }
+        if (TryReadScope(input, "?", out var searchQuery))
+        {
+            if (searchQuery.Length > 0) SubmitAddress(SettingsService.Instance.GetSearchUrl(searchQuery));
+            return;
+        }
+        SubmitAddress(suggestion?.Target ?? input);
     }
 
     private void AddressSuggestionChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)

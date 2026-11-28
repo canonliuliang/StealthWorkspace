@@ -60,12 +60,12 @@ public sealed partial class BrowserTabControl
                 string focused = await core.ExecuteScriptAsync("document.hasFocus()").AsTask().WaitAsync(TimeSpan.FromMilliseconds(500));
                 if (SmokeTest.Enabled) SmokeTest.Report("find document focused=" + focused);
             }
-            if (_isDisposed || !IsForegroundTab || !BrowserZoomInput.IsOwnerForeground(MainWindow.CurrentHandle)) return;
-            if (SmokeTest.Enabled) SmokeTest.Report($"find input: advance={advance}; backwards={backwards}; ownerForeground={BrowserZoomInput.IsOwnerForeground(MainWindow.CurrentHandle)}; focus={browser.FocusState}");
+            if (_isDisposed || !IsForegroundTab || !BrowserZoomInput.IsOwnerForeground(BrowserWindowHandle)) return;
+            if (SmokeTest.Enabled) SmokeTest.Report($"find input: advance={advance}; backwards={backwards}; ownerForeground={BrowserZoomInput.IsOwnerForeground(BrowserWindowHandle)}; focus={browser.FocusState}");
             // Let Chromium retain the current query and its own F3/Shift+F3
             // semantics. StartAsync(empty options) erases the user's find text;
             // FindNext alone silently does nothing before a session exists.
-            if (BrowserZoomInput.SendFind(MainWindow.CurrentHandle, advance, backwards))
+            if (BrowserZoomInput.SendFind(BrowserWindowHandle, advance, backwards))
                 await Task.Delay(100); // Keep re-entry guarded while input is dispatched.
             else ShowFallbackFindBar();
         }
@@ -73,7 +73,7 @@ public sealed partial class BrowserTabControl
         {
             if (_isDisposed) return;
             AppLog.Warn("Native find shortcut: " + ex.GetType().Name);
-            if (IsForegroundTab && BrowserZoomInput.IsOwnerForeground(MainWindow.CurrentHandle)) ShowFallbackFindBar();
+            if (IsForegroundTab && BrowserZoomInput.IsOwnerForeground(BrowserWindowHandle)) ShowFallbackFindBar();
         }
         finally { _nativeFindDispatching = false; }
     }
@@ -127,6 +127,7 @@ public sealed partial class BrowserTabControl
 
     private void ShowFallbackFindBar()
     {
+        HideZoomPanel();
         UiMotion.SetOverlayVisible(FindBar, true, MotionCue.FromAbove);
         FindTextBox.Focus(FocusState.Programmatic);
         FindTextBox.SelectAll();

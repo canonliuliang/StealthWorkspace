@@ -12,7 +12,7 @@ public sealed partial class BrowserTabControl
     private readonly List<string> _blockedPopupUrls = new();
     private int _blockedPopupCount;
     private bool _popupPending;
-    private bool? _pointerPopupInBackground;
+    private BrowserTarget? _pointerPopupTarget;
     private ulong _popupPointerSequence;
 
     private static bool IsKeyPressed(VirtualKey key) => Microsoft.UI.Input.InputKeyboardSource
@@ -22,17 +22,18 @@ public sealed partial class BrowserTabControl
     {
         _popupPointerSequence++;
         var properties = args.GetCurrentPoint(_browserControl).Properties;
-        _pointerPopupInBackground = !args.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift) &&
-            (properties.IsMiddleButtonPressed || args.KeyModifiers.HasFlag(VirtualKeyModifiers.Control));
+        bool newTab = properties.IsMiddleButtonPressed || args.KeyModifiers.HasFlag(VirtualKeyModifiers.Control);
+        bool shift = args.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift);
+        _pointerPopupTarget = newTab || shift ? BrowserOpening.Gesture(newTab, shift, BrowserOpening.NewTab) : null;
     }
 
     private async void BrowserPointerReleased(object sender, PointerRoutedEventArgs args)
     {
-        if (_pointerPopupInBackground != true || _hookedCore is not { } core) return;
+        if (_pointerPopupTarget == null || _hookedCore is not { } core) return;
         ulong sequence = _popupPointerSequence;
-        using var keyboard = new PopupGestureKeyboard(MainWindow.CurrentHandle, () =>
+        using var keyboard = new PopupGestureKeyboard(BrowserWindowHandle, () =>
         {
-            if (_popupPointerSequence == sequence) _pointerPopupInBackground = null;
+            if (_popupPointerSequence == sequence) _pointerPopupTarget = null;
         });
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         try
@@ -40,7 +41,7 @@ public sealed partial class BrowserTabControl
             // Let WinUI finish forwarding the release. A synchronous no-op may
             // run before the link action even if the C# release handler ran first.
             await Task.Yield();
-            if (_pointerPopupInBackground != true || sequence != _popupPointerSequence || _hookedCore != core) return;
+            if (_pointerPopupTarget == null || sequence != _popupPointerSequence || _hookedCore != core) return;
             const string afterFrame = """{"expression":"new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)))","awaitPromise":true,"userGesture":false,"silent":true,"returnByValue":true}""";
             await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", afterFrame).AsTask(timeout.Token).WaitAsync(timeout.Token);
         }
@@ -51,7 +52,7 @@ public sealed partial class BrowserTabControl
         }
         finally
         {
-            if (_popupPointerSequence == sequence) _pointerPopupInBackground = null;
+            if (_popupPointerSequence == sequence) _pointerPopupTarget = null;
         }
     }
 
@@ -66,13 +67,13 @@ public sealed partial class BrowserTabControl
         args.Handled = true;
         if (_isDisposed || PopupRequested == null) return;
         bool userInitiated = args.IsUserInitiated;
-        bool background = false;
+        var destination = BrowserOpening.NewTab;
         if (userInitiated)
         {
             // WebView2 supplies no tab disposition. Preserve the flags from the
             // original press even if the renderer or the user takes time to release.
-            background = _pointerPopupInBackground ?? (IsKeyPressed(VirtualKey.Control) && !IsKeyPressed(VirtualKey.Shift));
-            _pointerPopupInBackground = null;
+            destination = _pointerPopupTarget ?? BrowserOpening.Gesture(IsKeyPressed(VirtualKey.Control), IsKeyPressed(VirtualKey.Shift), destination);
+            _pointerPopupTarget = null;
         }
         if (!IsSupportedPopup(args.Uri)) return;
         string? frameAddress = null;
@@ -84,7 +85,8 @@ public sealed partial class BrowserTabControl
             catch (Exception ex) { AppLog.Warn("Popup frame source unavailable: " + ex.GetType().Name); }
         }
         ulong documentId = _imageDocumentId;
-        bool CanOpen() => !_isDisposed && !_retainedForDownloads && documentId == _imageDocumentId &&
+        bool CanOpen() => !_isDisposed && !_retainedForDownloads && !_privacyCoverActive &&
+            BrowserDownloadPath.IsCurrentWorkspace(_workspace) && documentId == _imageDocumentId &&
             (userInitiated || _tabPermissions.AllowsAutomaticPopupFrom(frameAddress));
         if (_popupPending || !CanOpen())
         {
@@ -102,7 +104,7 @@ public sealed partial class BrowserTabControl
             try
             {
                 if (!CanOpen() || PopupRequested == null) return;
-                child = await PopupRequested(background);
+                child = await PopupRequested(destination);
                 if (!CanOpen() || child?._hookedCore == null || child._isDisposed)
                 {
                     child?.CloseRequested?.Invoke();
@@ -178,7 +180,7 @@ public sealed partial class BrowserTabControl
         {
             var open = new Button { Content = new Uri(address).Host, HorizontalAlignment = HorizontalAlignment.Stretch };
             ToolTipService.SetToolTip(open, address);
-            open.Click += (_, _) => { flyout.Hide(); if (documentId == _imageDocumentId) NewTabRequested?.Invoke(address, false); };
+            open.Click += (_, _) => { flyout.Hide(); if (documentId == _imageDocumentId) OpenBrowserLink(address, BrowserOpening.NewTab); };
             panel.Children.Add(open);
         }
         if (_tabPermissions.Origin is { } origin)

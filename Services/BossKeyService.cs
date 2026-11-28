@@ -165,6 +165,12 @@ public class BossKeyService
             bool ok = NativeMethods.SetWindowDisplayAffinity(_windowHandle, affinity);
             if (ok)
             {
+                if (!BrowserWindow.UpdateCaptureProtection(enable, IsDisplayAffinityProtected))
+                {
+                    NativeMethods.SetWindowDisplayAffinity(_windowHandle,
+                        IsDisplayAffinityProtected ? NativeMethods.WDA_EXCLUDEFROMCAPTURE : NativeMethods.WDA_NONE);
+                    return false;
+                }
                 IsDisplayAffinityProtected = enable;
             }
             else
@@ -192,6 +198,13 @@ public class BossKeyService
 
         if (excluded)
         {
+            if (!BrowserWindow.UpdatePeekProtection(enable, IsPeekExcluded))
+            {
+                int previous = IsPeekExcluded ? 1 : 0;
+                SetDwmIntAttribute(NativeMethods.DWMWA_EXCLUDED_FROM_PEEK, previous);
+                SetDwmIntAttribute(NativeMethods.DWMWA_DISALLOW_PEEK, previous);
+                return false;
+            }
             IsPeekExcluded = enable;
         }
         return excluded;

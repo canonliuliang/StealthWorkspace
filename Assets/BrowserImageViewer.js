@@ -1,4 +1,4 @@
-(function openImageViewer(startSource, animateEnabled, saveTicket) {
+(function openImageViewer(startSource, motion, saveTicket) {
     'use strict';
     const rootId = 'stealth-image-viewer-7b54c4';
     globalThis.__stealthFinishReaderClose?.();
@@ -80,9 +80,9 @@
     const lifetime = new AbortController();
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
     const animate = (node, frames, duration, exiting = false) => {
-        if (animateEnabled === false || reducedMotion.matches || typeof node.animate !== 'function') return;
+        if (!motion || reducedMotion.matches || typeof node.animate !== 'function') return;
         node.getAnimations().forEach(animation => animation.cancel());
-        return node.animate(frames, { duration, easing: exiting ? 'cubic-bezier(.7,0,1,.5)' : 'cubic-bezier(.1,.9,.2,1)' });
+        return node.animate(frames, { duration, easing: exiting ? motion.exitEase : motion.enterEase });
     };
     const listen = (element, name, action, options = {}) => element.addEventListener(name, action, { ...options, signal: lifetime.signal });
     const create = (tag, css, parent) => {
@@ -251,7 +251,7 @@
             if (!chosenMode) mode = image.naturalHeight / image.naturalWidth >= 2 ? 'width' : 'fit';
             layout(); viewport.scrollTo(0, 0);
             animate(frame, [{ opacity: 0, transform: 'translateX(' + Math.sign(direction) * 12 + 'px)' },
-                { opacity: 1, transform: 'none' }], 167);
+                { opacity: 1, transform: 'none' }], motion?.step);
         };
         image.onerror = () => {
             if (image !== currentImage || disposed) return;
@@ -290,10 +290,15 @@
         };
         globalThis.__stealthFinishReaderClose = finish;
         const exit = animate(shadowHost, [{ opacity: getComputedStyle(shadowHost).opacity, transform: getComputedStyle(shadowHost).transform },
-            { opacity: 0, transform: 'translateY(6px)' }], 100, true);
+            { opacity: 0, transform: 'translateY(6px)' }], motion?.dismiss, true);
         if (exit) exit.finished.then(finish, finish);
         else finish();
     }
+    listen(reducedMotion, 'change', event => {
+        if (event.matches) {
+            for (const animation of [...shadowHost.getAnimations(), ...shadow.getAnimations()]) animation.finish();
+        }
+    });
     listen(dialog, 'cancel', event => { event.preventDefault(); closeViewer(); });
     listen(dialog, 'keydown', event => {
         if (event.ctrlKey || event.altKey || event.metaKey) return;
@@ -348,6 +353,6 @@
     document.body.append(dialog);
     try { dialog.showModal(); } catch { lifetime.abort(); dialog.remove(); restorePageScroll(); return { status: 'unavailable' }; }
     resize.observe(viewport); render(); viewport.focus({ preventScroll: true });
-    animate(shadowHost, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], 167);
+    animate(shadowHost, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], motion?.step);
     return { status: 'opened', count: pictures.length, index };
 })

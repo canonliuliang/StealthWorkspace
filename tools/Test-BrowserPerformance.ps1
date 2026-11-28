@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$BaselineRoot,
-    [string]$OutputDirectory
+    [string]$OutputDirectory,
+    [switch]$Competition
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
@@ -124,8 +125,32 @@ internal static class Program
             checkedPairs++;
         }
 
+        // An edit can narrow a partial result, erase a prefix, change case, cross
+        // a surrogate boundary or continue after another tab edited the library.
+        var adversarial = Enumerable.Range(0, 12000).Select(i => new BookmarkItem {
+            Title = i % 907 == 0 ? "Rare road " + i : "杂志 " + i,
+            Url = i % 1814 == 0 ? "https://same.test/" : i % 605 == 0 ? "https://user:pw@example.test/" :
+                "https://fixture.test/gallery/" + i
+        }).ToImmutableList();
+        var editCheck = new BrowserAddressSuggestions.EditSession();
+        foreach (string word in new[] { "road", "road 9", "road 90", "Road", "杂志 990", "杂志 9", "杂志 9999",
+            "road", "road 907", "", "𐐀", "🚲", "gallery/11", "gallery/1111", "misc" })
+        {
+            foreach (int n in Enumerable.Range(1,word.Length).Append(word.Length))
+            {
+                string prefix = word[..n];
+                var expected = Legacy(prefix, adversarial, history);
+                var actual = BrowserAddressSuggestions.Get(prefix, adversarial, history, Search, editCheck);
+                if (JsonSerializer.Serialize(expected) != JsonSerializer.Serialize(actual))
+                    throw new InvalidOperationException("Partial bookmark scan changed a suggestion after an edit.");
+                checkedQueries++;
+            }
+            if (word == "杂志 9") adversarial = adversarial.Insert(0,new BookmarkItem { Title = "杂志 9999", Url = "https://new.test/" });
+        }
+
         var measurements = new List<object>();
         var typing = new List<object>();
+        var firstTyping = new List<object>();
         var flyout = new List<object>();
         foreach (int count in new[] { 200, 10_000, 50_000 })
         {
@@ -176,19 +201,19 @@ internal static class Program
             foreach (string phrase in new[] { "technical report 2026", "bookmark " + (count - 1), "collection/" + (count - 1) + "?item=image" })
             {
                 string[] prefixes = Enumerable.Range(1, phrase.Length).Select(n => phrase[..n]).ToArray();
-                IReadOnlyList<BrowserAddressSuggestion> Sequence(bool baseline)
+                IReadOnlyList<BrowserAddressSuggestion> Sequence(bool baseline, IReadOnlyList<BookmarkItem> input)
                 {
                     var edit = !baseline && count >= 256 ? new BrowserAddressSuggestions.EditSession() : null;
                     IReadOnlyList<BrowserAddressSuggestion> rows = [];
 #if BASELINE_EDIT
                     var legacyEdit = baseline && count >= 256 ? new Baseline.Services.BrowserAddressSuggestions.EditSession() : null;
                     foreach (var prefix in prefixes)
-                        rows = baseline ? Baseline.Services.BrowserAddressSuggestions.Get(prefix, original, history, Search, legacyEdit) :
-                            BrowserAddressSuggestions.Get(prefix, snapshot, history, Search, edit);
+                        rows = baseline ? Baseline.Services.BrowserAddressSuggestions.Get(prefix, input, history, Search, legacyEdit) :
+                            BrowserAddressSuggestions.Get(prefix, input, history, Search, edit);
 #else
                     foreach (var prefix in prefixes)
-                        rows = baseline ? Baseline.Services.BrowserAddressSuggestions.Get(prefix, original, history, Search) :
-                            BrowserAddressSuggestions.Get(prefix, snapshot, history, Search, edit);
+                        rows = baseline ? Baseline.Services.BrowserAddressSuggestions.Get(prefix, input, history, Search) :
+                            BrowserAddressSuggestions.Get(prefix, input, history, Search, edit);
 #endif
                     return rows;
                 }
@@ -202,10 +227,26 @@ internal static class Program
                         throw new InvalidOperationException("Typing changed results for synthetic input: " + prefix);
                     checkedQueries++;
                 }
-                var result = Measure(() => Sequence(true), () => Sequence(false));
+                var result = Measure(() => Sequence(true, original), () => Sequence(false, snapshot));
                 typing.Add(new { bookmarks = count, phrase, keys = prefixes.Length, result.samples, result.baselineMedianMs,
                     result.currentMedianMs, result.baselineP95Ms, result.currentP95Ms, result.baselineAllocatedBytes, result.currentAllocatedBytes });
-                Console.WriteLine($"Typing {prefixes.Length} keys / {count} bookmarks / {phrase}: {result}");
+                Console.WriteLine($"Warm typing {prefixes.Length} keys / {count} bookmarks / {phrase}: {result}");
+
+                Func<IReadOnlyList<BrowserAddressSuggestion>> PrepareFirst(bool baseline)
+                {
+                    // Replacing the first row creates a new identity with the same tree shape
+                    // and contents. The snapshot has never been seen by either weak table.
+                    // Fixture creation and this closure occur outside the allocation/time sample.
+                    var fresh = snapshot.SetItem(0, new BookmarkItem { Title = snapshot[0].Title, Url = snapshot[0].Url });
+                    IReadOnlyList<BookmarkItem> input = baseline && args[1] == "List" ? fresh.ToList() : fresh;
+                    return () => Sequence(baseline, input);
+                }
+                if (JsonSerializer.Serialize(PrepareFirst(true)()) != JsonSerializer.Serialize(PrepareFirst(false)()))
+                    throw new InvalidOperationException("First typing results changed for synthetic input: " + phrase);
+                var first = MeasurePrepared(() => PrepareFirst(true), () => PrepareFirst(false));
+                firstTyping.Add(new { bookmarks = count, phrase, keys = prefixes.Length, first.samples, first.baselineMedianMs,
+                    first.currentMedianMs, first.baselineP95Ms, first.currentP95Ms, first.baselineAllocatedBytes, first.currentAllocatedBytes });
+                Console.WriteLine($"First typing on fresh snapshot / {prefixes.Length} keys / {count} bookmarks / {phrase}: {first}");
             }
             foreach (string query in new[] { "no-such-local-entry", "bookmark " + (count - 1) })
             {
@@ -222,7 +263,7 @@ internal static class Program
             utc = DateTimeOffset.UtcNow, runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
             architecture = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString(),
             scope = "Synthetic CPU/allocation microbenchmark of local suggestions and bookmark filtering, excluding XAML and WebView.",
-            baselineBookmarkCollection = args[1], checkedQueries, checkedAddressPairs = checkedPairs, measurements, typing, flyout
+            baselineBookmarkCollection = args[1], checkedQueries, checkedAddressPairs = checkedPairs, measurements, typing, firstTyping, flyout
         };
         File.WriteAllText(args[0], JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine($"PASS: {checkedQueries} full suggestion equivalence cases; {checkedPairs} address identity pairs.");
@@ -235,16 +276,18 @@ internal static class Program
             $"median {baselineMedianMs:F4} -> {currentMedianMs:F4} ms, p95 {baselineP95Ms:F4} -> {currentP95Ms:F4} ms, allocated {baselineAllocatedBytes:N0} -> {currentAllocatedBytes:N0} bytes";
     }
 
-    private static Measurement Measure<T>(Func<T> before, Func<T> after)
+    private static Measurement Measure<T>(Func<T> before, Func<T> after) => MeasurePrepared(() => before, () => after);
+
+    private static Measurement MeasurePrepared<T>(Func<Func<T>> prepareBefore, Func<Func<T>> prepareAfter)
     {
-        for (int warm = 0; warm < 12; warm++) { before(); after(); }
+        for (int warm = 0; warm < 12; warm++) { prepareBefore()(); prepareAfter()(); }
         var oldTimes = new List<double>(31);
         var newTimes = new List<double>(31);
         long oldBytes = 0, newBytes = 0;
         for (int sample = 0; sample < 31; sample++)
         {
-            if (sample % 2 == 0) { Run(before, oldTimes, ref oldBytes); Run(after, newTimes, ref newBytes); }
-            else { Run(after, newTimes, ref newBytes); Run(before, oldTimes, ref oldBytes); }
+            if (sample % 2 == 0) { Run(prepareBefore(), oldTimes, ref oldBytes); Run(prepareAfter(), newTimes, ref newBytes); }
+            else { Run(prepareAfter(), newTimes, ref newBytes); Run(prepareBefore(), oldTimes, ref oldBytes); }
         }
         oldTimes.Sort();
         newTimes.Sort();
@@ -285,4 +328,22 @@ $result = Join-Path $output 'results.json'
 & dotnet run --project (Join-Path $output 'Performance.csproj') -c Release -- $result $baselineStorage |
     Tee-Object -FilePath (Join-Path $output 'results.txt')
 if ($LASTEXITCODE -ne 0) { throw "Browser performance harness failed: $LASTEXITCODE" }
+if ($Competition) {
+    # Apply time budgets to a whole sequence of keystrokes. Absolute headroom
+    # keeps sub-millisecond timer noise from dominating the relative comparison.
+    $measurements = Get-Content -LiteralPath $result -Raw | ConvertFrom-Json
+    $checks = foreach ($row in $measurements.typing) {
+        $tailLimit = if ($row.bookmarks -le 10000) { 2.0 } else { 4.0 }
+        $medianLimit = $row.baselineMedianMs * 1.05 + 0.02
+        [pscustomobject]@{ Bookmarks=$row.bookmarks; Keys=$row.keys; Phrase=$row.phrase;
+            P50Ms=$row.currentMedianMs; P50LimitMs=$medianLimit; P95Ms=$row.currentP95Ms; P95LimitMs=$tailLimit;
+            Bytes=$row.currentAllocatedBytes; BaselineBytes=$row.baselineAllocatedBytes;
+            Passed=($row.currentMedianMs -le $medianLimit -and $row.currentP95Ms -le $tailLimit -and
+                $row.currentAllocatedBytes -le $row.baselineAllocatedBytes) }
+    }
+    $checks | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $output 'competition.json') -Encoding UTF8
+    if ($checks.Count -eq 0 -or @($checks | Where-Object { !$_.Passed }).Count) {
+        throw "Address input exceeded its competition budget. Inspect $output/competition.json."
+    }
+}
 Write-Output "Results: $result"

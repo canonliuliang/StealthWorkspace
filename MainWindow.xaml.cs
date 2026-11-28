@@ -30,6 +30,7 @@ public sealed partial class MainWindow : Window
     private bool _camouflageVisible;
     internal object? CurrentPage => NavFrame.Content;
     internal bool IsPrivacyCoverVisible => _camouflageVisible;
+    internal bool CanOpenBrowserWindow => !_locking && !_isLocked && !_shutdownStarted && !_windowClosed && !_camouflageVisible && !_bossKeyMinimized;
     private WeakReference<UIElement>? _focusBeforeCamouflage;
     private bool _bossKeyMuted;
     private bool _bossKeyMinimized;
@@ -99,14 +100,22 @@ public sealed partial class MainWindow : Window
 
     #region Startup
 
-    private void RootGrid_ActualThemeChanged(FrameworkElement sender, object args) => UpdateCaptionColors();
+    private void RootGrid_ActualThemeChanged(FrameworkElement sender, object args)
+    {
+        UpdateCaptionColors();
+        BrowserWindow.SetTheme(sender.ActualTheme);
+    }
 
     private void UpdateCaptionColors()
     {
         if (_shutdownStarted || _windowClosed) return;
-        bool dark = RootGrid.ActualTheme == ElementTheme.Dark;
+        ApplyCaptionColors(AppWindow.TitleBar, RootGrid.ActualTheme);
+    }
+
+    internal static void ApplyCaptionColors(AppWindowTitleBar bar, ElementTheme theme)
+    {
+        bool dark = theme == ElementTheme.Dark;
         byte foreground = dark ? (byte)255 : (byte)0;
-        var bar = AppWindow.TitleBar;
         bar.ButtonForegroundColor = Windows.UI.Color.FromArgb(255, foreground, foreground, foreground);
         bar.ButtonHoverForegroundColor = bar.ButtonForegroundColor;
         bar.ButtonPressedForegroundColor = bar.ButtonForegroundColor;
@@ -228,6 +237,7 @@ public sealed partial class MainWindow : Window
                 var tab = ((BrowserPage)NavFrame.Content).SmokeSelectedTab ?? throw new InvalidOperationException();
                 await tab.NavigateAuditAsync(_resourceUiFixture.Address + "/resource-audit/gallery");
             }
+            if (Environment.GetCommandLineArgs().Contains("--window-lifetime-audit")) await CheckWindowLifetimeAsync();
             if (SmokeTest.ImageCloseFixture) await OpenImageShutdownFixtureAsync();
             SmokeTest.Report("interactive fixture ready, pid=" + Environment.ProcessId);
         }
@@ -245,6 +255,12 @@ public sealed partial class MainWindow : Window
         {
             await Task.Delay(300);
             var arguments = Environment.GetCommandLineArgs();
+            if (arguments.Contains("--workspace-visual-audit"))
+            {
+                await CheckWorkspaceVisualsAsync();
+                SmokeTest.Report("experience complete");
+                return;
+            }
             if (arguments.Contains("--about-audit"))
             {
                 await CheckAboutAuditAsync();
@@ -860,6 +876,7 @@ public sealed partial class MainWindow : Window
             }
 
             _bossKeyMinimized = cfg.BossKeyAction != 2;
+            BrowserWindow.SetCovered(true);
             switch (cfg.BossKeyAction)
             {
                 case 1: // lock + minimise (no tray icon: taskbar restore is the recovery path)
@@ -906,6 +923,7 @@ public sealed partial class MainWindow : Window
         if (CurrentHandle != IntPtr.Zero && !NativeMethods.IsWindowVisible(CurrentHandle)) return;
 
         _bossKeyMinimized = false;
+        BrowserWindow.SetCovered(false);
         if (!_bossKeyMuted) return;
         _bossKeyMuted = false;
         PrivacyMediaGuard.RestoreAfterBossKey();
@@ -940,6 +958,7 @@ public sealed partial class MainWindow : Window
     public void ShowCamouflage()
     {
         if (_camouflageVisible) return;
+        BrowserWindow.SetCovered(true);
         if (FocusManager.GetFocusedElement(RootGrid.XamlRoot) is UIElement focused)
             _focusBeforeCamouflage = new WeakReference<UIElement>(focused);
         CamouflageOverlay.Visibility = Visibility.Visible;
@@ -976,6 +995,7 @@ public sealed partial class MainWindow : Window
     public void HideCamouflage()
     {
         bool wasVisible = _camouflageVisible;
+        if (wasVisible && !_bossKeyMinimized) BrowserWindow.SetCovered(false);
         CamouflageOverlay.Visibility = Visibility.Collapsed;
         CamouflageProgress.IsActive = false;
         WorkspaceContent.Visibility = Visibility.Visible;
@@ -1035,6 +1055,7 @@ public sealed partial class MainWindow : Window
         try
         {
             bool firstLock = !_isLocked;
+            Task closingWindows = BrowserWindow.CloseAllAsync();
             var session = SettingsService.Instance.ActiveBookmarkSession;
             bool clearClipboard = (session != null || VaultService.Instance.IsUnlocked) && SettingsService.Instance.Data.ClearClipboardOnLock;
             _isLocked = true;
@@ -1065,7 +1086,7 @@ public sealed partial class MainWindow : Window
 
                 // Guarantees WebView2s are destroyed even if the browser page is not the
                 // currently navigated page.
-                _ = AppPaths.FinishBrowserSessionAsync(Controls.BrowserTabControl.ShutdownAllAsync(), session?.DownloadDirectoryName);
+                _ = AppPaths.FinishBrowserSessionAsync(Task.WhenAll(closingWindows, Controls.BrowserTabControl.ShutdownAllAsync()), session?.DownloadDirectoryName);
             }
 
             if (!preserveCamouflage)
@@ -1222,7 +1243,12 @@ public sealed partial class MainWindow : Window
         NavigateToPage(typeof(VaultPage), null, "vault", force: true);
     }
 
-    internal void ReturnToVault(VaultViewState? state) => NavigateToPage(typeof(VaultPage), state, "vault", force: true);
+    internal void ReturnToVault(VaultViewState? state)
+    {
+        if (_isLocked || IsPrivacyCoverVisible) return;
+        NavigateToPage(typeof(VaultPage), state, "vault", force: true);
+        if (!BrowserZoomInput.IsOwnerForeground(CurrentHandle)) BringToForeground();
+    }
 
     private void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
@@ -1446,6 +1472,7 @@ public sealed partial class MainWindow : Window
     private async Task RunShutdownAsync()
     {
         _shutdownStarted = true;
+        Task closingWindows = BrowserWindow.CloseAllAsync();
         SmokeTest.Report("closing: 清理流程开始");
         try
         {
@@ -1474,7 +1501,7 @@ public sealed partial class MainWindow : Window
             await CleanerService.Instance.WaitForCleaningToFinishAsync();
             try
             {
-                await AppPaths.FinishBrowserSessionAsync(Controls.BrowserTabControl.ShutdownAllAsync(), session?.DownloadDirectoryName).WaitAsync(TimeSpan.FromSeconds(6));
+                await AppPaths.FinishBrowserSessionAsync(Task.WhenAll(closingWindows, Controls.BrowserTabControl.ShutdownAllAsync()), session?.DownloadDirectoryName).WaitAsync(TimeSpan.FromSeconds(6));
                 SmokeTest.Report("closing: browser controls released");
             }
             catch (Exception ex) { AppLog.Warn("关闭浏览器标签超时/失败: " + ex.GetType().Name); }

@@ -104,7 +104,8 @@ public sealed partial class BrowserTabControl : UserControl
     internal event Action? DocumentAddressChanged;
     public event Action<bool>? AudioPlayingChanged;
     public event Action<string, bool>? NewTabRequested;
-    internal Func<bool, Task<BrowserTabControl?>>? PopupRequested;
+    internal Func<BrowserTarget, Task<BrowserTabControl?>>? PopupRequested;
+    internal Func<string?, Task<BrowserTabControl?>>? WindowRequested;
     internal event Action? CloseRequested;
     public event Action<bool>? FullScreenModeChanged;
     public event Action? NavigationVisualChanged;
@@ -214,7 +215,8 @@ public sealed partial class BrowserTabControl : UserControl
         else ScheduleBackgroundSleep();
     }
 
-    private bool IsForegroundTab => _isSelected && _hostWindowVisible && !_privacyCoverActive;
+    internal bool InSecondaryWindow { get; init; }
+    private bool IsForegroundTab => _isSelected && (_hostWindowVisible || InSecondaryWindow) && !_privacyCoverActive;
 
     internal static void SetPrivacyCoverActive(bool active)
     {
@@ -251,7 +253,7 @@ public sealed partial class BrowserTabControl : UserControl
     {
         if (_privacyCoverActive) CloseResourcePane();
         else UpdateResourceWatch();
-        if (!IsForegroundTab) _pointerPopupInBackground = null;
+        if (!IsForegroundTab) _pointerPopupTarget = null;
         // TabView unloading and window minimisation do not always propagate native
         // WebView visibility. TrySuspend requires an actually hidden controller.
         if (_browserControl is { } browser)
@@ -529,6 +531,8 @@ public sealed partial class BrowserTabControl : UserControl
                 {
                     if (browser.CoreWebView2 is { } core && _environmentAcquired)
                         await BrowserProfileManager.PrepareLastControllerForShutdownAsync(core);
+                    browser.GotFocus -= WebView_GotFocus;
+                    DetachKeyWindow();
                     browser.NavigationStarting -= BrowserControl_NavigationStarting;
                     browser.NavigationCompleted -= BrowserControl_NavigationCompleted;
                     browser.RemoveHandler(PointerPressedEvent, new PointerEventHandler(BrowserPointerPressed));
@@ -553,9 +557,13 @@ public sealed partial class BrowserTabControl : UserControl
             // delegates in turn capture this control. Break that cycle at close.
             TitleChanged = null;
             DocumentAddressChanged = null;
+            FindOpenTabRequested = null;
+            DetachKeyWindow();
+            ResolveWebShortcut = null;
             AudioPlayingChanged = null;
             NewTabRequested = null;
             PopupRequested = null;
+            WindowRequested = null;
             CloseRequested = null;
             DownloadsActivityChanged = null;
             _blockedPopupUrls.Clear();
@@ -665,6 +673,8 @@ public sealed partial class BrowserTabControl : UserControl
             _backgroundMemoryReduced = false;
             if (_browserControl is { } failedBrowser)
             {
+                failedBrowser.GotFocus -= WebView_GotFocus;
+                DetachKeyWindow();
                 failedBrowser.NavigationStarting -= BrowserControl_NavigationStarting;
                 failedBrowser.NavigationCompleted -= BrowserControl_NavigationCompleted;
                 failedBrowser.RemoveHandler(PointerPressedEvent, new PointerEventHandler(BrowserPointerPressed));
@@ -761,7 +771,17 @@ public sealed partial class BrowserTabControl : UserControl
             _isInitializing = false;
             if (_isDisposed && _browserControl is { } lateBrowser)
             {
-                try { if (lateBrowser.CoreWebView2 != null) lateBrowser.Close(); } catch { }
+                try
+                {
+                    if (lateBrowser.CoreWebView2 is { } lateCore)
+                    {
+                        if (_environmentAcquired) await BrowserProfileManager.PrepareLastControllerForShutdownAsync(lateCore);
+                        lateBrowser.GotFocus -= WebView_GotFocus;
+                        DetachKeyWindow();
+                        lateBrowser.Close();
+                    }
+                }
+                catch (Exception ex) { AppLog.Warn("释放正在初始化的网页失败", ex); }
                 BrowserHost.Children.Remove(lateBrowser);
                 _browserControl = null;
             }
@@ -782,6 +802,7 @@ public sealed partial class BrowserTabControl : UserControl
     private WebView2 CreateBrowserControl()
     {
         var browser = new WebView2();
+        browser.GotFocus += WebView_GotFocus;
         browser.NavigationStarting += BrowserControl_NavigationStarting;
         browser.NavigationCompleted += BrowserControl_NavigationCompleted;
         BrowserHost.Children.Add(browser);
@@ -974,6 +995,7 @@ public sealed partial class BrowserTabControl : UserControl
 
     private void DetachCoreWebView2Handlers()
     {
+        ReleaseLinkCommands();
         DetachBatchToast();
         InvalidateResourceDocument();
         _tabPermissions.SetDocument(null);
@@ -1659,7 +1681,7 @@ public sealed partial class BrowserTabControl : UserControl
 
     private void BrowserTabControl_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        _pointerPopupInBackground = null;
+        _pointerPopupTarget = null;
         if (_isDisposed) return;
         if (_nativeFindDispatching && (e.Key is VirtualKey.F or VirtualKey.F3)) return;
 
@@ -1855,7 +1877,6 @@ public sealed partial class BrowserTabControl : UserControl
         PrivacySections.SelectedItem = PermissionsSection;
         PrivacySections.SelectionChanged += PrivacySections_SelectionChanged;
         CookieListView.ItemsSource = _filteredCookies;
-        HistoryListView.ItemsSource = _sessionHistory;
         SessionStateText.Text = _isInitialized ? "浏览器已启动" : "尚未打开网页";
         HubStatusText.Text = _hubStatus;
         LoadPermissionSettings();
@@ -1873,7 +1894,7 @@ public sealed partial class BrowserTabControl : UserControl
         EnsurePrivacyContent();
         await RefreshCookiesAsync();
         bool ok = lazy && HasPrivacyUi && ReferenceEquals(panel, PrivacyContent) &&
-            ReferenceEquals(CookieListView.ItemsSource, _filteredCookies) && ReferenceEquals(HistoryListView.ItemsSource, _sessionHistory) &&
+            ReferenceEquals(CookieListView.ItemsSource, _filteredCookies) && HistoryListView.ItemsSource == null &&
             policy == (cfg.BlockCamera, cfg.BlockMicrophone, cfg.BlockGeolocation, cfg.BlockNotifications);
         SmokeTest.Report("browser: deferred privacy loads once, binds lists, preserves policy=" + ok);
         // Exercise real flyout opening so deferred controls are instantiated by
@@ -2151,9 +2172,9 @@ public sealed partial class BrowserTabControl : UserControl
 
     #region History (volatile, in-memory)
 
-    private void HistoryNavigate_Click(object sender, RoutedEventArgs e)
+    private void HistoryListView_ItemClick(object sender, ItemClickEventArgs e)
     {
-        if ((sender as FrameworkElement)?.Tag is HistorySessionItem item && !string.IsNullOrEmpty(item.Url))
+        if (e.ClickedItem is HistorySessionItem item && !string.IsNullOrEmpty(item.Url))
         {
             NavigateToText(item.Url);
             PrivacyFlyout.Hide();
@@ -2415,7 +2436,7 @@ public sealed partial class BrowserTabControl : UserControl
             return;
         }
         bool alt = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-        if (alt) NewTabRequested?.Invoke(uri.AbsoluteUri, false);
+        if (alt) OpenBrowserLink(uri.AbsoluteUri, BrowserOpening.NewTab);
         else { _focusPageAfterNavigation = true; NavigateTo(uri); }
     }
 
@@ -2600,7 +2621,7 @@ public sealed partial class BrowserTabControl : UserControl
     {
         if (_isDisposed || !(string.Equals(args.Uri, "about:blank", StringComparison.OrdinalIgnoreCase) || TryCreateWebUri(args.Uri, out _)))
         { args.Cancel = true; return; }
-        _pointerPopupInBackground = null;
+        _pointerPopupTarget = null;
         InvalidateResourceDocument();
         _imageDocumentId = args.NavigationId;
         _contextImageDocument = _contextImageSource = _readerTicket = null;
@@ -2765,9 +2786,10 @@ public sealed partial class BrowserTabControl : UserControl
             UiMotion.SetVisible(CookieEmptyNotice, _filteredCookies.Count == 0, MotionCue.Fade);
         }
 
-        if (HistoryEmptyNotice != null)
+        if (_historySearchActive && HistoryEmptyNotice != null)
         {
-            UiMotion.SetVisible(HistoryEmptyNotice, HistoryListView.Items.Count == 0, MotionCue.Fade);
+            bool empty = string.IsNullOrWhiteSpace(HistorySearchBox.Text) ? _sessionHistory.Count == 0 : HistoryListView.Items.Count == 0;
+            UiMotion.SetVisible(HistoryEmptyNotice, empty, MotionCue.Fade);
         }
     }
 

@@ -72,40 +72,64 @@ public sealed partial class BrowserTabControl
         if (_resourcePane != null || !CanPickPageResources || _isBrowserFullScreen) return;
         if (SettingsService.Instance.ActiveBookmarkSession?.RailExpanded == true) CloseBookmarkPane();
         var token = ResourceDocumentToken;
-        bool Current() => !token.IsCancellationRequested && CanPickPageResources;
+        BrowserResourcePicker? pane = null;
+        bool Current() => pane != null && ReferenceEquals(_resourcePane, pane) && !token.IsCancellationRequested && CanPickPageResources;
         bool Save(IReadOnlyList<BrowserPageResource> selected)
         {
             if (!Current() || selected.Count == 0) return false;
             QueuePageResources(selected);
             return true;
         }
-        _resourcePane = new BrowserResourcePicker((limit, ct) => DiscoverPageResourcesAsync(ct, limit: limit), Current, token,
+        _resourcePane = pane = new BrowserResourcePicker((limit, ct) => DiscoverPageResourcesAsync(ct, limit: limit), Current, token,
             Save, () => CloseResourcePane(restoreFocus: true), (resource, ct) => resource.GetPreviewAsync(ct));
         UpdateResourcePaneSize();
         ResourcePaneHost.Child = _resourcePane;
-        ResourcePaneHost.Visibility = Visibility.Visible;
-        UiMotion.Reveal(_resourcePane, Grid.GetRow(ResourcePaneHost) == 1 ? MotionCue.FromBelow : MotionCue.Drawer);
+        UiMotion.SetOverlayVisible(ResourcePaneHost, true, ResourcePaneCue);
         UpdateResourceWatch();
     }
 
+    private MotionCue ResourcePaneCue => Grid.GetRow(ResourcePaneHost) == 1 ? MotionCue.FromBelow : MotionCue.Drawer;
+
     private void CloseResourcePane(bool restoreFocus = false)
     {
-        if (_resourcePane is not { } pane) return;
+        if (ResourcePaneHost?.Child is not BrowserResourcePicker pane) return;
         _resourcePane = null;
         StopResourceWatch();
-        pane.Release();
-        ResourcePaneHost.Visibility = Visibility.Collapsed;
+        if (restoreFocus && IsForegroundTab && IsLoaded)
+        {
+            // Stop scanning and return focus now. Closing the document or locking
+            // the workspace can still interrupt the visual and release it immediately.
+            pane.Suspend();
+            ResourceButton.Focus(FocusState.Programmatic);
+            UiMotion.SetOverlayVisible(ResourcePaneHost, false, ResourcePaneCue);
+            _ = ReleaseResourcePaneAfterDismissalAsync(pane);
+            return;
+        }
+        UiMotion.SetVisible(ResourcePaneHost, false);
         ResourcePaneHost.Child = null;
-        if (restoreFocus && IsForegroundTab && IsLoaded) ResourceButton.Focus(FocusState.Programmatic);
+        pane.Release();
     }
 
-    private void BrowserBody_SizeChanged(object sender, SizeChangedEventArgs args) => UpdateResourcePaneSize();
+    private async Task ReleaseResourcePaneAfterDismissalAsync(BrowserResourcePicker pane)
+    {
+        await UiMotion.ObserveTransitionAsync(ResourcePaneHost);
+        if (_resourcePane == null && ReferenceEquals(ResourcePaneHost.Child, pane))
+            ResourcePaneHost.Child = null;
+        pane.Release();
+    }
+
+    private void BrowserBody_SizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        FindBar.Width = Math.Clamp(args.NewSize.Width - FindBar.Margin.Left - FindBar.Margin.Right, 0, 446);
+        UpdateResourcePaneSize();
+    }
 
     private void UpdateResourcePaneSize()
     {
         if (_resourcePane == null) return;
         double width = BrowserBody.ActualWidth, height = BrowserBody.ActualHeight;
         bool below = width < 700;
+        if (Grid.GetRow(ResourcePaneHost) != (below ? 1 : 0)) UiMotion.Reset(ResourcePaneHost);
         Grid.SetColumn(ResourcePaneHost, below ? 0 : 1);
         Grid.SetRow(ResourcePaneHost, below ? 1 : 0);
         ResourcePaneHost.Width = below ? double.NaN : Math.Clamp(width * .38, 342, 460);

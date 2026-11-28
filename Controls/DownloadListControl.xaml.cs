@@ -36,7 +36,6 @@ public sealed partial class DownloadListControl : UserControl
             var latest = BrowserDownloads.Batches.FirstOrDefault();
             BatchSelector.SelectedItem = latest != null && BrowserDownloads.Items.FirstOrDefault() is { } first && latest.Contains(first) ? latest : null;
             SelectBatch(BatchSelector.SelectedItem as BrowserDownloadBatch);
-            UpdateEmpty();
             UpdateQueue();
         };
         Unloaded += (_, _) => Detach();
@@ -59,10 +58,8 @@ public sealed partial class DownloadListControl : UserControl
 
     private void BatchesChanged(object? sender, NotifyCollectionChangedEventArgs args)
     {
-        if (args.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move &&
-            args.NewStartingIndex == 0 && args.NewItems?[0] is BrowserDownloadBatch added)
-            BatchSelector.SelectedItem = added;
-        else if (_batch is { IsCurrent: false })
+        // A receipt arriving from another tab must not replace the list the user is reading.
+        if (_batch is { IsCurrent: false })
             BatchSelector.SelectedItem = null;
         SelectBatch(BatchSelector.SelectedItem as BrowserDownloadBatch);
     }

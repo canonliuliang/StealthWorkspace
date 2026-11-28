@@ -17,6 +17,7 @@
                     <SolidColorBrush x:Key="StealthCanvasBrush" Color="#F3F6F5" />
                     <SolidColorBrush x:Key="StealthSurfaceBrush" Color="#FAFCFB" />
                     <SolidColorBrush x:Key="StealthBrandBrush" Color="#096F59" />
+                    <SolidColorBrush x:Key="StealthOnBrandBrush" Color="#FFFFFF" />
                     <SolidColorBrush x:Key="StealthBrandSubtleBrush" Color="#E1F2EC" />
                     <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="#F3F6F5" />
                     <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#FFFFFF" />
@@ -36,6 +37,7 @@
                     <SolidColorBrush x:Key="StealthCanvasBrush" Color="#111918" />
                     <SolidColorBrush x:Key="StealthSurfaceBrush" Color="#17211F" />
                     <SolidColorBrush x:Key="StealthBrandBrush" Color="#78DCC5" />
+                    <SolidColorBrush x:Key="StealthOnBrandBrush" Color="#102820" />
                     <SolidColorBrush x:Key="StealthBrandSubtleBrush" Color="#233F36" />
                     <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="#111918" />
                     <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#1C2724" />
@@ -55,6 +57,7 @@
                     <SolidColorBrush x:Key="StealthCanvasBrush" Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="StealthSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="StealthBrandBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="StealthOnBrandBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
                     <SolidColorBrush x:Key="StealthBrandSubtleBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
@@ -75,8 +78,21 @@
             <Thickness x:Key="WorkspacePagePadding">24</Thickness>
             <Thickness x:Key="WorkspaceNarrowPadding">16</Thickness>
             <x:Double x:Key="WorkspaceContentMaxWidth">960</x:Double>
+            <!-- Native TabView measures Equal-width tabs using application-scoped bounds. -->
+            <x:Double x:Key="TabViewItemMinWidth">132</x:Double>
+            <x:Double x:Key="TabViewItemMaxWidth">256</x:Double>
             <x:Double x:Key="ToolbarIconSize">14</x:Double>
             <x:Double x:Key="AuxiliaryIconSize">12</x:Double>
+            <!-- The original aperture artwork shares geometry across the lock, browser and About surfaces. -->
+            <ControlTemplate x:Key="WorkspaceBrandTemplate" TargetType="ContentControl">
+                <Viewbox>
+                    <Border Width="56" Height="56" CornerRadius="14" Background="{ThemeResource StealthBrandBrush}">
+                        <Path Width="29" Height="34" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+                              Fill="{ThemeResource StealthOnBrandBrush}"
+                              Data="M320 224H704Q752 224 752 272V368H416V480H272V272Q272 224 320 224Z M704 800H320Q272 800 272 752V656H608V544H752V752Q752 800 704 800Z"/>
+                    </Border>
+                </Viewbox>
+            </ControlTemplate>
             <Style x:Key="DestructiveButtonStyle" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
                 <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
             </Style>

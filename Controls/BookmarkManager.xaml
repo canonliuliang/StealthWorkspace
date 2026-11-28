@@ -65,7 +65,10 @@
                     <DataTemplate x:DataType="local:BookmarkManagerEntry">
                         <Grid ColumnSpacing="9" Background="Transparent" Tag="{x:Bind}" PointerPressed="Row_PointerPressed" ToolTipService.ToolTip="{x:Bind Hint}" AutomationProperties.HelpText="{x:Bind Hint}">
                             <Grid.ContextFlyout><MenuFlyout>
+                                <MenuFlyoutItem Text="在新窗口打开链接" Tag="{x:Bind}" Click="NewWindow_Click" Visibility="{x:Bind LinkActionVisibility}"/>
                                 <MenuFlyoutItem Text="在新标签页打开" Tag="{x:Bind}" Click="NewTab_Click" Visibility="{x:Bind LinkActionVisibility}"/>
+                                <MenuFlyoutItem Text="在当前标签页打开" Tag="{x:Bind}" Click="CurrentTab_Click" Visibility="{x:Bind LinkActionVisibility}"/>
+                                <MenuFlyoutSeparator Visibility="{x:Bind LinkActionVisibility}"/>
                                 <MenuFlyoutItem Text="编辑或移动…" Tag="{x:Bind}" Click="Edit_Click"/>
                                 <MenuFlyoutItem Text="删除…" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Tag="{x:Bind}" Click="Remove_Click"/>
                             </MenuFlyout></Grid.ContextFlyout>

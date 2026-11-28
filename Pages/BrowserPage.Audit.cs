@@ -9,6 +9,18 @@ public sealed partial class BrowserPage
 {
     internal async Task RunBrowserAuditAsync()
     {
+        if (Environment.GetCommandLineArgs().Contains("--browser-opening-audit"))
+        {
+            await CheckBrowserOpeningAsync();
+            SmokeTest.Report("browser opening audit complete");
+            return;
+        }
+        if (Environment.GetCommandLineArgs().Contains("--motion-audit"))
+        {
+            await (SmokeSelectedTab ?? throw new InvalidOperationException("Missing motion test tab")).CheckWorkspaceMotionAsync();
+            SmokeTest.Report("workspace motion audit complete");
+            return;
+        }
         if (Environment.GetCommandLineArgs().Contains("--group-performance"))
         {
             await CheckGroupPerformanceAsync(Environment.GetCommandLineArgs().Contains("--eager-group-baseline"));

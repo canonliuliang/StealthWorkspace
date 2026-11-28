@@ -62,6 +62,8 @@ public sealed partial class SettingsPage : Page
         LockOnMinimizeToggle.IsOn = cfg.LockOnMinimize;
         LockOnSystemToggle.IsOn = cfg.LockOnSystemSessionEnd;
         StartPageCombo.SelectedIndex = cfg.DefaultStartPage switch { "vault" => 1, "player" => 2, "cleaner" => 3, _ => 0 };
+        BookmarkDestinationCombo.SelectedIndex = cfg.BookmarkDestination switch { "current" => 1, "window" => 2, _ => 0 };
+        NewTabFocusCombo.SelectedIndex = cfg.ActivateNewBrowserTabs ? 1 : 0;
 
         ShredPassesCombo.SelectedIndex = cfg.ShredPasses switch
         {
@@ -623,6 +625,15 @@ public sealed partial class SettingsPage : Page
         var settings = SettingsService.Instance.Data;
         settings.EncryptBrowserDownloads = EncryptDownloadsToggle.IsOn;
         settings.RememberDownloadSite = DownloadSiteToggle.IsOn;
+        SavePreferences();
+    }
+
+    private void BrowserOpening_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_isLoaded) return;
+        var settings = SettingsService.Instance.Data;
+        settings.BookmarkDestination = BookmarkDestinationCombo.SelectedIndex switch { 1 => "current", 2 => "window", _ => "tab" };
+        settings.ActivateNewBrowserTabs = NewTabFocusCombo.SelectedIndex == 1;
         SavePreferences();
     }
 

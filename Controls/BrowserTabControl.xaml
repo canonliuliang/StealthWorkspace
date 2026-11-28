@@ -8,13 +8,13 @@
     mc:Ignorable="d">
 
     <UserControl.Resources>
-        <DataTemplate x:Key="AddressSuggestionTemplate">
+        <DataTemplate x:Key="AddressSuggestionTemplate" xmlns:models="using:StealthWorkspace.Models" x:DataType="models:BrowserAddressSuggestion">
             <Grid ColumnSpacing="10" Padding="0,5">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="20" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                <FontIcon Glyph="{Binding Glyph}" FontSize="{StaticResource ToolbarIconSize}" VerticalAlignment="Center" />
+                <FontIcon Glyph="{x:Bind Glyph}" FontSize="{StaticResource ToolbarIconSize}" VerticalAlignment="Center" />
                 <StackPanel Grid.Column="1" Spacing="2">
-                    <TextBlock Text="{Binding Title}" FontSize="14" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{x:Bind Title}" FontSize="14" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{x:Bind Detail}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </Grid>
         </DataTemplate>
@@ -323,9 +323,10 @@
                                                     <RowDefinition Height="Auto" />
                                                 </Grid.RowDefinitions>
 
-                                                <TextBox x:Name="HistorySearchBox" PlaceholderText="搜索本次会话的标题或网址" AutomationProperties.Name="搜索本次会话历史" TextChanged="HistorySearchBox_TextChanged" KeyDown="HistorySearchBox_KeyDown" />
+                                                <TextBox x:Name="HistorySearchBox" PlaceholderText="搜索本次会话的标题或网址" AutomationProperties.Name="搜索本次会话历史" TextChanged="HistorySearchBox_TextChanged" PreviewKeyDown="HistorySearchBox_KeyDown" />
                                                 <Grid Grid.Row="1">
-                                                    <ListView x:Name="HistoryListView"
+                                                    <ListView x:Name="HistoryListView" IsItemClickEnabled="True" ItemClick="HistoryListView_ItemClick"
+                                                              HorizontalContentAlignment="Stretch" AutomationProperties.Name="本次会话历史记录"
                                                               SelectionMode="None"
                                                               Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                                               BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
@@ -346,9 +347,6 @@
                                                                         </StackPanel>
                                                                         <TextBlock Grid.Column="1" Text="{Binding FormattedTime}" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" VerticalAlignment="Center" />
                                                                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="1">
-                                                                            <Button AutomationProperties.Name="打开" Click="HistoryNavigate_Click" Tag="{Binding}" Style="{ThemeResource SubtleButtonStyle}" ToolTipService.ToolTip="打开" Width="32" Height="32" Padding="0">
-                                                                                <FontIcon Glyph="&#xE751;" FontSize="{StaticResource AuxiliaryIconSize}" />
-                                                                            </Button>
                                                                             <Button AutomationProperties.Name="删除" Click="HistoryDelete_Click" Tag="{Binding}" Style="{StaticResource DestructiveButtonStyle}" ToolTipService.ToolTip="删除" Width="32" Height="32" Padding="0">
                                                                                 <FontIcon Glyph="&#xE74D;" FontSize="{StaticResource AuxiliaryIconSize}" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
                                                                             </Button>
@@ -382,6 +380,7 @@
                         <AutoSuggestBox x:Name="UrlTextBox"
                                  Grid.Column="1"
                                  PlaceholderText="搜索或输入网址"
+                                 ToolTipService.ToolTip="输入网址或搜索词，输入 @标签 或 @tabs 查找此窗口的标签"
                                  AutomationProperties.Name="地址栏"
                                  KeyDown="UrlTextBox_KeyDown"
                                  GotFocus="UrlTextBox_GotFocus"
@@ -436,6 +435,7 @@
                     <Button.Flyout>
                         <Flyout x:Name="MoreActionsFlyout" Placement="BottomEdgeAlignedRight" Opening="MoreActionsFlyout_Opening" Closed="MoreActionsFlyout_Closed">
                             <StackPanel x:Name="MoreActionsContent" x:Load="False" Width="248" Spacing="2">
+                                <Button Content="新建独立窗口" Click="NewBrowserWindow_Click" ToolTipService.ToolTip="新建独立窗口 (Ctrl+N)" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Style="{ThemeResource SubtleButtonStyle}"/>
                                 <Grid x:Name="ZoomMenuRow" ColumnSpacing="6" Padding="8,2,2,2">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                     <TextBlock x:Name="ZoomMenuLabel" Text="网页缩放" VerticalAlignment="Center" />
@@ -484,20 +484,20 @@
 
         <!-- Floating In-Page Find Bar (Ctrl + F - Item 12) -->
         <Border x:Name="FindBar"
-                Grid.Row="2" Canvas.ZIndex="2" MaxWidth="620" HorizontalAlignment="Stretch" VerticalAlignment="Top" Margin="8,4"
+                Grid.Row="2" Canvas.ZIndex="2" Width="446" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8,4"
                 CornerRadius="{StaticResource ControlCornerRadius}"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1"
                 Padding="10,4"
                 Visibility="Collapsed">
-            <Grid ColumnSpacing="8">
+            <Grid ColumnSpacing="4">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
@@ -519,7 +519,7 @@
                 </Button>
                 <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                     <ToggleButton x:Name="FindCaseToggle" Content="Aa" AutomationProperties.Name="区分大小写" ToolTipService.ToolTip="区分大小写" Checked="FindCaseToggle_Changed" Unchecked="FindCaseToggle_Changed" Padding="6,2" />
-                    <TextBlock x:Name="FindStatusText" Text="" MinWidth="60" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                    <TextBlock x:Name="FindStatusText" Text="" MaxWidth="92" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
                 </StackPanel>
                 <Button MinWidth="32" MinHeight="32" AutomationProperties.Name="关闭 (Esc)" Grid.Column="5" Click="CloseFindBar_Click" Style="{ThemeResource SubtleButtonStyle}" ToolTipService.ToolTip="关闭 (Esc)" Padding="5,3">
                     <FontIcon Glyph="&#xE711;" FontSize="{StaticResource AuxiliaryIconSize}" />
@@ -559,7 +559,7 @@
                               HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
                     <Grid>
                         <StackPanel x:Name="StartContent" Margin="24" Spacing="16" VerticalAlignment="Center" HorizontalAlignment="Center">
-                            <Image Source="ms-appx:///Assets/AppIcon.png" Width="48" Height="48" AutomationProperties.AccessibilityView="Raw" />
+                            <ContentControl Template="{StaticResource WorkspaceBrandTemplate}" Width="48" Height="48" IsTabStop="False" AutomationProperties.AccessibilityView="Raw" />
                             <TextBlock Text="新标签页" Style="{StaticResource StealthPageTitleStyle}" HorizontalAlignment="Center" />
                             <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
                                 <Button x:Name="SearchHomeBtn" Click="HomeBtn_Click" AutomationProperties.Name="打开搜索引擎首页">

@@ -7,9 +7,18 @@ param(
     [ValidateRange(5,100)][int]$Pairs = 20,
     [ValidateRange(0,100)][double]$MedianTolerancePercent = 5,
     [ValidateRange(0,100)][double]$TailTolerancePercent = 10,
-    [ValidateRange(0,100)][double]$MemoryTolerancePercent = 5
+    [ValidateRange(0,100)][double]$MemoryTolerancePercent = 5,
+    [switch]$Competition
 )
 $ErrorActionPreference = 'Stop'
+$pollMs = 15
+if ($Competition) {
+    if ($Pairs -lt 20) { throw 'Competition measurements need at least 20 pairs to report the slowest 5 percent.' }
+    $pollMs = 5
+    $MedianTolerancePercent = [Math]::Min($MedianTolerancePercent,3)
+    $TailTolerancePercent = [Math]::Min($TailTolerancePercent,6)
+    $MemoryTolerancePercent = [Math]::Min($MemoryTolerancePercent,3)
+}
 if (!('StealthBench.SystemTimes' -as [type])) {
     Add-Type -Namespace StealthBench -Name SystemTimes -MemberDefinition @"
 [System.Runtime.InteropServices.DllImport("kernel32.dll")]
@@ -58,7 +67,7 @@ function Measure-Startup([string]$build, [int]$pair) {
             if ($null -eq $ready -and $process.MainWindowHandle -ne 0) {
                 $ready = [Math]::Round($clock.Elapsed.TotalMilliseconds,1)
             }
-            $null = $process.WaitForExit(15)
+            $null = $process.WaitForExit($pollMs)
         }
         if (!$process.HasExited) { $null = $process.CloseMainWindow(); if (!$process.WaitForExit(5000)) { $process.Kill() }; throw 'Isolated startup timed out.' }
         $log = $output.GetAwaiter().GetResult()
@@ -109,6 +118,10 @@ if (@($loadedStats | Where-Object { $_ }).Count -eq 2) {
     $specs += @{Metric='LockPageLoadedP50Ms';Field='LockPageLoadedMs';Quantile=.50;Tolerance=$MedianTolerancePercent}
     $specs += @{Metric='LockPageLoadedP95Ms';Field='LockPageLoadedMs';Quantile=.95;Tolerance=$TailTolerancePercent}
 }
+if ($Competition) {
+    if (@($loadedStats | Where-Object { $_ }).Count -ne 2) { throw 'Competition comparison requires a lock-page timing from both packages for every pair.' }
+    $specs += @{Metric='PeakWorkingSetP95MiB';Field='PeakWorkingSetMiB';Quantile=.95;Tolerance=$MemoryTolerancePercent}
+}
 $metrics = foreach ($spec in $specs) {
     $field = $spec.Field
     $old = Quantile ($reference | ForEach-Object { $_.$field }) $spec.Quantile
@@ -122,7 +135,8 @@ $os = Get-CimInstance Win32_OperatingSystem
 $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
 $machine = Get-CimInstance Win32_ComputerSystem
 [ordered]@{ Passed=$passed; Pairs=$Pairs; FinishedUtc=[DateTime]::UtcNow.ToString('o');
-    Scope='New process and empty synthetic vault, warm filesystem. Start to first observed main window (15 ms polling). The package independently confirms a loaded visible lock page and clean shutdown. Peak app-process working set sampled through shutdown.';
+    Competition=[bool]$Competition; WindowPollingMs=$pollMs;
+    Scope='New process and empty synthetic vault, warm filesystem. Start to first observed main window. The package independently confirms a loaded visible lock page and clean shutdown. Peak app-process working set sampled through shutdown.';
     OS=$os.Caption; OSBuild=$os.BuildNumber; CPU=$cpu.Name; Model=$machine.Model; LogicalProcessors=$machine.NumberOfLogicalProcessors; MemoryBytes=$machine.TotalPhysicalMemory;
     Baseline=$packages.Baseline; Candidate=$packages.Candidate; LockPageLoaded=$loadedStats; Metrics=$metrics } |
     ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $root 'results.json')

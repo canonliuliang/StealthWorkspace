@@ -7,7 +7,9 @@ namespace StealthWorkspace.Pages;
 
 public sealed partial class BrowserPage
 {
-    private async void TabGroups_Click(object sender, RoutedEventArgs args)
+    private async void TabGroups_Click(object sender, RoutedEventArgs args) => await ShowTabGroupsAsync(saveOnly: false);
+
+    private async Task ShowTabGroupsAsync(bool saveOnly)
     {
         var settings = SettingsService.Instance;
         var session = settings.PersonalBookmarkSession;
@@ -16,7 +18,7 @@ public sealed partial class BrowserPage
             ReferenceEquals(session, settings.PersonalBookmarkSession);
         TabListFlyout.Hide();
         var library = settings.GetBookmarkLibrary();
-        var groups = library.Folders.Where(f => f.IsTabGroup).OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        var groups = saveOnly ? [] : library.Folders.Where(f => f.IsTabGroup).OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
         if (groups.Length > 0)
         {
             var picker = new ComboBox { Header = "已保存的标签组", ItemsSource = groups, SelectedIndex = 0,

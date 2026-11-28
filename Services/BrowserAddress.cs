@@ -58,13 +58,13 @@ internal static class BrowserAddress
                 (scheme.StartsWith("ms-", StringComparison.OrdinalIgnoreCase) && Uri.CheckSchemeName(scheme))) return null;
             // A mistyped host or port does not make a pasted password safe to search.
             int at = text.IndexOf('@', schemeEnd + 1);
-            if (at > schemeEnd && !text.AsSpan(0, at).ContainsAny('/', '?', '#') && !text.Any(char.IsWhiteSpace))
+            if (at > schemeEnd && !text.AsSpan(0, at).ContainsAny('/', '?', '#') && !ContainsWhitespace(text))
                 return null;
         }
 
         // Uri accepts shorthand/octal/hex IPv4 ("9" becomes 0.0.0.9). In an
         // omnibox, numbers and decimal/version strings are usually search terms.
-        if (!text.Any(char.IsWhiteSpace) && Uri.TryCreate("http://" + text, UriKind.Absolute, out var address) &&
+        if (!ContainsWhitespace(text) && Uri.TryCreate("http://" + text, UriKind.Absolute, out var address) &&
             !string.IsNullOrEmpty(address.Host) && string.IsNullOrEmpty(address.UserInfo))
         {
             int end = text.AsSpan().IndexOfAny('/', '?', '#');
@@ -85,6 +85,13 @@ internal static class BrowserAddress
 
         isSearch = true;
         return WebUri(searchUrl(text));
+    }
+
+    private static bool ContainsWhitespace(string text)
+    {
+        foreach (char c in text)
+            if (char.IsWhiteSpace(c)) return true;
+        return false;
     }
 
     private static bool IsDottedIPv4(string host)

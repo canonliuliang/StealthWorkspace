@@ -26,14 +26,20 @@ internal static class WorkspaceDialogs
     internal static async Task<ContentDialogResult> ShowAsync(ContentDialog dialog, Func<bool>? canShowAfterClosing = null)
     {
         long generation = _privacyGeneration;
-        var page = MainWindow.Current?.CurrentPage;
+        object? OwnerPage() => (object?)BrowserWindow.ForRoot(dialog.XamlRoot)?.Page ?? MainWindow.Current?.CurrentPage;
+        var page = OwnerPage();
         bool StillCurrent() => generation == _privacyGeneration && MainWindow.Current?.IsPrivacyCoverVisible != true &&
-            ReferenceEquals(page, MainWindow.Current?.CurrentPage) && canShowAfterClosing?.Invoke() != false;
+            ReferenceEquals(page, OwnerPage()) && canShowAfterClosing?.Invoke() != false;
         while (Active.FirstOrDefault(p => !p.Dismissed) is { } previous)
         {
             // A closing dialog can already be absent from the visual tree while WinUI
             // still owns its modal slot. Preserve a new, valid request during that gap.
             if (!StillCurrent()) return ContentDialogResult.None;
+            if (!ReferenceEquals(previous.Dialog.XamlRoot, dialog.XamlRoot))
+            {
+                await previous.Released.Task;
+                continue;
+            }
             if (!previous.Closing)
             {
                 IndicateActiveDialog(previous.Dialog);
@@ -85,7 +91,6 @@ internal static class WorkspaceDialogs
         if (dialog.FocusState == FocusState.Unfocused && dialog.XamlRoot != null &&
             Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(dialog.XamlRoot) == null)
             dialog.Focus(FocusState.Programmatic);
-        UiMotion.Reveal(dialog, MotionCue.Fade);
         FrameworkElementAutomationPeer.CreatePeerForElement(dialog)?.RaiseNotificationEvent(
             AutomationNotificationKind.ActionAborted, AutomationNotificationProcessing.MostRecent,
             "请先处理当前对话框。", "workspace-dialog");
@@ -95,7 +100,17 @@ internal static class WorkspaceDialogs
     {
         _privacyGeneration++;
         WorkspaceNativeDialogs.DismissForPrivacy(MainWindow.CurrentHandle);
-        foreach (var presentation in Active.ToArray())
+        Dismiss(Active.ToArray());
+    }
+
+    internal static void DismissRoot(XamlRoot? root)
+    {
+        if (root != null) Dismiss(Active.Where(p => ReferenceEquals(root, p.Dialog.XamlRoot)).ToArray());
+    }
+
+    private static void Dismiss(IEnumerable<Presentation> presentations)
+    {
+        foreach (var presentation in presentations)
         {
             presentation.Dismissed = true;
             var dialog = presentation.Dialog;

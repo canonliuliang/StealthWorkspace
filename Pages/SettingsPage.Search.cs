@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
+using StealthWorkspace.Services;
 
 namespace StealthWorkspace.Pages;
 
@@ -33,7 +34,7 @@ public sealed partial class SettingsPage
         string label => label,
         TextBlock text => text.Text,
         ToggleSwitch toggle => string.Join(" ", new[] { toggle.Header, toggle.OnContent, toggle.OffContent }.Select(ReadControlText)),
-        ComboBox combo => string.Join(" ", combo.Items.Select(ReadControlText)),
+        ComboBox combo => string.Join(" ", combo.Items.Select(ReadControlText).Prepend(ReadControlText(combo.Header))),
         Panel panel => string.Join(" ", panel.Children.Select(ReadControlText)),
         Border border => ReadControlText(border.Child),
         ContentControl control => ReadControlText(control.Content),
@@ -90,6 +91,6 @@ public sealed partial class SettingsPage
             matches += visible;
         }
         SettingsMatches.Text = matches > 0 ? $"找到 {matches} 项设置" : "没有匹配的设置，请换一个关键词。";
-        SettingsMatches.Visibility = query.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UiMotion.SetVisible(SettingsMatches, query.Length > 0, MotionCue.Fade);
     }
 }

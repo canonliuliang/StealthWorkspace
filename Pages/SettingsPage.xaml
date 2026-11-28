@@ -20,7 +20,7 @@
               AutomationProperties.Name="关于 Stealth" Click="OpenAbout_Click" Padding="16,10">
         <Grid ColumnSpacing="12">
           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <Image Source="ms-appx:///Assets/AppIcon.png" Width="34" Height="34" AutomationProperties.AccessibilityView="Raw"/>
+          <ContentControl Template="{StaticResource WorkspaceBrandTemplate}" Width="34" Height="34" IsTabStop="False" AutomationProperties.AccessibilityView="Raw" />
           <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
             <TextBlock Text="关于 Stealth" Style="{ThemeResource BodyStrongTextBlockStyle}"/>
             <TextBlock x:Name="SettingsAboutVersion" Style="{StaticResource StealthCaptionStyle}" TextWrapping="Wrap"/>
@@ -265,6 +265,15 @@
                 <ComboBoxItem Content="媒体库" />
                 <ComboBoxItem Content="播放器" />
                 <ComboBoxItem Content="痕迹清理" />
+              </ComboBox>
+              <ComboBox x:Name="BookmarkDestinationCombo" Header="点击收藏链接时" SelectionChanged="BrowserOpening_Changed" HorizontalAlignment="Stretch" MaxWidth="480">
+                <ComboBoxItem Content="在新标签页打开"/>
+                <ComboBoxItem Content="在当前标签页打开"/>
+                <ComboBoxItem Content="在独立窗口打开"/>
+              </ComboBox>
+              <ComboBox x:Name="NewTabFocusCombo" Header="从链接打开新标签页时" SelectionChanged="BrowserOpening_Changed" HorizontalAlignment="Stretch" MaxWidth="480">
+                <ComboBoxItem Content="留在当前页，后台打开"/>
+                <ComboBoxItem Content="立即切换到新标签页"/>
               </ComboBox>
             </StackPanel>
           </Border>

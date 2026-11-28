@@ -7,8 +7,9 @@ namespace StealthWorkspace.Services;
 internal static class WorkspaceNativeDialogs
 {
     // Window commands, registration and picker continuations run on the workspace UI thread.
-    private sealed class Picker
+    private sealed class Picker(nint owner)
     {
+        internal nint Owner { get; } = owner;
         internal IAsyncInfo? Operation;
         internal readonly TaskCompletionSource Revoked = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
@@ -16,10 +17,10 @@ internal static class WorkspaceNativeDialogs
     private static readonly List<Picker> Active = new();
     private static long _generation;
 
-    internal static async Task<T?> PickAsync<T>(Func<IAsyncOperation<T>> start) where T : class
+    internal static async Task<T?> PickAsync<T>(Func<IAsyncOperation<T>> start, nint owner = 0) where T : class
     {
         if (MainWindow.Current == null || MainWindow.Current.IsPrivacyCoverVisible) return null;
-        var picker = new Picker();
+        var picker = new Picker(owner == 0 ? MainWindow.CurrentHandle : owner);
         ++_generation;
         Active.Add(picker);
         async Task<T?> WaitForNativePickerAsync()
@@ -49,7 +50,7 @@ internal static class WorkspaceNativeDialogs
     internal static T? PickWin32<T>(Func<T> show) where T : class
     {
         if (MainWindow.Current == null || MainWindow.Current.IsPrivacyCoverVisible) return null;
-        var picker = new Picker();
+        var picker = new Picker(MainWindow.CurrentHandle);
         ++_generation;
         Active.Add(picker);
         try
@@ -66,6 +67,20 @@ internal static class WorkspaceNativeDialogs
         long generation = ++_generation;
         var pickers = Active.ToArray();
         Active.Clear();
+        foreach (var window in pickers.Select(p => p.Owner).Append(owner).Distinct())
+            Revoke(window, pickers.Where(p => p.Owner == window).ToArray(), generation);
+    }
+
+    internal static void DismissOwned(nint owner)
+    {
+        var pickers = Active.Where(p => p.Owner == owner).ToArray();
+        if (pickers.Length == 0) return;
+        Active.RemoveAll(p => p.Owner == owner);
+        Revoke(owner, pickers, ++_generation);
+    }
+
+    private static void Revoke(nint owner, Picker[] pickers, long generation)
+    {
         foreach (var picker in pickers) picker.Revoked.TrySetResult();
         CloseOwnedNativeDialogs(owner);
         foreach (var picker in pickers) CancelOperation(picker);
@@ -85,7 +100,7 @@ internal static class WorkspaceNativeDialogs
         foreach (int delay in new[] { 40, 100, 250, 500, 1000 })
         {
             await Task.Delay(delay);
-            if (generation != _generation || owner == 0 || MainWindow.CurrentHandle != owner) return;
+            if (generation != _generation || owner == 0 || !IsOurs(owner)) return;
             CloseOwnedNativeDialogs(owner);
         }
     }

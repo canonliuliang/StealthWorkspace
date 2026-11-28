@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using Microsoft.UI.Composition;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
@@ -12,13 +13,50 @@ internal enum MotionCue { Fade, Inline, FromAbove, FromBelow, FromLeft, FromRigh
 
 internal static class UiMotion
 {
+    private const int FeedbackMilliseconds = 83;
+    private const int StepMilliseconds = 167;
+    private const int SurfaceMilliseconds = 250;
+    private static class ReaderSettings
+    {
+        internal static readonly string Json = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            step = StepMilliseconds, dismiss = FeedbackMilliseconds,
+            enterEase = "cubic-bezier(0,0,0,1)", exitEase = "cubic-bezier(1,0,1,1)"
+        });
+    }
+    internal static string ReaderProfile => AnimationsEnabled ? ReaderSettings.Json : "null";
     private static readonly UISettings Settings = new();
     private static readonly ConditionalWeakTable<Compositor, MotionResources> Resources = new();
     private static readonly Dictionary<UIElement, Transition> Running = new();
     internal static bool AnimationsEnabled => Settings.AnimationsEnabled && !SmokeTest.ReduceMotion;
 
-    private sealed class Transition(bool exiting, bool hitTestVisible)
+    private static DispatcherQueue? _uiQueue;
+
+    static UiMotion()
     {
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
+            Settings.AnimationsEnabledChanged += (_, _) => _uiQueue?.TryEnqueue(() =>
+            {
+                // UISettings raises this notification off the XAML thread.
+                if (!AnimationsEnabled) CompleteTransitions();
+            });
+    }
+
+    // The workspace windows share one XAML dispatcher. Apply the latest target state
+    // immediately when Windows disables animations halfway through a transition.
+    internal static void CompleteTransitions()
+    {
+        foreach (var (element, active) in Running.ToArray())
+        {
+            if (active.Exiting) element.Visibility = Visibility.Collapsed;
+            Reset(element);
+        }
+    }
+
+    private sealed class Transition(MotionCue cue, bool exiting, bool translates, bool hitTestVisible)
+    {
+        internal MotionCue Cue { get; } = cue;
+        internal bool Translates { get; } = translates;
         internal bool Exiting { get; } = exiting;
         internal bool HitTestVisible { get; } = hitTestVisible;
         internal TaskCompletionSource? Observer { get; set; }
@@ -38,37 +76,46 @@ internal static class UiMotion
         MotionCue.FromLeft => new(-12, 0, 0),
         MotionCue.FromRight => new(12, 0, 0),
         MotionCue.Drawer => new(20, 0, 0),
-        MotionCue.Page => new(0, 12, 0),
         _ => Vector3.Zero
     };
 
     private sealed class MotionResources(Compositor compositor)
     {
-        private readonly CubicBezierEasingFunction _enter = compositor.CreateCubicBezierEasingFunction(new(.1f, .9f), new(.2f, 1));
-        private readonly CubicBezierEasingFunction _exit = compositor.CreateCubicBezierEasingFunction(new(.7f, 0), new(1, .5f));
-        private readonly Dictionary<(MotionCue, bool), (ScalarKeyFrameAnimation Fade, Vector3KeyFrameAnimation Slide)> _cache = new();
+        private readonly CubicBezierEasingFunction _enter = compositor.CreateCubicBezierEasingFunction(new(0, 0), new(0, 1));
+        private readonly CubicBezierEasingFunction _exit = compositor.CreateCubicBezierEasingFunction(new(1, 0), new(1, 1));
+        private readonly Dictionary<(int, bool), ScalarKeyFrameAnimation> _fades = new();
+        private readonly Dictionary<(MotionCue, bool), Vector3KeyFrameAnimation> _slides = new();
 
-        internal (ScalarKeyFrameAnimation Fade, Vector3KeyFrameAnimation Slide) Get(MotionCue cue, bool exiting)
+        internal void Start(Visual visual, MotionCue cue, bool exiting, bool translates)
         {
-            if (_cache.TryGetValue((cue, exiting), out var pair)) return pair;
             int milliseconds = cue switch
             {
-                MotionCue.Inline or MotionCue.Fade => exiting ? 80 : 120,
-                MotionCue.Drawer => exiting ? 120 : 200,
-                MotionCue.Page => 220,
-                _ => exiting ? 100 : 167
+                MotionCue.Inline or MotionCue.Fade => FeedbackMilliseconds,
+                MotionCue.Page => StepMilliseconds,
+                MotionCue.Drawer => exiting ? StepMilliseconds : SurfaceMilliseconds,
+                _ => exiting ? FeedbackMilliseconds : StepMilliseconds
             };
             var duration = TimeSpan.FromMilliseconds(milliseconds);
             var easing = exiting ? _exit : _enter;
-            var fade = compositor.CreateScalarKeyFrameAnimation();
-            fade.Duration = duration;
-            fade.InsertExpressionKeyFrame(0, "this.StartingValue");
-            fade.InsertKeyFrame(1, exiting ? 0 : 1, easing);
-            var slide = compositor.CreateVector3KeyFrameAnimation();
-            slide.Duration = duration;
-            slide.InsertExpressionKeyFrame(0, "this.StartingValue");
-            slide.InsertKeyFrame(1, exiting ? Offset(cue) * .75f : Vector3.Zero, easing);
-            return _cache[(cue, exiting)] = (fade, slide);
+            if (!_fades.TryGetValue((milliseconds, exiting), out var fade))
+            {
+                fade = compositor.CreateScalarKeyFrameAnimation();
+                fade.Duration = duration;
+                fade.InsertExpressionKeyFrame(0, "this.StartingValue");
+                fade.InsertKeyFrame(1, exiting ? 0 : 1, easing);
+                _fades.Add((milliseconds, exiting), fade);
+            }
+            visual.StartAnimation("Opacity", fade);
+            if (!translates) return;
+            if (!_slides.TryGetValue((cue, exiting), out var slide))
+            {
+                slide = compositor.CreateVector3KeyFrameAnimation();
+                slide.Duration = duration;
+                slide.InsertExpressionKeyFrame(0, "this.StartingValue");
+                slide.InsertKeyFrame(1, exiting ? Offset(cue) * .75f : Vector3.Zero, easing);
+                _slides.Add((cue, exiting), slide);
+            }
+            visual.StartAnimation("Translation", slide);
         }
     }
 
@@ -98,22 +145,30 @@ internal static class UiMotion
 
     private static void Animate(UIElement element, MotionCue cue, bool exiting)
     {
-        if (!AnimationsEnabled) { Reset(element); return; }
-        var visual = ElementCompositionPreview.GetElementVisual(element);
-        ElementCompositionPreview.SetIsTranslationEnabled(element, true);
+        if (!AnimationsEnabled)
+        {
+            if (exiting) element.Visibility = Visibility.Collapsed;
+            Reset(element);
+            return;
+        }
         Running.TryGetValue(element, out var previous);
+        if (previous?.Cue == cue && previous.Exiting == exiting) return;
+        _uiQueue ??= element.DispatcherQueue;
+        bool translates = Offset(cue) != Vector3.Zero || previous?.Translates == true;
+        var visual = ElementCompositionPreview.GetElementVisual(element);
+        if (translates) ElementCompositionPreview.SetIsTranslationEnabled(element, true);
         if (previous == null && !exiting)
         {
-            visual.Opacity = cue == MotionCue.Page ? .2f : cue is MotionCue.Inline or MotionCue.Fade ? .25f : 0;
-            visual.Properties.InsertVector3("Translation", Offset(cue));
+            visual.Opacity = cue is MotionCue.Inline or MotionCue.Fade or MotionCue.Page ? .55f : 0;
+            if (translates) visual.Properties.InsertVector3("Translation", Offset(cue));
         }
-        var active = new Transition(exiting, previous?.HitTestVisible ?? element.IsHitTestVisible);
+        var active = new Transition(cue, exiting, translates, previous?.HitTestVisible ?? element.IsHitTestVisible);
         Running[element] = active;
         element.IsHitTestVisible = !exiting && active.HitTestVisible;
         previous?.Observer?.TrySetResult();
         if (previous == null && element is FrameworkElement owner) owner.Unloaded += OnUnloaded;
 
-        var motion = Resources.GetValue(visual.Compositor, static c => new(c)).Get(cue, exiting);
+        var motion = Resources.GetValue(visual.Compositor, static c => new(c));
         var batch = visual.Compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
         batch.Completed += (_, _) =>
         {
@@ -124,9 +179,8 @@ internal static class UiMotion
             }
             batch.Dispose();
         };
-        // Replacing both animations in the same batch samples their in-flight values.
-        visual.StartAnimation("Opacity", motion.Fade);
-        visual.StartAnimation("Translation", motion.Slide);
+        // A reversal samples in-flight values. A pure fade needs no translation channel.
+        motion.Start(visual, cue, exiting, translates);
         batch.End();
     }
 
@@ -136,9 +190,12 @@ internal static class UiMotion
         if (element is FrameworkElement owner) owner.Unloaded -= OnUnloaded;
         var visual = ElementCompositionPreview.GetElementVisual(element);
         visual.StopAnimation("Opacity");
-        visual.StopAnimation("Translation");
-        visual.Opacity = 1;
-        visual.Properties.InsertVector3("Translation", Vector3.Zero);
+        visual.Opacity = (float)element.Opacity;
+        if (active.Translates)
+        {
+            visual.StopAnimation("Translation");
+            visual.Properties.InsertVector3("Translation", Vector3.Zero);
+        }
         if (active.Exiting) element.IsHitTestVisible = active.HitTestVisible;
         active.Observer?.TrySetResult();
     }

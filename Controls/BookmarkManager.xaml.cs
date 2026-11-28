@@ -38,8 +38,7 @@ public sealed partial class BookmarkManager : UserControl
     internal Action? SaveCurrentPage { get; set; }
     internal Func<Task>? Export { get; set; }
     internal Func<Task>? Import { get; set; }
-    internal Action<string>? OpenUrl { get; set; }
-    internal Action<string, bool>? OpenNewTab { get; set; }
+    internal Action<string, BrowserTarget>? OpenLink { get; set; }
 
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _searchTimer;
     public BookmarkManager()
@@ -56,8 +55,7 @@ public sealed partial class BookmarkManager : UserControl
         _searchTimer.Stop();
         ClosePane = SaveCurrentPage = null;
         Import = Export = null;
-        OpenUrl = null;
-        OpenNewTab = null;
+        OpenLink = null;
     }
 
     internal void ReleaseWorkspace()
@@ -225,8 +223,7 @@ public sealed partial class BookmarkManager : UserControl
         }
         else if (row.Value is BookmarkItem { ContainsLoginInfo: false } link)
         {
-            if (Down(VirtualKey.Control)) OpenNewTab?.Invoke(link.Url, !Down(VirtualKey.Shift));
-            else OpenUrl?.Invoke(link.Url);
+            OpenLink?.Invoke(link.Url, BrowserOpening.Gesture(Down(VirtualKey.Control), Down(VirtualKey.Shift), BrowserOpening.Bookmark));
         }
         else BeginEdit(row.Value);
     }
@@ -240,15 +237,19 @@ public sealed partial class BookmarkManager : UserControl
             !args.GetCurrentPoint(element).Properties.IsMiddleButtonPressed) return;
         args.Handled = true;
         DismissSuccess();
-        OpenNewTab?.Invoke(link.Url, !args.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift));
+        OpenLink?.Invoke(link.Url, BrowserOpening.Gesture(true, args.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift), BrowserOpening.NewTab));
     }
 
-    private void NewTab_Click(object sender, RoutedEventArgs args)
+    private void NewTab_Click(object sender, RoutedEventArgs args) => OpenMenuLink(sender, BrowserOpening.NewTab);
+    private void NewWindow_Click(object sender, RoutedEventArgs args) => OpenMenuLink(sender, BrowserTarget.Window);
+    private void CurrentTab_Click(object sender, RoutedEventArgs args) => OpenMenuLink(sender, BrowserTarget.Current);
+
+    private void OpenMenuLink(object sender, BrowserTarget target)
     {
         if (SessionActive && sender is MenuFlyoutItem { Tag: BookmarkManagerEntry { Value: BookmarkItem { ContainsLoginInfo: false } link } })
         {
             DismissSuccess();
-            OpenNewTab?.Invoke(link.Url, false);
+            OpenLink?.Invoke(link.Url, target);
         }
     }
 

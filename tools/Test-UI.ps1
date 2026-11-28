@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][string]$AppDirectory,
-    [ValidateSet('Smoke','Render','Browser','Menu','Resources','Video','VideoPerformance','TabGroups','TabGroupsBaseline','DownloadCompatibility','Privacy','Experience','About','Soak','Web','Shield','ViewerClose')][string]$Mode = 'Smoke',
+    [ValidateSet('Smoke','Render','Browser','Menu','Resources','Video','VideoPerformance','Motion','TabGroups','TabGroupsBaseline','Opening','DownloadCompatibility','Privacy','Experience','About','Soak','Web','Shield','ViewerClose')][string]$Mode = 'Smoke',
     [string]$OutputDirectory,
     [ValidateSet('Dark','Light')][string]$Theme = 'Dark',
     [ValidateRange(480,2000)][int]$Width = 1100,
@@ -10,6 +10,7 @@ param(
     [switch]$KeepFixtureData,
     [uri]$Url,
     [switch]$CaptureBookmarkWindow,
+    [switch]$CaptureMotionWindow,
     [string]$ShieldBookmarks
 )
 $ErrorActionPreference = 'Stop'
@@ -20,7 +21,7 @@ $app = Get-Item -LiteralPath $AppDirectory
 $appRoot = if ($app.PSIsContainer) { $app.FullName } else { $app.DirectoryName }
 $exe = if ($app.PSIsContainer) { Join-Path $appRoot 'StealthWorkspace.exe' } else { $app.FullName }
 if (!(Test-Path -LiteralPath $exe)) { throw 'Application executable is missing.' }
-if ($Mode -notin 'Shield','ViewerClose','About','Resources','Video','VideoPerformance','TabGroups','TabGroupsBaseline','Privacy','Web' -and (Get-Process StealthWorkspace -ErrorAction SilentlyContinue)) { throw 'Another Stealth window is active during a foreground-sensitive test.' }
+if ($Mode -notin 'Motion','Shield','ViewerClose','About','Resources','Video','VideoPerformance','TabGroups','TabGroupsBaseline','Opening','Privacy','Web' -and (Get-Process StealthWorkspace -ErrorAction SilentlyContinue)) { throw 'Another Stealth window is active during a foreground-sensitive test.' }
 $automaticOutput = !$OutputDirectory
 if ($automaticOutput) { $OutputDirectory = Join-Path $PSScriptRoot ('../artifacts/ui-tests/' + $Mode.ToLowerInvariant() + '-' + [Guid]::NewGuid().ToString('N')) }
 $output = [IO.Path]::GetFullPath($OutputDirectory)
@@ -41,6 +42,7 @@ switch ($Mode) {
     'Shield' { $info.ArgumentList.Add('--shield-visual-audit'); $marker = 'SHIELD VISUAL AUDIT: OK' }
     'Render' { $info.ArgumentList.Add('--browser-render-audit'); $marker = 'RENDER AUDIT: OK' }
     'Browser' { $info.ArgumentList.Add('--browser-audit'); $marker = 'AUDIT RESULT: OK' }
+    'Motion' { $info.ArgumentList.Add('--browser-audit'); $info.ArgumentList.Add('--motion-audit'); $marker = 'workspace motion audit complete' }
     'VideoPerformance' { $info.ArgumentList.Add('--browser-audit'); $info.ArgumentList.Add('--video-performance'); $marker = 'video performance audit complete' }
     'Video' { $info.ArgumentList.Add('--browser-audit'); $info.ArgumentList.Add('--video-download-audit'); $marker = 'video download audit complete' }
     'Resources' { $info.ArgumentList.Add('--browser-audit'); $info.ArgumentList.Add('--resource-audit'); $marker = 'resource audit complete' }
@@ -51,6 +53,7 @@ switch ($Mode) {
         if ($Mode -eq 'TabGroupsBaseline') { $info.ArgumentList.Add('--eager-group-baseline') }
         $marker = 'tab group performance audit complete'
     }
+    'Opening' { $info.ArgumentList.Add('--browser-audit'); $info.ArgumentList.Add('--browser-opening-audit'); $marker = 'browser opening audit complete' }
     'DownloadCompatibility' { $info.ArgumentList.Add('--browser-audit'); $info.ArgumentList.Add('--download-compatibility'); $marker = 'download audit complete' }
     'ViewerClose' {
         foreach ($argument in @('--ui-interactive','--ui-fixture','--resource-fixture','--image-close-fixture')) { $info.ArgumentList.Add($argument) }
@@ -62,7 +65,14 @@ switch ($Mode) {
     'Soak' { $info.ArgumentList.Add('--browser-soak-minutes'); $info.ArgumentList.Add("$SoakMinutes"); $marker = 'SOAK RESULT: OK' }
     'Web' { $info.ArgumentList.Add('--browser-probe-url'); $info.ArgumentList.Add($Url.AbsoluteUri); $marker = 'NETWORK PROBE: completed' }
 }
+if ($CaptureMotionWindow) {
+    if ($Mode -ne 'Motion') { throw 'Capturing the motion window requires the Motion test.' }
+    $winapp = Get-Command winapp -CommandType Application -ErrorAction Stop
+    $info.EnvironmentVariables['STEALTH_TEST_CAPTURE_MOTION_WINDOW'] = '1'
+    $captureStem = 'motion-window'
+}
 if ($CaptureBookmarkWindow) {
+    $captureStem = 'bookmark-window'
     if ($Mode -ne 'Shield' -or $ShieldBookmarks) { throw 'Capturing the reading window requires the interactive Shield bookmark test.' }
     $winapp = Get-Command winapp -CommandType Application -ErrorAction Stop
     $info.EnvironmentVariables['STEALTH_TEST_CAPTURE_BOOKMARK_WINDOW'] = '1'
@@ -79,14 +89,14 @@ while (!$process.WaitForExit(200) -and [datetime]::UtcNow -lt $deadline) {
         $process.Refresh()
         if ($process.MainWindowHandle -ne 0) { $viewerCloseSent = $process.CloseMainWindow() }
     }
-    if ($CaptureBookmarkWindow -and (Test-Path -LiteralPath (Join-Path $output 'bookmark-window.request'))) {
+    if ($captureStem -and (Test-Path -LiteralPath (Join-Path $output "$captureStem.request"))) {
         $process.Refresh()
         if ($process.MainWindowHandle -eq 0 -or $process.MainWindowTitle -notlike '*测试窗口*') { continue }
-        $screenshot = Join-Path $output 'bookmark-window.png'
+        $screenshot = Join-Path $output "$captureStem.png"
         & $winapp.Source ui screenshot -w $process.MainWindowHandle.ToInt64() -o $screenshot
-        if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $screenshot)) { throw 'The native bookmark window could not be captured.' }
-        New-Item -ItemType File -Path (Join-Path $output 'bookmark-window.ready') | Out-Null
-        $CaptureBookmarkWindow = $false
+        if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $screenshot)) { throw "The native test window could not be captured ($captureStem)." }
+        New-Item -ItemType File -Path (Join-Path $output "$captureStem.ready") | Out-Null
+        $captureStem = $null
     }
     if ($Mode -notin 'Browser','DownloadCompatibility','Privacy','Menu','Render','Web' -or !(Test-Path -LiteralPath $report)) { continue }
     $lastLine = Get-Content -LiteralPath $report -Tail 1

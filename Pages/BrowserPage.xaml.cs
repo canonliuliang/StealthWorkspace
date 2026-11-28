@@ -34,6 +34,7 @@ public sealed partial class BrowserPage : Page
     internal UIElement NavigationChrome => _selectedTab?.NavigationChrome ?? TabSearchButton;
 
     private BookmarkManager? _bookmarkRail;
+    internal BrowserWindow? DetachedHost { get; set; }
 
     public BrowserPage()
     {
@@ -57,7 +58,8 @@ public sealed partial class BrowserPage : Page
         // asynchronous teardown.
         if (BrowserTabView.TabItems.Count == 0)
         {
-            CreateNewTab();
+            var tab = CreateNewTab(DetachedHost?.InitialUrl);
+            DetachedHost?.TabReady(tab?.Content as BrowserTabControl);
         }
     }
 
@@ -67,10 +69,13 @@ public sealed partial class BrowserPage : Page
         _isPageLoaded = false;
         _selectedTab?.SetTabSelected(false);
         RefreshPageFullScreen();
-        if (!VaultService.Instance.IsUnlocked) _ = ClearLockedSessionAsync();
+        if (DetachedHost == null && !VaultService.Instance.IsUnlocked) _ = ClearLockedSessionAsync();
     }
 
-    private void BrowserVaultLocked() => _ = ClearLockedSessionAsync();
+    private void BrowserVaultLocked()
+    {
+        if (DetachedHost == null) _ = ClearLockedSessionAsync();
+    }
 
     private async Task ClearLockedSessionAsync()
     {
@@ -78,6 +83,7 @@ public sealed partial class BrowserPage : Page
         // being torn down. Only the first run releases the tabs.
         if (_isUnloading) return;
         _isUnloading = true;
+        _windowSessionGeneration++;
         SessionNotice.IsOpen = false;
 
         try
@@ -168,6 +174,7 @@ public sealed partial class BrowserPage : Page
             ToolTipService.SetToolTip(tabItem, savedTab.ToString());
         }
         else AttachBrowser(tabItem, savedTab?.Url ?? initialUrl);
+        BrowserTabHeader.Configure(tabItem);
         AttachTabMenu(tabItem);
         if (position is int index) BrowserTabView.TabItems.Insert(Math.Clamp(index, 0, BrowserTabView.TabItems.Count), tabItem);
         else BrowserTabView.TabItems.Add(tabItem);
@@ -181,7 +188,9 @@ public sealed partial class BrowserPage : Page
 
     private void AttachBrowser(TabViewItem tabItem, string? initialUrl)
     {
-        var tabControl = new BrowserTabControl { SharedBookmarkRail = () => _bookmarkRail ??= new BookmarkManager() };
+        var tabControl = new BrowserTabControl { InSecondaryWindow = DetachedHost != null, SharedBookmarkRail = () => _bookmarkRail ??= new BookmarkManager() };
+        tabControl.FindOpenTabRequested += FindOpenTab;
+        tabControl.ResolveWebShortcut = ResolveShortcut;
         if (initialUrl == null) tabControl.FocusAddressWhenLoaded();
 
         tabControl.TitleChanged += title =>
@@ -217,10 +226,18 @@ public sealed partial class BrowserPage : Page
             });
         };
 
-        tabControl.PopupRequested = async background =>
+        tabControl.WindowRequested = url => BrowserWindow.OpenAsync(this, url);
+        tabControl.PopupRequested = async target =>
         {
             if (!BrowserTabView.TabItems.Contains(tabItem)) return null;
-            var childItem = CreateNewTab(origin: "WebPopup", select: !background);
+            if (target == BrowserTarget.Window)
+            {
+                var detached = await BrowserWindow.OpenAsync(this, null);
+                if (detached != null && await detached.PreparePopupAsync()) return detached;
+                detached?.RequestTabClose();
+                return null;
+            }
+            var childItem = CreateNewTab(origin: "WebPopup", select: target == BrowserTarget.ForegroundTab);
             if (childItem?.Content is not BrowserTabControl child) return null;
             _tabOpeners[childItem] = tabItem;
             try
@@ -274,6 +291,7 @@ public sealed partial class BrowserPage : Page
         {
             if (!_isPageLoaded || _isUnloading || _isBurningAll) return;
             if (BrowserTabView.TabItems.Count > 0) return;
+            if (DetachedHost != null) { DetachedHost.RequestClose(); return; }
 
             CreateNewTab();
         }
@@ -582,10 +600,13 @@ public sealed partial class BrowserPage : Page
         item.Content = null;
     }
 
-    private async Task<bool> BurnAllTabsAsync()
+    private async Task<bool> BurnAllTabsAsync(bool sharedRequest = false)
     {
-        if (!_isPageLoaded || _isBurningAll || _isUnloading) return false;
+        if ((!_isPageLoaded && !sharedRequest) || _isBurningAll || _isUnloading) return false;
+        if (DetachedHost != null) return await DetachedHost.Primary.BurnAllTabsAsync(sharedRequest: true);
         _isBurningAll = true;
+        _windowSessionGeneration++;
+        Task closingWindows = BrowserWindow.CloseAllAsync();
         CloseTabSearch();
         _tabOpeners.Clear();
         EndSessionBtn.IsEnabled = false;
@@ -604,7 +625,7 @@ public sealed partial class BrowserPage : Page
                 Task closing = BrowserTabControl.ShutdownAllAsync();
                 DetachDownloadOwners();
                 foreach (TabViewItem tab in tabs) ReleaseClosedTabItem(tab);
-                return closing;
+                return Task.WhenAll(closing, closingWindows);
             });
 
             if (cleaned) SessionNotice.IsOpen = false;
@@ -651,6 +672,7 @@ public sealed partial class BrowserPage : Page
     private void BrowserTabView_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         var item = BrowserTabView.SelectedItem as TabViewItem;
+        if (item != null && BrowserTabView.IsLoaded) BrowserTabHeader.RevealSelection(BrowserTabView, item);
         if (item?.Tag is BookmarkItem pending && !_isUnloading && !_isBurningAll && _isPageLoaded && VaultService.Instance.IsUnlocked)
         {
             item.Tag = null;
@@ -725,79 +747,11 @@ public sealed partial class BrowserPage : Page
             BrowserSessionHistory.RemoveClosed(closed);
     }
 
-    private void ReopenTabAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args) { args.Handled = true; ReopenClosedTab(); }
-    private void SwitchTabAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        int count = BrowserTabView.TabItems.Count;
-        if (count == 0) return;
-        int direction = sender.Modifiers.HasFlag(Windows.System.VirtualKeyModifiers.Shift) ? -1 : 1;
-        BrowserTabView.SelectedIndex = (BrowserTabView.SelectedIndex + direction + count) % count;
-        args.Handled = true;
-    }
-    private void NumberedTabAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        int index = sender.Key == Windows.System.VirtualKey.Number9 ? BrowserTabView.TabItems.Count - 1 : (int)sender.Key - (int)Windows.System.VirtualKey.Number1;
-        if (index >= 0 && index < BrowserTabView.TabItems.Count) BrowserTabView.SelectedIndex = index;
-        args.Handled = true;
-    }
-
-    private void NewTabAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        args.Handled = true;
-        if (_isBurningAll || _isUnloading) return;
-        CreateNewTab();
-    }
-
-    private void FocusAddressAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        if ((BrowserTabView.SelectedItem as TabViewItem)?.Content is BrowserTabControl tab)
-        {
-            tab.FocusAddressBar();
-            args.Handled = true;
-        }
-    }
-
     private void FindAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
         if (_selectedTab == null || _selectedTab.IsNativeFindDispatching) return;
         _selectedTab.FindFromShortcut(sender.Key == Windows.System.VirtualKey.F3, sender.Modifiers.HasFlag(Windows.System.VirtualKeyModifiers.Shift));
         args.Handled = true;
-    }
-
-    private void BookmarkAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        if (_selectedTab == null) return;
-        _selectedTab.ToggleBookmarkFromShortcut();
-        args.Handled = true;
-    }
-
-    private void HistoryAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        if (_selectedTab == null) return;
-        _selectedTab.OpenSessionHistory();
-        args.Handled = true;
-    }
-
-    private void DownloadsAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        if (_selectedTab == null) return;
-        _selectedTab.OpenDownloadsFromShortcut();
-        args.Handled = true;
-    }
-
-    private void CloseTabAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        args.Handled = true;
-        if (BrowserTabView.SelectedItem is TabViewItem selectedTab)
-        {
-            _ = CloseTabAsync(selectedTab);
-        }
-    }
-
-    private void BurnAllTabsAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        args.Handled = true;
-        _ = RequestEndSessionAsync();
     }
 
     #endregion

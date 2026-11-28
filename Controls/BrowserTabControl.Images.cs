@@ -77,6 +77,7 @@ public sealed partial class BrowserTabControl
             if (SmokeTest.Enabled) SmokeTest.Report("image context: inserted reader command; count=" + args.MenuItems.Count);
         }
         catch (Exception ex) { AppLog.Warn("Image context menu: " + ex.GetType().Name); }
+        finally { PrependLinkCommands(sender, args); }
     }
 
     private void ImageSaveMenuItem_Selected(CoreWebView2ContextMenuItem sender, object args)
@@ -125,7 +126,7 @@ public sealed partial class BrowserTabControl
             await core.CallDevToolsProtocolMethodAsync("Runtime.addBinding", JsonSerializer.Serialize(new { name = SaveBinding, executionContextId = context }));
             if (documentId != _imageDocumentId || !ReferenceEquals(core, _hookedCore)) return "unavailable";
             _readerContext = context;
-            string result = await EvaluateWorldAsync(core, context, ImageViewerScript.Value + "(" + JsonSerializer.Serialize(startSource) + "," + (UiMotion.AnimationsEnabled ? "true" : "false") + "," + JsonSerializer.Serialize(ticket) + ");");
+            string result = await EvaluateWorldAsync(core, context, ImageViewerScript.Value + "(" + JsonSerializer.Serialize(startSource) + "," + UiMotion.ReaderProfile + "," + JsonSerializer.Serialize(ticket) + ");");
             if (_isDisposed || !ReferenceEquals(core, _hookedCore) || documentId != _imageDocumentId) return "unavailable";
             using var parsed = JsonDocument.Parse(result);
             string status = parsed.RootElement.TryGetProperty("status", out var value) ? value.GetString() ?? "unavailable" : "unavailable";

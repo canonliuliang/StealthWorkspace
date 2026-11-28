@@ -15,6 +15,16 @@ public sealed partial class VaultPage
     private bool IsCollectionCurrent => _collectionName != null && VaultService.Instance.IsUnlocked &&
         _collectionEpoch == VaultService.Instance.CollectionEpoch;
 
+    private void LibraryHeader_SizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        // Use actual content width so an open navigation pane and high DPI are accounted for.
+        int row = args.NewSize.Width < 560 ? 1 : 0;
+        if (Grid.GetRow(CollectionSelector) == row) return;
+        Grid.SetRow(CollectionSelector, row);
+        Grid.SetColumn(CollectionSelector, row == 1 ? 0 : 1);
+        Grid.SetColumnSpan(CollectionSelector, row == 1 ? 3 : 1);
+        CollectionSelector.Margin = row == 1 ? new Thickness(0, 8, 0, 0) : new Thickness(8, 0, 0, 0);
+    }
     private void CollectionsChanged()
     {
         if (!_loaded) return;

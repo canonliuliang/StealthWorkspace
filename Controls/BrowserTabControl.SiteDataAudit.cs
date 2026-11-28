@@ -118,7 +118,7 @@ public sealed partial class BrowserTabControl
         HistorySearchBox.Text = "Partition fixture";
         PrivacyFlyout.Hide();
         for (int i = 0; i < 50 && HistorySearchBox.Text.Length > 0; i++) await Task.Delay(25);
-        if (HistorySearchBox.Text.Length != 0 || !ReferenceEquals(HistoryListView.ItemsSource, _sessionHistory))
+        if (HistorySearchBox.Text.Length != 0 || HistoryListView.ItemsSource != null)
             throw new InvalidOperationException("Closing session history retained its search term or snapshot");
         SmokeTest.Report("audit: history matches title and URL, reports empty results and discards the search when dismissed=True");
 
