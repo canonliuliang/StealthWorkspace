@@ -5,11 +5,14 @@
 **RC1.0.0 是新版本体系建立时的本机开发基线。** 从锁页右上角「⋯ → 关于」或「设置 → 关于」可核对实际运行的版本、构建时间和发布状态。当前开发版本和最近一次已公开版本均记录在 [version.json](version.json)，下方只列已经公开的下载。
 
 <!-- public-release:start -->
-**最新公开版本 · [2026.11.21-r16.1-preview.2.2](https://github.com/canonliuliang/StealthWorkspace/releases/tag/v2026.11.21-r16.1-preview.2.2)**　2026-11-21 UTC
+**最新公开版本 · [RC1.1.0 (Preview)](https://github.com/canonliuliang/StealthWorkspace/releases/tag/RC1.1.0)**　2026-11-28 UTC
 
-[Windows x64 ZIP](https://github.com/canonliuliang/StealthWorkspace/releases/download/v2026.11.21-r16.1-preview.2.2/Stealth-2026.11.21-r16.1-preview.2.2-win-x64.zip) · [Windows ARM64 ZIP](https://github.com/canonliuliang/StealthWorkspace/releases/download/v2026.11.21-r16.1-preview.2.2/Stealth-2026.11.21-r16.1-preview.2.2-win-arm64.zip) · [SHA-256](https://github.com/canonliuliang/StealthWorkspace/releases/download/v2026.11.21-r16.1-preview.2.2/SHA256SUMS.txt)
+[Windows x64 ZIP](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC1.1.0/Stealth-RC1.1.0-win-x64.zip) · [Windows ARM64 ZIP](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC1.1.0/Stealth-RC1.1.0-win-arm64.zip) · [SHA-256](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC1.1.0/SHA256SUMS.txt)
 
-此历史维护版加入右侧收藏夹的分层浏览、跨文件夹搜索和就地编辑，普通下载保存在明文目录。
+- 伪装标题同步到锁屏。新建保险箱和恢复备份从不同入口进入，主密码有强度反馈，诱饵密码可在第二步跳过。
+- 新标签页可直接搜索、打开收藏夹和最近关闭的标签，或在打开网页后选择资源。锁定菜单可以结束会话，网站数据按范围和内容分别确认。
+- 加密库提供两档缩略图和列表视图，支持跨项选择、加入收藏集，以及从查看器返回原筛选和浏览位置。导入时可以选择并记住是否覆写原文件。
+- 资源侧栏显示选择数和实际保存数。清理页按来源分组，扫描总量和所选总量分开显示。设置支持分类浏览、跨分类搜索和窄窗切换。
 <!-- public-release:end -->
 
 ### 把喜欢的留下
