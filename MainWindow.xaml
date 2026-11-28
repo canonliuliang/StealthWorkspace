@@ -43,7 +43,7 @@
             <!-- Quiet TitleBar Quick Actions -->
             <StackPanel x:Name="TitleActions" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                 <!-- Calm Ready Indicator (click = open trace cleaner when residue found) -->
-                <Button x:Name="StatusBadge" MinHeight="32"
+                <Button x:Name="StatusBadge" x:Load="False" MinHeight="32"
                         Style="{ThemeResource SubtleButtonStyle}"
                         Background="Transparent"
                         BorderBrush="Transparent"

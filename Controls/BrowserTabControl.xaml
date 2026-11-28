@@ -602,7 +602,7 @@
                         </StackPanel>
                     </StackPanel>
                     <Button Grid.Column="2" Content="详情" Click="ShowDownloads_Click" Style="{ThemeResource SubtleButtonStyle}" />
-                    <Button Grid.Column="3" Click="DismissDownloadToast_Click" Style="{ThemeResource SubtleButtonStyle}" Padding="4" AutomationProperties.Name="关闭下载提示">
+                    <Button x:Name="DismissDownloadToastButton" Grid.Column="3" Click="DismissDownloadToast_Click" Style="{ThemeResource SubtleButtonStyle}" Padding="4" AutomationProperties.Name="关闭下载提示">
                         <FontIcon Glyph="&#xE711;" FontSize="{StaticResource AuxiliaryIconSize}" />
                     </Button>
                 </Grid>

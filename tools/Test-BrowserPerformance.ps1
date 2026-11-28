@@ -229,7 +229,7 @@ internal static class Program
                 }
                 var result = Measure(() => Sequence(true, original), () => Sequence(false, snapshot));
                 typing.Add(new { bookmarks = count, phrase, keys = prefixes.Length, result.samples, result.baselineMedianMs,
-                    result.currentMedianMs, result.baselineP95Ms, result.currentP95Ms, result.baselineAllocatedBytes, result.currentAllocatedBytes });
+                    result.currentMedianMs, result.baselineP95Ms, result.currentP95Ms, result.baselineAllocatedBytes, result.currentAllocatedBytes, result.pairs });
                 Console.WriteLine($"Warm typing {prefixes.Length} keys / {count} bookmarks / {phrase}: {result}");
 
                 Func<IReadOnlyList<BrowserAddressSuggestion>> PrepareFirst(bool baseline)
@@ -245,7 +245,7 @@ internal static class Program
                     throw new InvalidOperationException("First typing results changed for synthetic input: " + phrase);
                 var first = MeasurePrepared(() => PrepareFirst(true), () => PrepareFirst(false));
                 firstTyping.Add(new { bookmarks = count, phrase, keys = prefixes.Length, first.samples, first.baselineMedianMs,
-                    first.currentMedianMs, first.baselineP95Ms, first.currentP95Ms, first.baselineAllocatedBytes, first.currentAllocatedBytes });
+                    first.currentMedianMs, first.baselineP95Ms, first.currentP95Ms, first.baselineAllocatedBytes, first.currentAllocatedBytes, first.pairs });
                 Console.WriteLine($"First typing on fresh snapshot / {prefixes.Length} keys / {count} bookmarks / {phrase}: {first}");
             }
             foreach (string query in new[] { "no-such-local-entry", "bookmark " + (count - 1) })
@@ -255,7 +255,7 @@ internal static class Program
                 Func<IReadOnlyList<BrowserAddressSuggestion>> after = () => Current(query, snapshot, history);
                 var result = Measure(before, after);
                 measurements.Add(new { bookmarks = count, query, result.samples, result.baselineMedianMs,
-                    result.currentMedianMs, result.baselineP95Ms, result.currentP95Ms, result.baselineAllocatedBytes, result.currentAllocatedBytes });
+                    result.currentMedianMs, result.baselineP95Ms, result.currentP95Ms, result.baselineAllocatedBytes, result.currentAllocatedBytes, result.pairs });
                 Console.WriteLine($"{count,6} bookmarks / {query}: {result}");
             }
         }
@@ -269,8 +269,11 @@ internal static class Program
         Console.WriteLine($"PASS: {checkedQueries} full suggestion equivalence cases; {checkedPairs} address identity pairs.");
     }
 
+    private readonly record struct Sample(double milliseconds, long allocatedBytes);
+    private readonly record struct Pair(int number, bool baselineFirst, Sample baseline, Sample candidate);
+
     private sealed record Measurement(int samples, double baselineMedianMs, double currentMedianMs,
-        double baselineP95Ms, double currentP95Ms, long baselineAllocatedBytes, long currentAllocatedBytes)
+        double baselineP95Ms, double currentP95Ms, long baselineAllocatedBytes, long currentAllocatedBytes, Pair[] pairs)
     {
         public override string ToString() =>
             $"median {baselineMedianMs:F4} -> {currentMedianMs:F4} ms, p95 {baselineP95Ms:F4} -> {currentP95Ms:F4} ms, allocated {baselineAllocatedBytes:N0} -> {currentAllocatedBytes:N0} bytes";
@@ -281,28 +284,39 @@ internal static class Program
     private static Measurement MeasurePrepared<T>(Func<Func<T>> prepareBefore, Func<Func<T>> prepareAfter)
     {
         for (int warm = 0; warm < 12; warm++) { prepareBefore()(); prepareAfter()(); }
-        var oldTimes = new List<double>(31);
-        var newTimes = new List<double>(31);
-        long oldBytes = 0, newBytes = 0;
-        for (int sample = 0; sample < 31; sample++)
+        var pairs = new Pair[31];
+        for (int i = 0; i < pairs.Length; i++)
         {
-            if (sample % 2 == 0) { Run(prepareBefore(), oldTimes, ref oldBytes); Run(prepareAfter(), newTimes, ref newBytes); }
-            else { Run(prepareAfter(), newTimes, ref newBytes); Run(prepareBefore(), oldTimes, ref oldBytes); }
+            bool baselineFirst = i % 2 == 0;
+            Sample baseline, candidate;
+            if (baselineFirst)
+            {
+                baseline = Run(prepareBefore());
+                candidate = Run(prepareAfter());
+            }
+            else
+            {
+                candidate = Run(prepareAfter());
+                baseline = Run(prepareBefore());
+            }
+            pairs[i] = new Pair(i + 1, baselineFirst, baseline, candidate);
         }
-        oldTimes.Sort();
-        newTimes.Sort();
-        return new(31, oldTimes[15], newTimes[15], oldTimes[29], newTimes[29], oldBytes / 31, newBytes / 31);
+        var oldTimes = pairs.Select(pair => pair.baseline.milliseconds).Order().ToArray();
+        var newTimes = pairs.Select(pair => pair.candidate.milliseconds).Order().ToArray();
+        return new(pairs.Length, oldTimes[15], newTimes[15], oldTimes[29], newTimes[29],
+            pairs.Sum(pair => pair.baseline.allocatedBytes) / pairs.Length,
+            pairs.Sum(pair => pair.candidate.allocatedBytes) / pairs.Length, pairs);
     }
 
-    private static void Run<T>(Func<T> action, List<double> times, ref long bytes)
+    private static Sample Run<T>(Func<T> action)
     {
         long allocation = GC.GetAllocatedBytesForCurrentThread();
         long start = Stopwatch.GetTimestamp();
         var result = action();
         double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-        bytes += GC.GetAllocatedBytesForCurrentThread() - allocation;
-        times.Add(elapsed);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - allocation;
         GC.KeepAlive(result);
+        return new(elapsed, bytes);
     }
 }
 
@@ -342,7 +356,17 @@ if ($Competition) {
                 $row.currentAllocatedBytes -le $row.baselineAllocatedBytes) }
     }
     $checks | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $output 'competition.json') -Encoding UTF8
-    if ($checks.Count -eq 0 -or @($checks | Where-Object { !$_.Passed }).Count) {
+    foreach ($size in 200,10000,50000) {
+        $phrases = @('technical report 2026', "bookmark $($size-1)", "collection/$($size-1)?item=image")
+        foreach ($phase in 'typing','firstTyping') {
+            $rows = @($measurements.$phase | Where-Object bookmarks -eq $size)
+            if ($rows.Count -ne $phrases.Count -or (Compare-Object $phrases $rows.phrase) -or
+                @($rows | Where-Object { $_.samples -ne 31 -or $_.pairs.Count -ne 31 }).Count) {
+                throw "Incomplete paired address results for $size bookmarks in $phase."
+            }
+        }
+    }
+    if (@($checks | Where-Object { !$_.Passed }).Count) {
         throw "Address input exceeded its competition budget. Inspect $output/competition.json."
     }
 }

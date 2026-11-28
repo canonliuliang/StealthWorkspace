@@ -53,6 +53,7 @@ public sealed partial class LockPage : Page
         bool unlock = !corrupted && vault.HasVault;
         if (corrupted)
         {
+            if (CorruptPanel == null) FindName(nameof(CorruptPanel));
             CorruptDetailText.Text = string.IsNullOrEmpty(vault.LoadError)
                 ? "加密配置无法解密或已损坏。为避免覆盖数据，应用不会自动进入首次设置。"
                 : vault.LoadError;
@@ -63,7 +64,7 @@ public sealed partial class LockPage : Page
         bool setup = !corrupted && !unlock;
         if (setup && SetupPanel == null) FindName(nameof(SetupPanel));
         if (SetupPanel != null) UiMotion.SetVisible(SetupPanel, setup);
-        UiMotion.SetVisible(CorruptPanel, corrupted);
+        if (CorruptPanel != null) UiMotion.SetVisible(CorruptPanel, corrupted);
         FocusField(corrupted ? RetryButton : unlock ? UnlockPasswordBox : SetupMasterPwd);
     }
 

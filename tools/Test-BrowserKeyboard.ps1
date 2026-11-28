@@ -32,6 +32,10 @@ function AwaitCheck([string]$Name,[scriptblock]$Condition,[int]$Seconds = 8) {
         if (& $Condition) { Add-Content -LiteralPath $checks -Value "PASS $Name"; return }
         Start-Sleep -Milliseconds 90
     } while ([DateTime]::UtcNow -lt $deadline)
+    (Ui @('get-focused')) | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $dir 'failed-focus.json') -Encoding utf8
+    foreach ($entry in @(@('get-value','地址栏','--type','Edit'), @('get-value','TabSearchBox','--type','Edit'))) {
+        & winapp ui @entry -a $fixture.Id --json | Add-Content -LiteralPath (Join-Path $dir 'failed-fields.jsonl') -Encoding utf8
+    }
     throw "Keyboard check timed out: $Name"
 }
 
@@ -45,7 +49,11 @@ try {
     $null = Ui @('wait-for','Reading fixture','--timeout','8000')
     Keys 'ctrl+k'
     AwaitCheck 'search shortcut from focused webpage' { $e = FocusNow; $e.name -eq '地址栏' -and $e.value -eq '? ' }
-    Keys 'esc'; Keys 'f4'; SetAddress '@标签 127.0.0.1'; Keys 'enter'
+    Keys 'esc'; Keys 'f4'
+    AwaitCheck 'F4 focuses the address editor' { (FocusNow).name -eq '地址栏' }
+    SetAddress '@标签 127.0.0.1'
+    AwaitCheck 'scoped input reaches the edit field' { (Address) -eq '@标签 127.0.0.1' }
+    Keys 'enter'
     AwaitCheck 'Chinese scoped search keeps query' { $e = FocusNow; $e.automationId -eq 'TabSearchBox' -and $e.value -eq '127.0.0.1' }
     Keys 'enter'
     AwaitCheck 'switch to other matching tab' { (Address) -eq $gallery }

@@ -1,6 +1,5 @@
 using Microsoft.UI.Xaml;
 using Microsoft.Web.WebView2.Core;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using StealthWorkspace.Services;
 using System.Diagnostics;
@@ -79,8 +78,7 @@ public sealed partial class BrowserTabControl
         BrowserProgressBar.Visibility = originalVisibility;
         if (!stable) throw new InvalidOperationException("Browser viewport resized when the load indicator changed");
 
-        var dismiss = ((StackPanel)DownloadToast.Child).Children.OfType<Button>()
-            .Single(button => AutomationProperties.GetName(button) == "关闭下载提示");
+        var dismiss = DismissDownloadToastButton;
         var deadline = TimeSpan.FromSeconds(5);
         async Task ClickDismissAsync()
         {
