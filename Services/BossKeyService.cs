@@ -38,6 +38,14 @@ public class BossKeyService
     public event Action? WindowShown;
     public event Action<bool>? WindowVisibilityChanged;
 
+    private bool? _lastVisibility;
+    private void PublishVisibility(bool visible)
+    {
+        if (_lastVisibility == visible) return;
+        _lastVisibility = visible;
+        WindowVisibilityChanged?.Invoke(visible);
+    }
+
     private BossKeyService()
     {
     }
@@ -95,8 +103,13 @@ public class BossKeyService
                 case NativeMethods.WM_POWERBROADCAST when wParam.ToInt64() is 7 or 18: // resume from suspend, automatic resume
                     SystemResumed?.Invoke();
                     break;
+                case 0x0082: // WM_NCDESTROY
+                    if (_subclassProc != null) NativeMethods.RemoveWindowSubclass(hWnd, _subclassProc, uIdSubclass);
+                    _isSubclassed = false;
+                    _windowHandle = IntPtr.Zero;
+                    break;
                 case NativeMethods.WM_HOTKEY:
-                    if (wParam.ToInt32() == NativeMethods.HOTKEY_BOSS_KEY_ID)
+                    if (wParam.ToInt64() == NativeMethods.HOTKEY_BOSS_KEY_ID)
                     {
                         TriggerBossKey();
                         return IntPtr.Zero;
@@ -104,8 +117,8 @@ public class BossKeyService
                     break;
 
                 case NativeMethods.WM_SIZE:
-                    WindowVisibilityChanged?.Invoke(wParam.ToInt32() != NativeMethods.SIZE_MINIMIZED);
-                    if (wParam.ToInt32() == NativeMethods.SIZE_MINIMIZED)
+                    PublishVisibility(wParam.ToInt64() != NativeMethods.SIZE_MINIMIZED);
+                    if (wParam.ToInt64() == NativeMethods.SIZE_MINIMIZED)
                     {
                         IsWindowMinimized = true;
                         WindowMinimized?.Invoke();
@@ -117,7 +130,7 @@ public class BossKeyService
                     break;
 
                 case NativeMethods.WM_SHOWWINDOW:
-                    WindowVisibilityChanged?.Invoke(wParam != IntPtr.Zero && !NativeMethods.IsIconic(hWnd));
+                    PublishVisibility(wParam != IntPtr.Zero && !NativeMethods.IsIconic(hWnd));
                     if (wParam == IntPtr.Zero)
                     {
                         // Hidden. WM_SIZE also arrives when minimising, so no event here.

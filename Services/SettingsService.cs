@@ -7,6 +7,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 
 namespace StealthWorkspace.Services;
 
@@ -47,6 +48,8 @@ public class AppSettingsData
 
     // Browser Privacy
     public string SearchEngine { get; set; } = "DuckDuckGo";
+    public bool EncryptBrowserDownloads { get; set; } = true;
+    public bool RememberDownloadSite { get; set; } = true;
     public bool BlockCamera { get; set; } = true;
     public bool BlockMicrophone { get; set; } = true;
     public bool BlockGeolocation { get; set; } = true;
@@ -55,7 +58,7 @@ public class AppSettingsData
     // now always cleared on lock/exit; page navigation retains the current session.
     public bool AutoBurnOnExit { get; set; } = true;
 
-    // Bookmarks (encrypted at rest via DPAPI)
+    // Private bookmarks are serialized only inside the password-protected catalog.
     public ImmutableList<BookmarkItem> Bookmarks { get; set; } = [];
     public ImmutableList<BookmarkFolder> BookmarkFolders { get; set; } = [];
 
@@ -82,12 +85,13 @@ public class AppSettingsData
 /// </summary>
 public partial class SettingsService
 {
-    private static readonly Lazy<SettingsService> Shared = new(() => new SettingsService { _bookmarkSession = null });
+    private static readonly Lazy<SettingsService> Shared = new(() => new SettingsService());
     public static SettingsService Instance => Shared.Value;
 
     private readonly string _settingsFilePath;
     private readonly string _settingsBackupPath;
     private readonly object _saveGate = new();
+    private readonly object _workspaceGate = new();
     // Transfer a warmed index between immutable snapshots under this short
     // cache lock. Readers never take the DPAPI write lock to look up a star.
     private readonly object _bookmarkIndexGate = new();
@@ -105,8 +109,31 @@ public partial class SettingsService
     }
     // Services opened directly against an isolated settings file work with its
     // persistent data. The application's shared instance starts locked.
-    private volatile BookmarkSession? _bookmarkSession = new(false);
-    private AppSettingsData? _realDataBeforeDecoy;
+    private volatile BookmarkSession? _bookmarkSession;
+    private readonly VaultService _vault;
+    private readonly string? _legacySettingsFile;
+    private string? _legacyProtectedPath;
+    private bool _pendingLegacy;
+    private bool _checkedPreferencesBackup;
+    private static readonly byte[] Entropy = "StealthWorkspace.Preferences.v2"u8.ToArray();
+    private static readonly JsonSerializerOptions Preferences = PreferenceOptions();
+    private AppSettingsData? _savedPreferences;
+    private byte[]? _lastPreferences;
+    private readonly object _preferenceQueue = new();
+    private CancellationTokenSource? _delay;
+    private Task<bool> _pendingWrite = Task.FromResult(true);
+
+    private static JsonSerializerOptions PreferenceOptions()
+    {
+        var resolver = new DefaultJsonTypeInfoResolver();
+        resolver.Modifiers.Add(type =>
+        {
+            if (type.Type != typeof(AppSettingsData)) return;
+            foreach (var field in type.Properties.Where(p => p.Name is "Bookmarks" or "BookmarkFolders").ToArray())
+                type.Properties.Remove(field);
+        });
+        return new() { TypeInfoResolver = resolver };
+    }
     internal BookmarkSession? ActiveBookmarkSession => _bookmarkSession;
     internal BookmarkSession? PersonalBookmarkSession => _bookmarkSession is { Temporary: false } current ? current : null;
     internal ImmutableList<BookmarkItem> CurrentBookmarks => BookmarksFor(_bookmarkSession);
@@ -116,23 +143,27 @@ public partial class SettingsService
 
     internal void SetBookmarkWorkspace(bool? decoy)
     {
-        lock (_saveGate)
+        BookmarkSession? session;
+        // Locking must revoke the library immediately, including while a worker is
+        // importing many rows or flushing a large encrypted catalog.
+        lock (_workspaceGate)
         {
-            if (_bookmarkSession?.Temporary == true && decoy != true && _realDataBeforeDecoy != null)
-            {
-                Data = _realDataBeforeDecoy;
-                _realDataBeforeDecoy = null;
-            }
-            else if (decoy == true && _bookmarkSession?.Temporary != true)
-            {
-                _realDataBeforeDecoy = Data;
-                Data = Data.WithBookmarks([]);
-                Data.BookmarkFolders = [];
-            }
-
             if (_bookmarkSession?.Temporary == decoy) return;
-            _bookmarkSession = decoy.HasValue ? new(decoy.Value) : null;
+            if (_bookmarkSession is { } previous) { previous.Items = []; previous.Folders = []; }
+            Data.Bookmarks = []; Data.BookmarkFolders = [];
+            _bookmarkIndexes.Clear();
+            if (_savedPreferences != null) { Data = _savedPreferences; _savedPreferences = null; }
+            session = _bookmarkSession = decoy.HasValue ? new(decoy.Value) : null;
+            if (decoy == true)
+            {
+                _savedPreferences = Data;
+                Data = Data.WithBookmarks([]);
+            }
+            if (decoy != false) return;
+            if (!_vault.IsUnlocked || _vault.IsDecoyMode) { _bookmarkSession = null; return; }
         }
+        lock (_saveGate)
+            if (ReferenceEquals(session, _bookmarkSession)) LoadPrivateLibrary(session!);
     }
 
     public AppSettingsData Data { get; private set; }
@@ -146,81 +177,96 @@ public partial class SettingsService
     public event Action? SettingsChanged;
 
     public SettingsService() : this(AppPaths.EnsureDataRoot(),
-        AppPaths.HasDataRootOverride ? null : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "StealthVault_Store", "settings.json"))
+        AppPaths.HasDataRootOverride ? null : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "StealthVault_Store", "settings.json"), VaultService.Instance)
     {
     }
 
     // Explicit paths keep migration fault tests away from the real user data and
     // installed application's legacy directory. Production uses the constructor above.
-    internal SettingsService(string dataRoot, string? legacySettingsFile)
+    internal SettingsService(string dataRoot, string? legacySettingsFile, VaultService? vault = null)
     {
+        _vault = vault ?? new VaultService(dataRoot);
+        _legacySettingsFile = legacySettingsFile;
         _settingsFilePath = Path.Combine(Path.GetFullPath(dataRoot), "settings.dat");
         _settingsBackupPath = _settingsFilePath + ".bak";
         try { Directory.CreateDirectory(Path.GetDirectoryName(_settingsFilePath)!); }
         catch { /* Reads/default settings still work if persistence is unavailable. */ }
 
-        if (legacySettingsFile != null) MigrateOldSettingsIfPresent(legacySettingsFile);
         Data = LoadSettings();
+        if (!LoadFailed && !File.Exists(_settingsFilePath) && !File.Exists(_settingsBackupPath) && File.Exists(_legacySettingsFile))
+        {
+            _pendingLegacy = true;
+            if (!ReadDeferred)
+            {
+                try { using var input = File.OpenRead(_legacySettingsFile!); Data = JsonSerializer.Deserialize<AppSettingsData>(input, Preferences) ?? Data; }
+                catch (Exception ex) { AppLog.Warn("旧偏好设置暂不可读取", ex); }
+            }
+        }
         Normalize();
         if (!LoadFailed && !Data.BrowserFirstExperience)
         {
             Data.DefaultStartPage = "browser";
             Data.BrowserFirstExperience = true;
-            SaveSettings();
+            if (!_pendingLegacy) SaveSettings();
         }
     }
 
-    private void MigrateOldSettingsIfPresent(string oldSettings)
+    private void LoadPrivateLibrary(BookmarkSession session)
     {
+        bool Publish((ImmutableList<BookmarkItem> Items, ImmutableList<BookmarkFolder> Folders, bool Migrated) library)
+        {
+            lock (_workspaceGate)
+            {
+                if (!ReferenceEquals(session, _bookmarkSession)) return false;
+                Data.Bookmarks = library.Items;
+                Data.BookmarkFolders = library.Folders;
+                return true;
+            }
+        }
         try
         {
-            if (!File.Exists(oldSettings)) return;
-            string oldStore = Path.GetDirectoryName(Path.GetFullPath(oldSettings))!;
-            string json = File.ReadAllText(oldSettings, Encoding.UTF8);
-            var loaded = SafeDeserialize(json);
-            // A malformed source may still be manually recoverable. Keep it even
-            // if the app can create fresh defaults alongside it.
-            if (loaded == null)
+            var stored = _vault.PrivateBookmarks();
+            if (!Publish(stored) || ReadDeferred || LoadFailed) return;
+            if (!_pendingLegacy && !_checkedPreferencesBackup && _lastPreferences != null && File.Exists(_settingsBackupPath))
             {
-                AppLog.Warn("旧设置无法解析，已保留原文件");
-                return;
+                // An older fallback can survive restoration of a newer primary preference file.
+                // Inspect it only inside the personal workspace.
+                _ = TryLoadFrom(_settingsBackupPath, out var state);
+                _checkedPreferencesBackup = state != SettingsReadState.Unavailable;
             }
-
-            _ = TryLoadFrom(_settingsFilePath, out var existing);
-            if (existing == SettingsReadState.Missing)
+            if (_pendingLegacy)
             {
-                _ = TryLoadFrom(_settingsBackupPath, out var fallback);
-                // A backup may be the only current copy. A legacy file must not
-                // take precedence over it, including when it is temporarily busy.
-                if (fallback != SettingsReadState.Missing) return;
-                Data = loaded;
-                Normalize();
-                if (!SaveSettings())
+                AppSettingsData? legacy = null;
+                bool import = !stored.Migrated && stored.Items.IsEmpty && stored.Folders.IsEmpty;
+                if (import && _legacyProtectedPath is { } encrypted)
                 {
-                    AppLog.Warn("旧设置迁移尚未保存，已保留原文件以便重试");
-                    return;
+                    byte[] plain = ProtectedData.Unprotect(File.ReadAllBytes(encrypted), null, DataProtectionScope.CurrentUser);
+                    try { legacy = JsonSerializer.Deserialize<AppSettingsData>(plain); }
+                    finally { CryptographicOperations.ZeroMemory(plain); }
                 }
+                else if (import) { using var input = File.OpenRead(_legacySettingsFile!); legacy = JsonSerializer.Deserialize<AppSettingsData>(input); }
+                if (import && legacy == null) return;
+                if (legacy != null) Normalize(legacy);
+                if (!_vault.SavePrivateBookmarks(legacy?.Bookmarks ?? stored.Items, legacy?.BookmarkFolders ?? stored.Folders,
+                    () => ReferenceEquals(session, _bookmarkSession), migrate: true)) return;
+                stored = _vault.PrivateBookmarks();
+                if (!Publish(stored)) return;
+                // Commit the encrypted library first. Either legacy generation
+                // may still contain private entries after an interrupted upgrade.
+                byte[] preferences = JsonSerializer.SerializeToUtf8Bytes(Data, Preferences);
+                if (!WritePreferences(preferences, replaceLegacy: true)) return;
+                _pendingLegacy = false;
+                _legacyProtectedPath = null;
             }
-
-            // Cleanup is the last phase: a successful write alone is not enough.
-            // Verify the replacement can be decrypted and parsed before removing
-            // the only readable copy. Existing corrupt encrypted settings also
-            // must not cause an unrelated legacy copy to be discarded.
-            if (TryLoadFrom(_settingsFilePath, out _) == null) return;
-            try { File.Delete(oldSettings); } catch { }
-            try
+            // A valid current generation wins over an obsolete legacy copy.
+            if (_legacySettingsFile != null && File.Exists(_legacySettingsFile) && File.Exists(_settingsFilePath))
             {
-                if (Directory.Exists(oldStore) && !Directory.EnumerateFileSystemEntries(oldStore).Any())
-                {
-                    Directory.Delete(oldStore, true);
-                }
+                using (var check = File.OpenRead(_legacySettingsFile))
+                    if (JsonSerializer.Deserialize<AppSettingsData>(check, Preferences) == null) return;
+                CryptoService.ShredWorkspaceFile(_legacySettingsFile, 1);
             }
-            catch { }
         }
-        catch (Exception ex)
-        {
-            AppLog.Warn($"旧设置迁移失败: {ex.GetType().Name}");
-        }
+        catch (Exception ex) { AppLog.Warn("收藏升级尚未完成，原文件已保留", ex); }
     }
 
     public AppSettingsData LoadSettings()
@@ -256,10 +302,19 @@ public partial class SettingsService
         {
             byte[] encrypted = File.ReadAllBytes(path);
             if (encrypted.Length == 0) return null;
-            byte[] decrypted = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser);
+            byte[] decrypted;
+            bool legacy = false;
+            try { decrypted = ProtectedData.Unprotect(encrypted, Entropy, DataProtectionScope.CurrentUser); }
+            catch (CryptographicException)
+            {
+                decrypted = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser);
+                legacy = true;
+            }
             try
             {
-                var settings = JsonSerializer.Deserialize<AppSettingsData>(decrypted);
+                var settings = JsonSerializer.Deserialize<AppSettingsData>(decrypted, Preferences);
+                if (settings != null && legacy) { _legacyProtectedPath = path; _pendingLegacy = true; }
+                if (settings != null && !legacy && path == _settingsFilePath) _lastPreferences = JsonSerializer.SerializeToUtf8Bytes(settings, Preferences);
                 if (settings != null) state = SettingsReadState.Valid;
                 return settings;
             }
@@ -278,84 +333,102 @@ public partial class SettingsService
         }
     }
 
-    private static AppSettingsData? SafeDeserialize(string json)
-    {
-        try
-        {
-            if (string.IsNullOrWhiteSpace(json)) return null;
-            return JsonSerializer.Deserialize<AppSettingsData>(json);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// Persists settings atomically. Never throws; failures are logged.
-    /// </summary>
     public bool SaveSettings() => SaveSettings(null);
 
-    private bool SaveSettings(ImmutableList<BookmarkItem>? bookmarkChange, Action? transferIndex = null, ImmutableList<BookmarkFolder>? folderChange = null)
+    private bool SaveSettings(ImmutableList<BookmarkItem>? bookmarkChange, Action? transferIndex = null, ImmutableList<BookmarkFolder>? folderChange = null, BookmarkSession? expected = null)
     {
         lock (_saveGate)
         {
-            if (ReadDeferred) return false;
-            if (_bookmarkSession?.Temporary == true)
+            if (ReadDeferred || (expected != null && !ReferenceEquals(expected, _bookmarkSession))) return false;
+            if (_bookmarkSession?.Temporary == true) { NotifySettingsChanged(); return true; }
+            if (_pendingLegacy) return false;
+            if (bookmarkChange != null)
             {
-                // Decoy sessions must never overwrite the real workspace's persisted settings on disk.
-                Normalize(Data);
-                NotifySettingsChanged();
-                return true;
-            }
-            try
-            {
-                var snapshot = bookmarkChange == null ? Data : Data.WithBookmarks(bookmarkChange);
-                if (folderChange != null) snapshot.BookmarkFolders = folderChange;
-                Normalize(snapshot);
-                byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(snapshot);
-                byte[] encrypted;
-                try { encrypted = ProtectedData.Protect(plaintext, null, DataProtectionScope.CurrentUser); }
-                finally { CryptographicOperations.ZeroMemory(plaintext); }
-
-                string tempPath = _settingsFilePath + ".tmp";
-                File.WriteAllBytes(tempPath, encrypted);
-
-                if (File.Exists(_settingsFilePath))
+                var session = expected;
+                var folders = folderChange ?? Data.BookmarkFolders;
+                if (session == null || !_vault.SavePrivateBookmarks(bookmarkChange, folders, () => ReferenceEquals(session, _bookmarkSession))) return false;
+                lock (_workspaceGate)
                 {
-                    try
-                    {
-                        File.Replace(tempPath, _settingsFilePath, _settingsBackupPath, ignoreMetadataErrors: true);
-                    }
-                    catch (Exception)
-                    {
-                        // File.Replace is not supported on every file system; fall back to a move.
-                        File.Move(tempPath, _settingsFilePath, overwrite: true);
-                    }
-                }
-                else
-                {
-                    File.Move(tempPath, _settingsFilePath, overwrite: true);
-                }
-
-                // Persisted state is already committed. A view that has closed
-                // must not turn a successful disk write into a reported failure
-                // or prevent the remaining views from updating.
-                if (bookmarkChange != null)
-                {
+                    if (!ReferenceEquals(session, _bookmarkSession)) return false;
                     transferIndex?.Invoke();
-                    Data.Bookmarks = snapshot.Bookmarks;
-                    Data.BookmarkFolders = snapshot.BookmarkFolders;
+                    Data.Bookmarks = bookmarkChange;
+                    Data.BookmarkFolders = folders;
                 }
-                NotifySettingsChanged();
-                return true;
             }
-            catch (Exception ex)
+            else
             {
-                AppLog.Error("保存设置失败", ex);
-                return false;
+                var copy = Data.WithBookmarks([]);
+                copy.BookmarkFolders = [];
+                Normalize(copy);
+                if (!WritePreferences(JsonSerializer.SerializeToUtf8Bytes(copy, Preferences))) return false;
+            }
+            NotifySettingsChanged();
+            return true;
+        }
+    }
+
+    // The short UI snapshot excludes the library. Newer requests cancel only the
+    // debounce delay; writes already in progress finish in order before the next.
+    internal Task<bool> QueuePreferences()
+    {
+        AppSettingsData? snapshot = null;
+        lock (_workspaceGate)
+        {
+            if (_bookmarkSession?.Temporary != true)
+            {
+                if (ReadDeferred || _pendingLegacy) return Task.FromResult(false);
+                snapshot = Data.WithBookmarks([]);
+                snapshot.BookmarkFolders = [];
             }
         }
+        NotifySettingsChanged();
+        if (snapshot == null) return Task.FromResult(true);
+        lock (_preferenceQueue)
+        {
+            _delay?.Cancel();
+            var delay = _delay = new CancellationTokenSource();
+            var prior = _pendingWrite;
+            return _pendingWrite = Task.Run(async () =>
+            {
+                try
+                {
+                    await prior.ConfigureAwait(false);
+                    await Task.Delay(150, delay.Token).ConfigureAwait(false);
+                    Normalize(snapshot);
+                    byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(snapshot, Preferences);
+                    lock (_saveGate) return WritePreferences(bytes);
+                }
+                catch (OperationCanceledException) { return true; }
+                finally
+                {
+                    lock (_preferenceQueue) { if (_delay == delay) _delay = null; delay.Dispose(); }
+                }
+            });
+        }
+    }
+
+    internal Task<bool> FlushPreferences() { lock (_preferenceQueue) return _pendingWrite; }
+
+    private bool WritePreferences(byte[] bytes, bool replaceLegacy = false)
+    {
+        try
+        {
+            if (!replaceLegacy && _lastPreferences != null && bytes.AsSpan().SequenceEqual(_lastPreferences)) return true;
+            byte[] encrypted = ProtectedData.Protect(bytes, Entropy, DataProtectionScope.CurrentUser);
+            string temp = _settingsFilePath + ".tmp";
+            if (replaceLegacy && File.Exists(_settingsBackupPath))
+            {
+                File.WriteAllBytes(temp, encrypted);
+                File.Move(temp, _settingsBackupPath, true);
+            }
+            File.WriteAllBytes(temp, encrypted);
+            if (!replaceLegacy && File.Exists(_settingsFilePath))
+                File.Replace(temp, _settingsFilePath, _settingsBackupPath, true);
+            else File.Move(temp, _settingsFilePath, true);
+            _lastPreferences = bytes;
+            return true;
+        }
+        catch (Exception ex) { AppLog.Error("保存偏好设置失败", ex); return false; }
     }
 
     private static bool BackupCorruptFile(string path)
@@ -592,12 +665,16 @@ public partial class SettingsService
         }
         if (session.Temporary)
         {
-            TransferIndex();
-            session.Items = updated;
+            lock (_workspaceGate)
+            {
+                if (!ReferenceEquals(session, _bookmarkSession)) return false;
+                TransferIndex();
+                session.Items = updated;
+            }
             NotifySettingsChanged();
             return true;
         }
-        return SaveSettings(updated, TransferIndex);
+        return SaveSettings(updated, TransferIndex, expected: session);
     }
 
     public string GetSearchUrl(string query)

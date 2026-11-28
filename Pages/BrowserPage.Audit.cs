@@ -9,6 +9,16 @@ public sealed partial class BrowserPage
 {
     internal async Task RunBrowserAuditAsync()
     {
+        if (Environment.GetCommandLineArgs().Contains("--resource-audit"))
+        {
+            var tab = SmokeSelectedTab ?? throw new InvalidOperationException("Missing resource audit tab");
+            await tab.CheckSecureAttachmentsAsync();
+            await tab.CheckResourceCollectionAsync();
+            SmokeTest.Report("resource audit complete");
+            return;
+        }
+        // The pre-existing download, menu and recovery audits inspect ordinary folder files.
+        SettingsService.Instance.Data.EncryptBrowserDownloads = false;
         if (SmokeTest.RecoveryAuditOnly)
         {
             await CheckRecoveryWorkflowAsync();
@@ -24,12 +34,23 @@ public sealed partial class BrowserPage
         {
             var selected = (BrowserTabControl)((TabViewItem)BrowserTabView.SelectedItem).Content;
             await selected.CheckMenuActionsAuditAsync();
-            await CheckTabStripEndSessionAsync(selected);
+            await CheckEndSessionAsync(selected);
             SmokeTest.Report("menu actions audit complete");
             return;
         }
-        if (Environment.GetCommandLineArgs().Contains("--downloads-only"))
+        if (Environment.GetCommandLineArgs().Contains("--privacy-audit"))
         {
+            var tab = SmokeSelectedTab ?? throw new InvalidOperationException("Missing browser privacy fixture");
+            await tab.CheckSiteStorageAndAddressAuditAsync();
+            await tab.CheckPageImagesAuditAsync();
+            SmokeTest.Report("browser privacy audit complete");
+            return;
+        }
+        bool downloadCompatibility = Environment.GetCommandLineArgs().Contains("--download-compatibility");
+        if (downloadCompatibility || Environment.GetCommandLineArgs().Contains("--downloads-only"))
+        {
+            if (downloadCompatibility)
+                await (SmokeSelectedTab ?? throw new InvalidOperationException("Missing reader tab")).CheckPageImagesAuditAsync();
             await CheckDownloadLifetimeAsync();
             SmokeTest.Report("download audit complete");
             return;
@@ -75,7 +96,7 @@ public sealed partial class BrowserPage
         SmokeTest.Report("audit complete");
     }
 
-    private async Task CheckTabStripEndSessionAsync(BrowserTabControl selected)
+    private async Task CheckEndSessionAsync(BrowserTabControl selected)
     {
         await using var fixture = new BrowserHttpFixture();
         string originalUrl = fixture.Address + "/page?before-session-end";
@@ -87,7 +108,9 @@ public sealed partial class BrowserPage
             .Select(popup => BrowserTabControl.FindFixtureButton(popup.Child, name)).FirstOrDefault(button => button != null);
         async Task AnswerAsync(string name)
         {
-            MediaAcceptance.Invoke(TabStripEndSession);
+            TabListFlyout.ShowAt(TabSearchButton);
+            await WaitAuditAsync(() => EndSessionBtn.IsLoaded && TabListFlyout.IsOpen);
+            MediaAcceptance.Invoke(EndSessionBtn);
             await WaitAuditAsync(() => _confirmingEnd && DialogButton(name) != null);
             MediaAcceptance.Invoke(DialogButton(name)!);
         }
@@ -96,7 +119,7 @@ public sealed partial class BrowserPage
         await WaitAuditAsync(() => !_confirmingEnd && DialogButton("CloseButton") == null);
         AuditRequire(ReferenceEquals(originalSelection, BrowserTabView.SelectedItem) &&
             originalTabs.SequenceEqual(BrowserTabView.TabItems.OfType<TabViewItem>()) && selected.HasBrowserControl && selected.CurrentUrl == originalUrl,
-            "cancelling the tab-strip end-session dialog preserves all tabs and the loaded URL");
+            "cancelling the end-session dialog preserves all tabs and the loaded URL");
 
         await AnswerAsync("PrimaryButton");
         // The native profile cleanup is bounded separately and can take longer than an ordinary UI transition.
@@ -104,7 +127,7 @@ public sealed partial class BrowserPage
             _selectedTab is { IsLoaded: true } fresh && !ReferenceEquals(selected, fresh), 30_000);
         var blank = _selectedTab!;
         AuditRequire(SmokeSessionIsEmpty && string.IsNullOrEmpty(blank.CurrentUrl) && !SessionNotice.IsOpen &&
-            BrowserProfileManager.LastPersonalHistoryCleanupSucceeded && TabStripEndSession.IsEnabled &&
+            BrowserProfileManager.LastPersonalHistoryCleanupSucceeded && EndSessionBtn.IsEnabled &&
             BrowserTabView.IsAddTabButtonVisible, "confirming end-session clears native history and leaves one usable blank tab");
         await blank.NavigateAuditAsync(fixture.Address + "/page?after-session-end");
         AuditRequire(blank.CurrentUrl == fixture.Address + "/page?after-session-end" && BrowserTabView.TabItems.Count == 1,

@@ -4,7 +4,7 @@ using System.Text;
 
 namespace StealthWorkspace.Services;
 
-internal sealed class BrowserHttpFixture : IAsyncDisposable
+internal sealed partial class BrowserHttpFixture : IAsyncDisposable
 {
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource _lifetime = new();
@@ -46,14 +46,20 @@ internal sealed class BrowserHttpFixture : IAsyncDisposable
                 using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
                 string request = await reader.ReadLineAsync(_lifetime.Token) ?? "";
                 string? header;
+                string? cookie = null;
                 long rangeStart = 0;
                 while (!string.IsNullOrEmpty(header = await reader.ReadLineAsync(_lifetime.Token)))
+                {
                     if (header.StartsWith("Range: bytes=", StringComparison.OrdinalIgnoreCase))
                         long.TryParse(header[13..].Split('-')[0], out rangeStart);
+                    else if (header.StartsWith("Cookie:", StringComparison.OrdinalIgnoreCase)) cookie = header[7..].Trim();
+                }
                 string path = request.Split(' ').ElementAtOrDefault(1) ?? "/";
                 path = path.Split('?')[0];
                 LastRequest = path;
                 _requestCounts.AddOrUpdate(path, 1, (_, count) => count + 1);
+                if ((path.StartsWith(ResourcePath, StringComparison.Ordinal) || path == ResourceWikiPath) &&
+                    await TryServeResourceFixtureAsync(path, cookie, request.StartsWith("POST ", StringComparison.Ordinal), stream)) return;
                 if (path == "/child") LastPopupMethod = request.Split(' ')[0];
                 if (path == "/download-slow")
                 {
@@ -79,6 +85,8 @@ internal sealed class BrowserHttpFixture : IAsyncDisposable
                 if (path == "/cached-script") extra += "Cache-Control: public, max-age=3600\r\n";
                 string html = path switch
                 {
+                    "/browser-check" or "/browser-check-work" => "<!doctype html><title>StealthWorkspace Browser Check</title><h1>Browser ready</h1>" +
+                        (path == "/browser-check-work" ? "<input id='check'><script>setInterval(()=>{const start=performance.now();while(performance.now()-start<5){}},25)</script>" : ""),
                     "/cache-page" => "<!doctype html><title>Cache fixture</title><script src='/cached-script'></script><h1>Cache reload fixture</h1>",
                     "/partition-host" => $"<!doctype html><title>Partition fixture</title><script>onmessage = e => {{if (e.origin === '{Address}') window.embeddedValue = e.data;}}</script><iframe id='child'></iframe><script>child.src = '{Address}/partition-child' + location.search;</script>",
                     "/partition-child" => "<!doctype html><script>if (location.search === '?seed') localStorage.setItem('r161-partition','embedded'); parent.postMessage(localStorage.getItem('r161-partition'), new URL(document.referrer).origin);</script>",

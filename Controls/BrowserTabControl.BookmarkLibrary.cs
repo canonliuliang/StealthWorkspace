@@ -7,18 +7,29 @@ namespace StealthWorkspace.Controls;
 
 public sealed partial class BrowserTabControl
 {
+    internal Func<BookmarkManager>? SharedBookmarkRail { get; set; }
     private BookmarkLibrary? _barSnapshot;
     private SettingsService.BookmarkSession? _railSession;
     private BookmarkManager? _railManager;
     private CancellationTokenSource? _bookmarkImport;
+    private bool _bookmarkRefreshQueued;
 
-    internal BookmarkManager? ActiveBarEditor => BookmarkManagerHost.Visibility == Visibility.Visible ? _railManager : null;
+    internal BookmarkManager? ActiveBarEditor => BookmarkBar.Visibility == Visibility.Visible && BookmarkBar.IsHitTestVisible ? _railManager : null;
 
-    private void BookmarkBar_Loaded(object sender, RoutedEventArgs args) => RefreshBookmarkBar();
+    private void QueueBookmarkRefresh()
+    {
+        if (_bookmarkRefreshQueued || _isDisposed) return;
+        // Moving the shared control during TabView's layout/load walk is rejected by XAML.
+        _bookmarkRefreshQueued = DispatcherQueue.TryEnqueue(() =>
+        {
+            _bookmarkRefreshQueued = false;
+            RefreshBookmarkBar();
+        });
+    }
 
     private void RefreshBookmarkBar()
     {
-        if (_isDisposed || !IsLoaded || BookmarkManagerHost == null) return;
+        if (_isDisposed || !_isSelected || !IsLoaded || BookmarkManagerHost == null) return;
         var settings = SettingsService.Instance;
         var session = settings.ActiveBookmarkSession;
         if (!ReferenceEquals(_railSession, session))
@@ -26,26 +37,23 @@ public sealed partial class BrowserTabControl
             ClearBookmarkRail();
             _railSession = session;
         }
-        BookmarkBar.Visibility = session == null ? Visibility.Collapsed : Visibility.Visible;
+        ManageBarBookmarks.IsEnabled = session != null;
         if (session == null) return;
 
         var library = settings.GetBookmarkLibrary();
         bool changed = !Equals(_barSnapshot, library);
-        bool wide = ActualWidth >= 840;
-        bool expanded = session.RailExpanded ?? (wide && (library.Items.Count != 0 || library.Folders.Count != 0));
-        BookmarkBar.Width = expanded ? Math.Clamp(ActualWidth * 0.26, 264, 300) : 40;
-        // In a small window an explicitly opened rail overlays the edge of the
-        // page. Resizing a narrow website to a phone layout loses reading position.
-        bool overlay = expanded && ActualWidth < 680;
-        Grid.SetColumnSpan(WebContentArea, overlay ? 2 : 1);
-        WebContentArea.Margin = new Thickness(0, 0, overlay ? 40 : 0, 0);
-        BookmarkManagerHost.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
-        ManageBarBookmarks.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        bool expanded = session.RailExpanded == true;
+        if (expanded && _resourcePane != null) CloseResourcePane();
+        BookmarkBar.Width = Math.Min(ActualWidth, Math.Clamp(ActualWidth * 0.26, 264, 300));
+        UiMotion.SetOverlayVisible(BookmarkBar, expanded, MotionCue.Drawer);
         if (!expanded) return;
         _barSnapshot = library;
         if (_railManager == null)
         {
-            var manager = new BookmarkManager();
+            var manager = SharedBookmarkRail?.Invoke() ?? new BookmarkManager();
+            if (manager.Parent is Panel previous && previous != BookmarkManagerHost) previous.Children.Remove(manager);
+            if (!BookmarkManagerHost.Children.Contains(manager)) BookmarkManagerHost.Children.Add(manager);
+            _railManager = manager;
             manager.Open(session, session.RailFolderId);
             manager.ClosePane = CloseBookmarkPane;
             manager.Import = ImportBrowserBookmarksAsync;
@@ -67,8 +75,6 @@ public sealed partial class BrowserTabControl
             {
                 if (!_isDisposed && ReferenceEquals(session, settings.ActiveBookmarkSession)) NewTabRequested?.Invoke(url, background);
             };
-            _railManager = manager;
-            BookmarkManagerHost.Children.Add(manager);
             UpdateBookmarkStarState();
         }
         else
@@ -80,7 +86,12 @@ public sealed partial class BrowserTabControl
 
     private void ClearBookmarkRail()
     {
-        BookmarkManagerHost.Children.Clear();
+        if (_railManager is { } manager && BookmarkManagerHost.Children.Contains(manager))
+        {
+            manager.DetachOwner();
+            BookmarkManagerHost.Children.Remove(manager);
+        }
+        UiMotion.SetVisible(BookmarkBar, false);
         _railManager = null;
         _railSession = null;
         _barSnapshot = null;
@@ -90,6 +101,7 @@ public sealed partial class BrowserTabControl
     {
         CancelInitialAddressFocus();
         if (SettingsService.Instance.ActiveBookmarkSession is not { } session) return;
+        if (session.RailExpanded == true) { CloseBookmarkPane(); return; }
         session.RailExpanded = true;
         RefreshBookmarkBar();
         _railManager?.FocusSearch();

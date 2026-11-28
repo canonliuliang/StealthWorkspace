@@ -17,7 +17,29 @@ public sealed partial class BrowserTabControl
     });
     private CoreWebView2ContextMenuItem? _imageReaderMenuItem;
     private CoreWebView2ContextMenuItem? _imageSaveMenuItem;
+    private const string ReaderWorld = "StealthWorkspace.ImageReader";
+    private const string SaveBinding = "stealthSaveImage";
+    private CoreWebView2DevToolsProtocolEventReceiver? _readerEvents;
+    private Windows.Foundation.TypedEventHandler<CoreWebView2, CoreWebView2DevToolsProtocolEventReceivedEventArgs>? _readerBindingHandler;
+    private int _readerContext;
     private string? _readerTicket;
+
+    private static async Task<int> IsolatedContextAsync(CoreWebView2 core, string name)
+    {
+        var tree = await ResourceProtocolAsync(core, "Page.getFrameTree", new { }, CancellationToken.None);
+        string frameId = tree.GetProperty("frameTree").GetProperty("frame").GetProperty("id").GetString()!;
+        var world = await ResourceProtocolAsync(core, "Page.createIsolatedWorld", new { frameId, worldName = name }, CancellationToken.None);
+        return world.GetProperty("executionContextId").GetInt32();
+    }
+
+    private static async Task<string> EvaluateWorldAsync(CoreWebView2 core, int contextId, string expression)
+    {
+        var evaluation = await ResourceProtocolAsync(core, "Runtime.evaluate",
+            new { contextId, expression, awaitPromise = true, returnByValue = true }, CancellationToken.None);
+        if (evaluation.TryGetProperty("exceptionDetails", out _)) throw new InvalidDataException("图片脚本执行失败。");
+        return evaluation.GetProperty("result").TryGetProperty("value", out var value) ? value.GetRawText() : "null";
+    }
+
     private ulong _imageDocumentId;
     private bool _imageSavePending;
     private string? _contextImageSource;
@@ -81,7 +103,24 @@ public sealed partial class BrowserTabControl
         {
             ulong documentId = _imageDocumentId;
             string ticket = Guid.NewGuid().ToString("N");
-            string result = await core.ExecuteScriptAsync(ImageViewerScript.Value + "(" + JsonSerializer.Serialize(startSource) + "," + (UiMotion.AnimationsEnabled ? "true" : "false") + "," + JsonSerializer.Serialize(ticket) + ");");
+            if (_readerEvents == null)
+            {
+                var receiver = core.GetDevToolsProtocolEventReceiver("Runtime.bindingCalled");
+                _readerBindingHandler = (_, args) => ReaderBindingCalled(core, args);
+                receiver.DevToolsProtocolEventReceived += _readerBindingHandler;
+                _readerEvents = receiver;
+                try
+                {
+                    await core.CallDevToolsProtocolMethodAsync("Runtime.enable", "{}");
+                }
+                catch { receiver.DevToolsProtocolEventReceived -= _readerBindingHandler; _readerEvents = null; _readerBindingHandler = null; throw; }
+            }
+            int context = await IsolatedContextAsync(core, ReaderWorld);
+            // Register in this specific document's isolated world, including after navigation.
+            await core.CallDevToolsProtocolMethodAsync("Runtime.addBinding", JsonSerializer.Serialize(new { name = SaveBinding, executionContextId = context }));
+            if (documentId != _imageDocumentId || !ReferenceEquals(core, _hookedCore)) return "unavailable";
+            _readerContext = context;
+            string result = await EvaluateWorldAsync(core, context, ImageViewerScript.Value + "(" + JsonSerializer.Serialize(startSource) + "," + (UiMotion.AnimationsEnabled ? "true" : "false") + "," + JsonSerializer.Serialize(ticket) + ");");
             if (_isDisposed || !ReferenceEquals(core, _hookedCore) || documentId != _imageDocumentId) return "unavailable";
             using var parsed = JsonDocument.Parse(result);
             string status = parsed.RootElement.TryGetProperty("status", out var value) ? value.GetString() ?? "unavailable" : "unavailable";
@@ -103,6 +142,9 @@ public sealed partial class BrowserTabControl
         if (_imageReaderMenuItem != null) _imageReaderMenuItem.CustomItemSelected -= ImageReaderMenuItem_Selected;
         if (_imageSaveMenuItem != null) _imageSaveMenuItem.CustomItemSelected -= ImageSaveMenuItem_Selected;
         _imageSaveMenuItem = null;
+        if (_readerEvents != null && _readerBindingHandler != null) _readerEvents.DevToolsProtocolEventReceived -= _readerBindingHandler;
+        _readerEvents = null;
+        _readerBindingHandler = null;
         _readerTicket = null;
         _imageReaderMenuItem = null;
         _contextImageSource = _contextImageDocument = null;

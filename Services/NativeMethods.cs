@@ -1,6 +1,8 @@
 using System;
 using System.Runtime.InteropServices;
 
+[assembly: System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)]
+
 namespace StealthWorkspace.Services;
 
 /// <summary>
@@ -207,14 +209,11 @@ public static class NativeMethods
     {
         var results = new System.Collections.Generic.List<string>();
         const int maxChars = 65536;
-        IntPtr buffer = Marshal.AllocHGlobal(maxChars * sizeof(char));
+        var characters = new char[maxChars];
+        var storage = GCHandle.Alloc(characters, GCHandleType.Pinned);
+        IntPtr buffer = storage.AddrOfPinnedObject();
         try
         {
-            for (int i = 0; i < maxChars; i++)
-            {
-                Marshal.WriteInt16(buffer, i * 2, 0);
-            }
-
             var ofn = new OPENFILENAMEW
             {
                 lStructSize = Marshal.SizeOf<OPENFILENAMEW>(),
@@ -237,10 +236,10 @@ public static class NativeMethods
             int offset = 0;
             while (offset < maxChars)
             {
-                string? s = Marshal.PtrToStringUni(IntPtr.Add(buffer, offset * 2));
-                if (string.IsNullOrEmpty(s)) break;
-                parts.Add(s);
-                offset += s.Length + 1;
+                int end = Array.IndexOf(characters, '\0', offset);
+                if (end <= offset) break;
+                parts.Add(new string(characters, offset, end - offset));
+                offset = end + 1;
             }
 
             if (parts.Count == 1)
@@ -258,7 +257,7 @@ public static class NativeMethods
         }
         finally
         {
-            Marshal.FreeHGlobal(buffer);
+            storage.Free();
         }
 
         return results;

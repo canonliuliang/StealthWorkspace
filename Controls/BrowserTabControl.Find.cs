@@ -14,6 +14,7 @@ public sealed partial class BrowserTabControl
         if (_nativeFindDispatching) return;
         if (FindBar.Visibility == Visibility.Visible)
         {
+            UiMotion.SetOverlayVisible(FindBar, true, MotionCue.FromAbove);
             if (advance) _ = RunFindAsync(backwards, advance: true);
             else { FindTextBox.Focus(FocusState.Keyboard); FindTextBox.SelectAll(); }
             return;
@@ -44,7 +45,7 @@ public sealed partial class BrowserTabControl
         _nativeFindDispatching = true;
         try
         {
-            FindBar.Visibility = Visibility.Collapsed;
+            UiMotion.SetVisible(FindBar, false);
             browser.Focus(FocusState.Programmatic);
             // XAML focus is not an acknowledgement from Chromium's input host.
             // Let pending input/flyout focus restoration finish before forwarding.
@@ -126,7 +127,7 @@ public sealed partial class BrowserTabControl
 
     private void ShowFallbackFindBar()
     {
-        UiMotion.SetVisible(FindBar, true, MotionCue.FromAbove);
+        UiMotion.SetOverlayVisible(FindBar, true, MotionCue.FromAbove);
         FindTextBox.Focus(FocusState.Programmatic);
         FindTextBox.SelectAll();
         QueueFind();
@@ -134,7 +135,7 @@ public sealed partial class BrowserTabControl
 
     private void CloseFindBar()
     {
-        FindBar.Visibility = Visibility.Collapsed;
+        UiMotion.SetOverlayVisible(FindBar, false, MotionCue.FromAbove);
         StopFind();
         _browserControl?.Focus(FocusState.Programmatic);
     }
@@ -311,6 +312,7 @@ public sealed partial class BrowserTabControl
         for (int i = 0; i < 30 && _nativeFind?.MatchCount != 0; i++) await Task.Delay(50);
         bool missing = _nativeFind?.MatchCount == 0;
         CloseFindBar();
+        await UiMotion.ObserveTransitionAsync(FindBar);
         FindCaseToggle.IsChecked = false;
         SmokeTest.Report($"browser: native find count={counted}; next={advanced}; case={cased}; zero={missing}; closed={FindBar.Visibility == Visibility.Collapsed}");
         return counted && advanced && cased && missing;

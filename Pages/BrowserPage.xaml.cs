@@ -23,7 +23,17 @@ public sealed partial class BrowserPage : Page
     private bool _isUnloading;
     private bool _browserFullScreen;
     private BrowserTabControl? _selectedTab;
+    internal UIElement TabDragRegion => TabDragArea;
+
+    internal void SetCaptionSpace(bool integrated, double rightInset)
+    {
+        BrowserCaption.Visibility = integrated ? Visibility.Visible : Visibility.Collapsed;
+        CaptionReserve.Width = rightInset;
+    }
+
     internal UIElement NavigationChrome => _selectedTab?.NavigationChrome ?? TabSearchButton;
+
+    private BookmarkManager? _bookmarkRail;
 
     public BrowserPage()
     {
@@ -111,7 +121,7 @@ public sealed partial class BrowserPage : Page
         }
     }
 
-    private Task ClosePageTabsAsync()
+    private async Task ClosePageTabsAsync()
     {
         CloseTabSearch();
         BrowserDownloads.EndSession();
@@ -120,6 +130,8 @@ public sealed partial class BrowserPage : Page
         List<TabViewItem> tabs = BrowserTabView.TabItems.OfType<TabViewItem>().ToList();
         BrowserTabView.TabItems.Clear();
         var closing = new List<Task>(tabs.Count);
+        _bookmarkRail?.ReleaseWorkspace();
+        _bookmarkRail = null;
         foreach (var tab in _downloadOwners.Keys.ToArray()) closing.Add(tab.DisposeTabAsync());
         DetachDownloadOwners();
         foreach (TabViewItem item in tabs)
@@ -127,7 +139,8 @@ public sealed partial class BrowserPage : Page
             if (item.Content is BrowserTabControl tab) closing.Add(tab.DisposeTabAsync());
             ReleaseClosedTabItem(item);
         }
-        return Task.WhenAll(closing);
+        await Task.WhenAll(closing);
+        await BrowserDownloadStaging.FinishCleanupAsync();
     }
 
     #endregion
@@ -146,7 +159,7 @@ public sealed partial class BrowserPage : Page
             IsClosable = true,
         };
 
-        var tabControl = new BrowserTabControl();
+        var tabControl = new BrowserTabControl { SharedBookmarkRail = () => _bookmarkRail ??= new BookmarkManager() };
         if (BrowserTabView.SelectedItem is TabViewItem opener) _tabOpeners[tabItem] = opener;
         if (initialUrl == null) tabControl.FocusAddressWhenLoaded();
 
@@ -554,7 +567,7 @@ public sealed partial class BrowserPage : Page
         _isBurningAll = true;
         CloseTabSearch();
         _tabOpeners.Clear();
-        EndSessionBtn.IsEnabled = TabStripEndSession.IsEnabled = false;
+        EndSessionBtn.IsEnabled = false;
         BrowserTabView.IsAddTabButtonVisible = false;
         SessionNotice.Title = "正在结束会话";
         SessionNotice.Message = "正在关闭标签并清除本次浏览数据。";
@@ -603,7 +616,7 @@ public sealed partial class BrowserPage : Page
                 MainWindow.Current?.SetFullScreenMode(false);
             }
             _isBurningAll = false;
-            EndSessionBtn.IsEnabled = TabStripEndSession.IsEnabled = true;
+            EndSessionBtn.IsEnabled = true;
             BrowserTabView.IsAddTabButtonVisible = true;
             EnsureTabExists();
         }

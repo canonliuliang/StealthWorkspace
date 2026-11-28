@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Assets\BrowserImageViewer.js" />
+    <EmbeddedResource Include="Assets\BrowserResource*.js" />
     <Content Include="Assets\AppIcon.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\AppIcon.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Manifest Include="$(ApplicationManifest)" />
@@ -49,7 +50,12 @@
     <FrameworkReference Update="Microsoft.NETCore.App" RuntimeFrameworkVersion="10.0.15" />
   </ItemGroup>
   <PropertyGroup>
-    <PublishReadyToRun>False</PublishReadyToRun>
+    <PublishReadyToRun Condition="'$(Configuration)' == 'Release' or '$(Configuration)' == 'CoreValidation'">true</PublishReadyToRun>
     <PublishTrimmed>False</PublishTrimmed>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'CoreValidation'">
+    <StartupObject>StealthWorkspace.Services.SelfTest</StartupObject>
+    <DefineConstants>$(DefineConstants);CORE_VALIDATION</DefineConstants>
+    <Optimize>true</Optimize>
   </PropertyGroup>
 </Project>

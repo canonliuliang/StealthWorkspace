@@ -68,10 +68,10 @@ public partial class VaultService
                     EnsureUnlocked(requireReal: true);
                     RequireUnlockEpoch(epoch);
                 }
-                byte[] plain = JsonSerializer.SerializeToUtf8Bytes(_config!);
-                try { catalog = ProtectedData.Protect(plain, null, DataProtectionScope.CurrentUser); }
-                finally { CryptographicOperations.ZeroMemory(plain); }
-                foreach (var item in ReadBackupItems(_config!).Values)
+                VaultConfig snapshot;
+                lock (_sync) { RequireUnlockEpoch(epoch); snapshot = _config!; }
+                catalog = File.ReadAllBytes(_configPath);
+                foreach (var item in ReadBackupItems(snapshot).Values)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (!IsCurrentUnlockSession(epoch, decoy: false)) throw new OperationCanceledException("保险箱会话已改变，备份已取消。");
@@ -145,22 +145,28 @@ public partial class VaultService
         string staging = Path.Combine(_vaultRoot, ".restore-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(staging);
         var media = new Dictionary<string, BackupEntry>(StringComparer.OrdinalIgnoreCase);
-        var matching = new Dictionary<string, FileStream>(StringComparer.OrdinalIgnoreCase);
+        var matching = new Dictionary<string, SafeShred.FileIdentity>(StringComparer.OrdinalIgnoreCase);
         var moved = new List<string>();
         bool committed = false;
         try
         {
             string? identity = null;
-            int count = await ReadBackupAsync(source, staging, token, verifiedMedia: media, websiteIdentity: value => identity = value);
+            var legacy = new List<string>();
+            int count = await ReadBackupAsync(source, staging, token, verifiedMedia: media, websiteIdentity: value => identity = value, legacyMedia: legacy);
+            if (legacy.Count > 0)
+            {
+                string path = Path.Combine(staging, "system_catalog.dat");
+                if (TryLoadConfigFile(path)?.Envelope is { } catalog)
+                    WriteCatalogTemp(path, ProtectCatalog(catalog with { LegacyMedia = legacy.ToArray() }));
+            }
             foreach (string existing in Directory.EnumerateFileSystemEntries(_mediaFolder))
             {
                 string name = Path.GetFileName(existing);
                 if (!media.TryGetValue(name, out var entry) || !SafeFileSystem.IsPlainWorkspacePath(existing) || Directory.Exists(existing))
                     throw new InvalidOperationException("媒体目录含有本备份之外的内容，恢复已停止。请保留原件并检查目录。");
-                var held = new FileStream(existing, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, true);
-                if (!matching.TryAdd(name, held))
+                using var held = new FileStream(existing, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, true);
+                if (!matching.TryAdd(name, SafeShred.CaptureIdentity(held.SafeFileHandle)))
                 {
-                    held.Dispose();
                     throw new InvalidDataException("媒体目录存在名称冲突，原文件已保留。");
                 }
                 if (held.Length != entry.Length ||
@@ -185,17 +191,23 @@ public partial class VaultService
                         File.Move(file, target);
                         moved.Add(target);
                     }
+                foreach (var (name, identityAtValidation) in matching)
+                {
+                    using var existing = File.OpenRead(Path.Combine(_mediaFolder, name));
+                    if (SafeShred.CaptureIdentity(existing.SafeFileHandle) != identityAtValidation)
+                        throw new IOException("恢复期间已有媒体发生变化。");
+                }
                 // Commit last. Before this rename the target has no usable catalog.
                 token.ThrowIfCancellationRequested();
                 File.Move(Path.Combine(staging, "system_catalog.dat"), _configPath);
                 committed = true;
                 LoadConfig();
+                UpgradeLegacyCatalog();
             }
             return count;
         }
         finally
         {
-            foreach (var stream in matching.Values) stream.Dispose();
             if (!committed) foreach (string path in moved) TryDelete(path);
             try { Directory.Delete(staging, recursive: true); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Warn("恢复临时目录尚未清除", ex); }
@@ -214,14 +226,15 @@ public partial class VaultService
     }
 
     private static Task<int> ReadBackupAsync(string path, string? staging, CancellationToken token, Action<double>? reportProgress = null,
-        Dictionary<string, BackupEntry>? verifiedMedia = null, Action<string>? websiteIdentity = null) => Task.Run(async () =>
+        Dictionary<string, BackupEntry>? verifiedMedia = null, Action<string>? websiteIdentity = null, List<string>? legacyMedia = null) => Task.Run(async () =>
     {
         using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         using var archive = new ZipArchive(input, ZipArchiveMode.Read);
         var manifestEntry = archive.GetEntry("manifest.json") ?? throw new InvalidDataException("缺少备份清单。");
         if (manifestEntry.Length > 32 * 1024 * 1024) throw new InvalidDataException("备份清单过大。");
         BackupManifest manifest;
-        using (Stream stream = manifestEntry.Open())
+        using (Stream inflater = manifestEntry.Open())
+        using (var stream = new BackupReadStream(inflater, 32L * 1024 * 1024))
             manifest = await JsonSerializer.DeserializeAsync<BackupManifest>(stream, cancellationToken: token)
                 ?? throw new InvalidDataException("备份清单无效。");
         if (manifest.Version != 1 || manifest.Files == null || manifest.Files.Count == 0 || manifest.Files.Count > 100_000)
@@ -241,6 +254,7 @@ public partial class VaultService
             throw new InvalidDataException("备份文件与清单不一致。");
 
         Dictionary<string, VaultItem>? items = null;
+        HashSet<string>? proofs = null;
         double totalBytes = Math.Max(1, manifest.Files.Sum(file => (double)file.Length));
         long verifiedBytes = 0;
         void ReportBytes(int read)
@@ -256,21 +270,31 @@ public partial class VaultService
             var zipEntry = archive.GetEntry(entry.Name) ?? throw new InvalidDataException("备份缺少媒体文件。");
             if (zipEntry.Length != entry.Length) throw new InvalidDataException("备份文件长度不一致。");
             bool isCatalog = entry.Name == "system_catalog.dat";
-            if (isCatalog && entry.Length > 32 * 1024 * 1024) throw new InvalidDataException("备份索引过大。");
-            if (!isCatalog)
-            {
-                using var header = zipEntry.Open();
-                ValidateStoredLength(items![entry.Name], CryptoService.ReadHeader(header, entry.Length, token).PlainLength);
-            }
+            if (isCatalog && entry.Length > 128L * 1024 * 1024) throw new InvalidDataException("备份索引过大。");
             string? target = staging == null ? null : Path.Combine(staging, entry.Name.Replace('/', Path.DirectorySeparatorChar));
             if (target != null) Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            using Stream source = zipEntry.Open();
+            using Stream inflater = zipEntry.Open();
             using Stream destination = isCatalog ? new MemoryStream() : target == null ? Stream.Null :
                 new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024, true);
-            var (length, hash) = await CopyAndHashAsync(source, destination, entry.Length, token, ReportBytes);
-            if (length != entry.Length || !string.Equals(hash, entry.Sha256, StringComparison.OrdinalIgnoreCase))
+            using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            using var source = new BackupReadStream(inflater, entry.Length, destination, digest, ReportBytes);
+            if (!isCatalog)
+            {
+                var header = CryptoService.ReadHeader(source, entry.Length, token);
+                long plainLength = header.PlainLength;
+                string name = entry.Name[11..];
+                if (header.Format == VaultFileFormat.LegacyV1) legacyMedia?.Add(VaultCatalog.Proof(name, plainLength));
+                if (proofs != null)
+                {
+                    if (!proofs.Remove(VaultCatalog.Proof(name, plainLength))) throw new InvalidDataException("媒体与目录不匹配。");
+                }
+                else if (items!.TryGetValue(entry.Name, out var item)) ValidateStoredLength(item, plainLength);
+                else throw new InvalidDataException("备份索引中缺少媒体。");
+                verifiedMedia?.Add(name, entry);
+            }
+            await source.CopyToAsync(Stream.Null, token);
+            if (source.Position != entry.Length || !Convert.ToHexString(digest.GetHashAndReset()).Equals(entry.Sha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("备份完整性校验失败，文件可能损坏。");
-            if (!isCatalog) verifiedMedia?.Add(items![entry.Name].StoredFileName, entry);
             if (isCatalog)
             {
                 byte[] encrypted = ((MemoryStream)destination).ToArray();
@@ -279,17 +303,19 @@ public partial class VaultService
                 catch (CryptographicException) { throw new InvalidDataException("此备份只能由原 Windows 用户恢复，或备份索引已经损坏。"); }
                 try
                 {
-                    var config = JsonSerializer.Deserialize<VaultConfig>(plain);
-                    items = ReadBackupItems(config);
+                    var config = ReadCatalog(plain);
+                    if (config?.Envelope is { } envelope) proofs = envelope.Inventory.ToHashSet(StringComparer.Ordinal);
+                    else items = ReadBackupItems(config);
                     string identity = WebsiteIdentityFor(config!);
                     websiteIdentity?.Invoke(identity);
                 }
                 finally { CryptographicOperations.ZeroMemory(plain); }
-                if (!names.SetEquals(items.Keys.Append("system_catalog.dat"))) throw new InvalidDataException("媒体文件与保险箱索引不匹配。");
+                if (items != null && !names.SetEquals(items.Keys.Append("system_catalog.dat"))) throw new InvalidDataException("媒体文件与保险箱索引不匹配。");
                 if (target != null) await File.WriteAllBytesAsync(target, encrypted, token);
             }
         }
-        return items!.Count;
+        if (proofs?.Count > 0) throw new InvalidDataException("备份缺少索引中的媒体。");
+        return manifest.Files.Count - 1;
     }, token);
 
     private static Dictionary<string, VaultItem> ReadBackupItems(VaultConfig? config)

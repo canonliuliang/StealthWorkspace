@@ -138,7 +138,9 @@ public sealed partial class BrowserTabControl
             // disk cache, request interception, or page DOM modification.
             string expression = FaviconScript.Replace("__PIXELS__", FaviconPixels.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 .Replace("__FAVICON_URL__", JsonSerializer.Serialize(core.FaviconUri));
-            string response = await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new { expression, awaitPromise = true, returnByValue = true }))
+            int contextId = await IsolatedContextAsync(core, "StealthWorkspace.Icon");
+            if (!Current()) return;
+            string response = await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new { contextId, expression, awaitPromise = true, returnByValue = true }))
                 .AsTask().WaitAsync(TimeSpan.FromSeconds(3));
             if (!Current()) return;
             using var json = JsonDocument.Parse(response);
@@ -230,7 +232,9 @@ public sealed partial class BrowserTabControl
               const ratio=Math.min(size/source.naturalWidth,size/source.naturalHeight),w=source.naturalWidth*ratio,h=source.naturalHeight*ratio;
               ctx.drawImage(source,(size-w)/2,(size-h)/2,w,h);
               const png=await canvas.convertToBlob({type:'image/png'}),bytes=new Uint8Array(await png.arrayBuffer());
-              const item={sourcePixels:pixels,png:btoa(String.fromCharCode(...bytes))};
+              let binary='';
+              for(let i=0;i<bytes.length;i+=4096)binary+=String.fromCharCode(...bytes.subarray(i,i+4096));
+              const item={sourcePixels:pixels,png:btoa(binary)};
               if(!best||pixels>best.sourcePixels)best=item;
               if(pixels>=size)return best;
             } finally {if(source){source.onload=source.onerror=null;source.removeAttribute('src');}if(objectUrl)URL.revokeObjectURL(objectUrl);}

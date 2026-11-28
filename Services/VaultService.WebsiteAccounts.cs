@@ -18,6 +18,7 @@ public partial class VaultService
     {
         lock (_sync)
         {
+            if (_config?.Envelope != null) return _config.Envelope.WebsiteAccountIdentity;
             if (_config == null || !IsHexHash(_config.RealHashHex) || !IsHexSalt(_config.RealSaltHex)) return null;
             try { return WebsiteIdentityFor(_config); }
             catch (InvalidDataException) { return null; }

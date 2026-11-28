@@ -11,7 +11,6 @@ public partial class App : Application
 
     public App()
     {
-        AppLog.Initialize();
         this.UnhandledException += OnUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
@@ -27,10 +26,10 @@ public partial class App : Application
             // Set before the last window closes; changing it inside Closed is too late.
             // MainWindow exits explicitly after asynchronous privacy cleanup completes.
             DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
-            if (SmokeTest.ShieldVisualAudit)
+            if (SmokeTest.ShieldVisualAudit || SmokeTest.ImageCloseFixture)
             {
                 MainWindowInstance.AppWindow.Show(activateWindow: false);
-                SmokeTest.Report("shield fixture window shown without activating");
+                SmokeTest.Report(SmokeTest.ShieldVisualAudit ? "shield fixture window shown without activating" : "viewer close fixture window shown without activating");
             }
             else
             {

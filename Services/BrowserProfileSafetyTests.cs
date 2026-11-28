@@ -134,13 +134,14 @@ internal static class BrowserProfileSafetyTests
         await vault.InitializeVaultAsync("LegacyAccount#123","LegacyDecoy#123");
         vault.Lock();
         string catalog = Path.Combine(root,"system_catalog.dat");
-        byte[] plaintext = System.Security.Cryptography.ProtectedData.Unprotect(File.ReadAllBytes(catalog),null,System.Security.Cryptography.DataProtectionScope.CurrentUser);
+        byte[] plaintext = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(SelfTest.LegacyFixtureCatalog(File.ReadAllBytes(catalog), "LegacyAccount#123"));
         var json = System.Text.Json.Nodes.JsonNode.Parse(plaintext)!.AsObject();
         json.Remove(nameof(VaultConfig.WebsiteAccountIdentity));
         byte[] legacy = System.Security.Cryptography.ProtectedData.Protect(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(json),null,System.Security.Cryptography.DataProtectionScope.CurrentUser);
         System.Security.Cryptography.CryptographicOperations.ZeroMemory(plaintext);
         File.WriteAllBytes(catalog,legacy);
         vault = new VaultService(root);
+        byte[] upgraded = File.ReadAllBytes(catalog);
         bool guarded = false;
         try { _ = vault.GetWebsiteAccountIdentity(); } catch (InvalidOperationException) { guarded = true; }
         if (!vault.ApplyUnlock(vault.VerifyPassword("LegacyDecoy#123"))) throw new InvalidOperationException("Synthetic decoy unlock failed");
@@ -149,7 +150,7 @@ internal static class BrowserProfileSafetyTests
         vault.Lock();
         if (!vault.ApplyUnlock(vault.VerifyPassword("LegacyAccount#123"))) throw new InvalidOperationException("Synthetic legacy unlock failed");
         string identity = vault.GetWebsiteAccountIdentity();
-        bool readOnly = legacy.SequenceEqual(File.ReadAllBytes(catalog));
+        bool readOnly = upgraded.SequenceEqual(File.ReadAllBytes(catalog));
         await vault.ChangeMasterPasswordAsync("ChangedAccount#456");
         vault.Lock();
         vault = new VaultService(root);

@@ -61,6 +61,7 @@ AGENTS.md
 WorkspaceData/
 MediaVault/
 IsolatedDownloads/
+DownloadStaging/
 BrowserSessions/
 BrowserAccounts/
 Stealth_WebProfile*/

@@ -93,12 +93,12 @@ public sealed partial class BrowserTabControl
         ToggleBookmarkFromShortcut();
         await WaitForSaveAsync();
         var saved = SettingsService.Instance.CurrentBookmarks.Single(b => b.Url == url);
-        if (!disabledWhileSaving || !CanBookmarkCurrentPage || !await Task.Run(() => new SettingsService().IsBookmarked(url)))
+        if (!disabledWhileSaving || !CanBookmarkCurrentPage || !await Task.Run(() => SelfTest.OpenFixtureSettings(password: "SmokeTest#123").IsBookmarked(url)))
             throw new InvalidOperationException("Bookmark command failed to commit exactly once");
 
         BookmarkDelete_Click(new MenuFlyoutItem { Tag = saved }, new RoutedEventArgs());
         await WaitForSaveAsync();
-        if (SettingsService.Instance.IsBookmarked(url) || await Task.Run(() => new SettingsService().IsBookmarked(url)))
+        if (SettingsService.Instance.IsBookmarked(url) || await Task.Run(() => SelfTest.OpenFixtureSettings(password: "SmokeTest#123").IsBookmarked(url)))
             throw new InvalidOperationException("Bookmark delete failed to reach disk");
         SmokeTest.Report("audit: native bookmark command persisted once, duplicate shortcut ignored and menu deletion persisted");
 

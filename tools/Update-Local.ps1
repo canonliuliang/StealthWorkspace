@@ -34,7 +34,18 @@ if ($candidateRoot.Equals($publishRoot, [StringComparison]::OrdinalIgnoreCase) -
 # copy must not load a mixture of old and new DLLs. Diagnostic instances have
 # distinct leases, as defined in Services/SingleInstance.cs.
 $createdLease = $false
-$updateLease = [Threading.Mutex]::new($true, 'Local\StealthWorkspace.Instance.v1', [ref]$createdLease)
+if ('System.Threading.NamedWaitHandleOptions' -as [type]) {
+    $scope = [Threading.NamedWaitHandleOptions]::new()
+    $scope.CurrentUserOnly = $scope.CurrentSessionOnly = $true
+    $updateLease = [Threading.Mutex]::new($true, 'Local\StealthWorkspace.Instance.v1', $scope, [ref]$createdLease)
+} else {
+    $userSid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl = [Security.AccessControl.MutexSecurity]::new()
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.SetOwner($userSid)
+    $acl.AddAccessRule([Security.AccessControl.MutexAccessRule]::new($userSid, 'FullControl', 'Allow'))
+    $updateLease = [Threading.Mutex]::new($true, 'Local\StealthWorkspace.Instance.v1', [ref]$createdLease, $acl)
+}
 if (!$createdLease) {
     $updateLease.Dispose()
     throw 'The app is running or another update owns its lease. Close the installed window normally before updating.'

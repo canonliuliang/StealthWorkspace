@@ -9,10 +9,37 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <Grid>
-            <TextBlock Text="下载" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
-            <Button Content="清除已结束记录" Click="ClearFinished_Click" HorizontalAlignment="Right" Style="{ThemeResource SubtleButtonStyle}" />
-        </Grid>
+        <StackPanel Spacing="10">
+            <Grid>
+                <TextBlock Text="下载" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button Content="清除已结束记录" Click="ClearFinished_Click" HorizontalAlignment="Right" Style="{ThemeResource SubtleButtonStyle}" />
+            </Grid>
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Button x:Name="ChooseResources" Click="ChooseResources_Click" HorizontalAlignment="Stretch" Style="{ThemeResource AccentButtonStyle}" AutomationProperties.Name="选择网页资源">
+                    <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xEB9F;" FontSize="{StaticResource ToolbarIconSize}"/><TextBlock Text="选择网页资源"/></StackPanel>
+                </Button>
+                <Button x:Name="QueueButton" Grid.Column="1" Click="ToggleQueue_Click" Content="暂停收藏队列" />
+            </Grid>
+            <StackPanel x:Name="BatchPanel" Spacing="6" Visibility="Collapsed">
+                <Grid ColumnSpacing="6">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <ComboBox x:Name="BatchSelector" HorizontalAlignment="Stretch" DisplayMemberPath="Title"
+                              PlaceholderText="查看收藏批次" AutomationProperties.Name="收藏批次"
+                              SelectionChanged="BatchSelector_SelectionChanged" />
+                    <Button x:Name="AllTasksButton" Grid.Column="1" Content="全部任务" Click="AllTasks_Click"
+                            Style="{ThemeResource SubtleButtonStyle}" Visibility="Collapsed" />
+                </Grid>
+                <StackPanel x:Name="BatchActions" Spacing="4" Visibility="Collapsed">
+                    <TextBlock x:Name="BatchSummary" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="ViewBatchButton" Content="在媒体库查看这批" Click="ShowBatch_Click" />
+                        <Button x:Name="RetryBatchButton" Content="重试失败项" AutomationProperties.Name="重试这批失败项"
+                                Click="RetryBatch_Click" Visibility="Collapsed" />
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </StackPanel>
         <Grid Grid.Row="1" MinHeight="110">
             <TextBlock x:Name="EmptyText" Text="本次会话还没有下载" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             <ListView x:Name="DownloadList" MaxHeight="360" SelectionMode="None" IsItemClickEnabled="False"
@@ -32,9 +59,10 @@
                                 <ProgressBar Value="{Binding Percent}" IsIndeterminate="{Binding IsIndeterminate}" Visibility="{Binding ActionVisibility}" AutomationProperties.Name="下载进度" />
                                 <Button Content="加密入库并粉碎原件" Click="StoreDownload_Click" Visibility="{Binding StoreVisibility}" IsEnabled="{Binding CanStore}" />
                                 <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <Button Content="{Binding ActionLabel}" AutomationProperties.Name="{Binding ActionName}" Click="PauseResume_Click" Visibility="{Binding ActionVisibility}" />
+                                    <Button Content="{Binding ActionLabel}" AutomationProperties.Name="{Binding ActionName}" Click="PauseResume_Click" Visibility="{Binding ToggleVisibility}" />
                                     <Button Content="取消" Click="Cancel_Click" Visibility="{Binding ActionVisibility}" />
                                     <Button Content="在文件夹中显示" Click="ShowFile_Click" Visibility="{Binding CompletedVisibility}" />
+                                    <Button Content="在媒体库中查看" Click="ShowVault_Click" Visibility="{Binding VaultVisibility}" />
                                 </StackPanel>
                             </StackPanel>
                         </Border>
@@ -44,7 +72,7 @@
         </Grid>
         <InfoBar x:Name="ActionError" Grid.Row="2" IsOpen="False" Severity="Warning" />
         <StackPanel Grid.Row="3" Spacing="8">
-            <TextBlock x:Name="RetentionNote" Text="结束会话会清除下载列表。已下载文件可在下载文件夹中找到。" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock x:Name="RetentionNote" Text="结束会话会清除任务记录和未入库的临时附件。已收藏的文件留在媒体库。" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             <Button x:Name="CurrentFolderButton" Content="打开下载文件夹" Click="OpenFolder_Click" HorizontalAlignment="Stretch" />
         </StackPanel>
     </Grid>

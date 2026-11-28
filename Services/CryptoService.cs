@@ -226,16 +226,15 @@ public static class CryptoService
         };
     }
 
-    internal static byte[] BuildAad(ReadOnlySpan<byte> magic, long plainLength, int chunkSize, ReadOnlySpan<byte> fileSalt, int chunkIndex, int cipherLength)
+    private const int AadLength = 8 + 8 + 4 + SaltSize + 4 + 4;
+    private static void BuildAad(Span<byte> aad, long plainLength, int chunkSize, ReadOnlySpan<byte> fileSalt, int chunkIndex, int cipherLength)
     {
-        byte[] aad = new byte[8 + 8 + 4 + SaltSize + 4 + 4];
-        magic.CopyTo(aad);
-        BinaryPrimitives.WriteInt64LittleEndian(aad.AsSpan(8), plainLength);
-        BinaryPrimitives.WriteInt32LittleEndian(aad.AsSpan(16), chunkSize);
-        fileSalt.CopyTo(aad.AsSpan(20));
-        BinaryPrimitives.WriteInt32LittleEndian(aad.AsSpan(20 + SaltSize), chunkIndex);
-        BinaryPrimitives.WriteInt32LittleEndian(aad.AsSpan(20 + SaltSize + 4), cipherLength);
-        return aad;
+        MagicV2.CopyTo(aad);
+        BinaryPrimitives.WriteInt64LittleEndian(aad[8..], plainLength);
+        BinaryPrimitives.WriteInt32LittleEndian(aad[16..], chunkSize);
+        fileSalt.CopyTo(aad[20..]);
+        BinaryPrimitives.WriteInt32LittleEndian(aad[(20 + SaltSize)..], chunkIndex);
+        BinaryPrimitives.WriteInt32LittleEndian(aad[(24 + SaltSize)..], cipherLength);
     }
 
     #endregion
@@ -256,16 +255,32 @@ public static class CryptoService
     {
         using var source = new FileStream(sourceFilePath, FileMode.Open, FileAccess.Read, FileShare.Read,
             bufferSize: 64 * 1024, FileOptions.SequentialScan);
-        EncryptStream(source, destEncryptedPath, masterKey, progress, cancellationToken);
+        EncryptStreamAsync(source, destEncryptedPath, masterKey, source.Length, progress, cancellationToken)
+            .GetAwaiter().GetResult();
     }
 
-    internal static void EncryptStream(Stream input, string destEncryptedPath, byte[] masterKey,
-        IProgress<double>? progress, CancellationToken cancellationToken, IncrementalHash? digest = null)
+    internal static async Task<long> EncryptStreamAsync(Stream input, string destEncryptedPath, byte[] masterKey,
+        long? length, IProgress<double>? progress, CancellationToken cancellationToken, IncrementalHash? digest = null)
     {
         if (masterKey == null || masterKey.Length != KeySize) throw new ArgumentException("Invalid vault key.", nameof(masterKey));
+        if (length == null)
+            return await EncryptUnmeasuredStreamAsync(input, destEncryptedPath, masterKey, progress, cancellationToken, digest).ConfigureAwait(false);
 
-        long plainLength = input.Length - input.Position;
-        if (plainLength < 0) throw new InvalidDataException("源文件位置超出文件长度。");
+        ValueTask<int> ReadChunk(Memory<byte> buffer, CancellationToken token) =>
+            input.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, token);
+        await WriteVaultChunksAsync(destEncryptedPath, masterKey, length.Value, ReadChunk, progress, cancellationToken, digest).ConfigureAwait(false);
+        // A response's Content-Length is a hint until both the final byte and EOF agree.
+        if (!input.CanSeek && await input.ReadAsync(new byte[1], cancellationToken).ConfigureAwait(false) != 0)
+            throw new InvalidDataException("资源的实际大小超过网站声明的长度。");
+        return length.Value;
+    }
+
+    private static async Task WriteVaultChunksAsync(string destEncryptedPath, byte[] masterKey, long plainLength,
+        Func<Memory<byte>, CancellationToken, ValueTask<int>> readChunk, IProgress<double>? progress,
+        CancellationToken cancellationToken, IncrementalHash? digest)
+    {
+        if (plainLength < 0 || plainLength > (long)int.MaxValue * DefaultChunkSize)
+            throw new InvalidDataException("文件大小超出保险箱支持的范围。");
         byte[] fileSalt = GenerateRandomBytes(SaltSize);
         byte[] fileKey = DeriveFileKey(masterKey, fileSalt);
         byte[] plainBuffer = Array.Empty<byte>();
@@ -285,25 +300,27 @@ public static class CryptoService
             output.Write(header);
 
             using var aes = new AesGcm(fileKey, TagSize);
-            plainBuffer = new byte[DefaultChunkSize];
-            cipherBuffer = new byte[DefaultChunkSize];
+            int capacity = (int)Math.Min(plainLength, DefaultChunkSize);
+            plainBuffer = new byte[capacity];
+            cipherBuffer = new byte[capacity];
             byte[] nonce = new byte[NonceSize];
             byte[] tag = new byte[TagSize];
 
             long processed = 0;
             int index = 0;
-            Span<byte> lenBytes = stackalloc byte[sizeof(int)];
+            byte[] lenBytes = new byte[sizeof(int)];
+            byte[] aad = new byte[AadLength]; // Reused across asynchronous reads.
             while (processed < plainLength)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
                 int toRead = (int)Math.Min(DefaultChunkSize, plainLength - processed);
-                int read = ReadAtLeast(input, plainBuffer, toRead);
+                int read = await readChunk(plainBuffer.AsMemory(0, toRead), cancellationToken).ConfigureAwait(false);
                 if (read != toRead) throw new IOException("源文件在加密过程中被修改或截断。");
                 digest?.AppendData(plainBuffer, 0, read);
 
                 RandomNumberGenerator.Fill(nonce);
-                byte[] aad = BuildAad(MagicV2, plainLength, DefaultChunkSize, fileSalt, index, read);
+                BuildAad(aad, plainLength, DefaultChunkSize, fileSalt, index, read);
                 aes.Encrypt(nonce, plainBuffer.AsSpan(0, read), cipherBuffer.AsSpan(0, read), tag, aad);
 
                 output.Write(nonce);
@@ -330,6 +347,70 @@ public static class CryptoService
         }
     }
 
+    // V2 authenticates the final length in every record. For HTTP bodies with no
+    // reliable decoded length, measure into private, authenticated chunks under a
+    // one-use key. The OS closes/removes this ciphertext spool even on process exit.
+    // Neither the key nor any plaintext is written to it.
+    private static async Task<long> EncryptUnmeasuredStreamAsync(Stream input, string destination, byte[] masterKey,
+        IProgress<double>? progress, CancellationToken token, IncrementalHash? digest)
+    {
+        byte[] plain = new byte[DefaultChunkSize];
+        try
+        {
+            int count = await input.ReadAtLeastAsync(plain, plain.Length, false, token).ConfigureAwait(false);
+            if (count < plain.Length)
+            {
+                // Most images fit in the first bounded block. EOF already gave us
+                // an exact length, so they need just the final encrypted write.
+                using var small = new MemoryStream(plain, 0, count, writable: false);
+                return await EncryptStreamAsync(small, destination, masterKey, count, progress, token, digest).ConfigureAwait(false);
+            }
+            using var spool = new FileStream(destination + ".part", FileMode.CreateNew, FileAccess.ReadWrite,
+                FileShare.None, 64 * 1024, FileOptions.SequentialScan | FileOptions.DeleteOnClose);
+            using var aes = CreateTempCipher();
+            byte[] cipher = new byte[DefaultChunkSize];
+            byte[] nonce = new byte[NonceSize], tag = new byte[TagSize];
+            long length = 0, index = 0;
+            while (count != 0)
+            {
+                token.ThrowIfCancellationRequested();
+                if (index == int.MaxValue) throw new InvalidDataException("文件大小超出保险箱支持的范围。");
+                // A fresh, independent key is used for each spool. Binding the
+                // record number via the nonce also authenticates its position.
+                BinaryPrimitives.WriteInt64BigEndian(nonce.AsSpan(4), index++);
+                aes.Encrypt(nonce, plain.AsSpan(0, count), cipher.AsSpan(0, count), tag);
+                spool.Write(cipher, 0, count);
+                spool.Write(tag);
+                length += count;
+                if (count < plain.Length) break;
+                count = await input.ReadAtLeastAsync(plain, plain.Length, false, token).ConfigureAwait(false);
+            }
+            CryptographicOperations.ZeroMemory(plain);
+            spool.Position = 0;
+            index = 0;
+            ValueTask<int> ReadChunk(Memory<byte> buffer, CancellationToken cancellation)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                spool.ReadExactly(cipher.AsSpan(0, buffer.Length));
+                spool.ReadExactly(tag);
+                BinaryPrimitives.WriteInt64BigEndian(nonce.AsSpan(4), index++);
+                aes.Decrypt(nonce, cipher.AsSpan(0, buffer.Length), tag, buffer.Span);
+                return ValueTask.FromResult(buffer.Length);
+            }
+            await WriteVaultChunksAsync(destination, masterKey, length, ReadChunk, progress, token, digest).ConfigureAwait(false);
+            return length;
+        }
+        finally { CryptographicOperations.ZeroMemory(plain); }
+    }
+
+    private static AesGcm CreateTempCipher()
+    {
+        Span<byte> key = stackalloc byte[KeySize];
+        RandomNumberGenerator.Fill(key);
+        try { return new AesGcm(key, TagSize); }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
     /// <summary>
     /// Re-encrypts a vault file with a different master key without ever writing a
     /// plaintext temporary file (used when the user changes the vault password).
@@ -347,11 +428,19 @@ public static class CryptoService
 
         using var input = new FileStream(sourceEncryptedPath, FileMode.Open, FileAccess.Read, FileShare.Read);
         VaultFileHeader header = ReadHeader(input);
+        if (header.Format == VaultFileFormat.LegacyV1)
+        {
+            using var legacy = OpenReadStream(sourceEncryptedPath, oldMasterKey);
+            EncryptStreamAsync(legacy, destEncryptedPath, newMasterKey, header.PlainLength, progress, cancellationToken)
+                .GetAwaiter().GetResult();
+            return;
+        }
         byte[] oldFileKey = header.Format == VaultFileFormat.V2 ? DeriveFileKey(oldMasterKey, header.FileSalt) : (byte[])oldMasterKey.Clone();
 
         byte[] newSalt = GenerateRandomBytes(SaltSize);
         byte[] newFileKey = DeriveFileKey(newMasterKey, newSalt);
 
+        byte[] plainBuffer = new byte[header.ChunkSize];
         try
         {
             using var output = new FileStream(destEncryptedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
@@ -366,8 +455,7 @@ public static class CryptoService
             using var oldAes = new AesGcm(oldFileKey, TagSize);
             using var newAes = new AesGcm(newFileKey, TagSize);
 
-            var offsets = BuildOffsets(header);
-            byte[] plainBuffer = new byte[header.ChunkSize];
+            Span<byte> newAad = stackalloc byte[AadLength];
             byte[] cipherScratch = new byte[header.ChunkSize];
             byte[] cipherBuffer = new byte[header.ChunkSize];
             byte[] nonce = new byte[NonceSize];
@@ -375,13 +463,13 @@ public static class CryptoService
 
             long processed = 0;
             Span<byte> lenBytes = stackalloc byte[sizeof(int)];
-            for (int index = 0; index < offsets.Count; index++)
+            for (int index = 0; index < header.ChunkCount; index++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 int plainLen = DecryptChunkInto(input, oldAes, header, index, plainBuffer, cipherScratch);
 
                 RandomNumberGenerator.Fill(nonce);
-                byte[] newAad = BuildAad(MagicV2, header.PlainLength, header.ChunkSize, newSalt, index, plainLen);
+                BuildAad(newAad, header.PlainLength, header.ChunkSize, newSalt, index, plainLen);
                 newAes.Encrypt(nonce, plainBuffer.AsSpan(0, plainLen), cipherBuffer.AsSpan(0, plainLen), tag, newAad);
 
                 output.Write(nonce);
@@ -394,13 +482,13 @@ public static class CryptoService
                 progress?.Report(header.PlainLength == 0 ? 1.0 : (double)processed / header.PlainLength);
             }
 
-            CryptographicOperations.ZeroMemory(plainBuffer);
             CryptographicOperations.ZeroMemory(cipherScratch);
             CryptographicOperations.ZeroMemory(cipherBuffer);
             output.Flush(true);
         }
         finally
         {
+            CryptographicOperations.ZeroMemory(plainBuffer);
             CryptographicOperations.ZeroMemory(oldFileKey);
             CryptographicOperations.ZeroMemory(newFileKey);
         }
@@ -418,23 +506,28 @@ public static class CryptoService
         IProgress<double>? progress = null,
         CancellationToken cancellationToken = default)
     {
+        using var output = new FileStream(targetDecryptedPath, FileMode.Create, FileAccess.Write, FileShare.None);
+        DecryptToStream(encryptedFilePath, output, masterKey, progress, cancellationToken);
+    }
+
+    internal static void DecryptToStream(string encryptedFilePath, FileStream output, byte[] masterKey,
+        IProgress<double>? progress, CancellationToken cancellationToken)
+    {
         if (masterKey == null || masterKey.Length != KeySize) throw new ArgumentException("Invalid vault key.", nameof(masterKey));
 
         using var input = new FileStream(encryptedFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
         VaultFileHeader header = ReadHeader(input);
         byte[] fileKey = header.Format == VaultFileFormat.V2 ? DeriveFileKey(masterKey, header.FileSalt) : (byte[])masterKey.Clone();
 
+        byte[] plainBuffer = new byte[header.ChunkSize];
         try
         {
-            using var output = new FileStream(targetDecryptedPath, FileMode.Create, FileAccess.Write, FileShare.None);
             using var aes = new AesGcm(fileKey, TagSize);
 
-            var offsets = BuildOffsets(header);
-            byte[] plainBuffer = new byte[header.ChunkSize];
             byte[] cipherScratch = new byte[header.ChunkSize];
             long processed = 0;
 
-            for (int index = 0; index < offsets.Count; index++)
+            for (int index = 0; index < header.ChunkCount; index++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 int plainLen = DecryptChunkInto(input, aes, header, index, plainBuffer, cipherScratch);
@@ -443,7 +536,6 @@ public static class CryptoService
                 progress?.Report(header.PlainLength == 0 ? 1.0 : (double)processed / header.PlainLength);
             }
 
-            CryptographicOperations.ZeroMemory(plainBuffer);
             CryptographicOperations.ZeroMemory(cipherScratch);
             output.Flush(true);
 
@@ -452,6 +544,7 @@ public static class CryptoService
         }
         finally
         {
+            CryptographicOperations.ZeroMemory(plainBuffer);
             CryptographicOperations.ZeroMemory(fileKey);
         }
     }
@@ -470,28 +563,28 @@ public static class CryptoService
         if (header.PlainLength > maxBytes)
             throw new InvalidDataException("文件过大，无法整体载入内存。");
 
-        var memory = new MemoryStream(capacity: (int)Math.Min(header.PlainLength, 64L * 1024 * 1024));
+        var memory = new MemoryStream(capacity: checked((int)header.PlainLength));
         try
         {
             using var input = new FileStream(encryptedFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
             byte[] fileKey = header.Format == VaultFileFormat.V2 ? DeriveFileKey(masterKey, header.FileSalt) : (byte[])masterKey.Clone();
+            byte[] plainBuffer = new byte[header.ChunkSize];
             try
             {
                 using var aes = new AesGcm(fileKey, TagSize);
-                var offsets = BuildOffsets(header);
-                byte[] plainBuffer = new byte[header.ChunkSize];
+
                 byte[] cipherScratch = new byte[header.ChunkSize];
-                for (int index = 0; index < offsets.Count; index++)
+                for (int index = 0; index < header.ChunkCount; index++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     int plainLen = DecryptChunkInto(input, aes, header, index, plainBuffer, cipherScratch);
                     memory.Write(plainBuffer, 0, plainLen);
                 }
-                CryptographicOperations.ZeroMemory(plainBuffer);
                 CryptographicOperations.ZeroMemory(cipherScratch);
             }
             finally
             {
+                CryptographicOperations.ZeroMemory(plainBuffer);
                 CryptographicOperations.ZeroMemory(fileKey);
             }
 
@@ -500,6 +593,7 @@ public static class CryptoService
         }
         catch
         {
+            CryptographicOperations.ZeroMemory(memory.GetBuffer());
             memory.Dispose();
             throw;
         }
@@ -513,28 +607,6 @@ public static class CryptoService
     public static Stream OpenReadStream(string encryptedFilePath, byte[] masterKey)
     {
         return new VaultMediaStream(encryptedFilePath, masterKey);
-    }
-
-    private static List<(long Offset, int CipherLength)> BuildOffsets(VaultFileHeader header)
-    {
-        if (header.ChunkTable != null)
-            return new List<(long, int)>(header.ChunkTable);
-
-        var offsets = new List<(long, int)>(header.ChunkCount);
-        long expectedFullChunks = header.PlainLength / header.ChunkSize;
-        int remainder = (int)(header.PlainLength % header.ChunkSize);
-
-        long position = header.DataOffset;
-        for (int i = 0; i < header.ChunkCount; i++)
-        {
-            int cipherLength = i < expectedFullChunks ? header.ChunkSize : remainder;
-            if (cipherLength <= 0)
-                throw new InvalidDataException("保险箱文件块长度无效。");
-            offsets.Add((position, cipherLength));
-            position += RecordHeaderSize + cipherLength;
-        }
-
-        return offsets;
     }
 
     /// <summary>
@@ -585,7 +657,8 @@ public static class CryptoService
         Span<byte> plain = destination.AsSpan(0, cipherLength);
         if (header.Format == VaultFileFormat.V2)
         {
-            byte[] aad = BuildAad(MagicV2, header.PlainLength, header.ChunkSize, header.FileSalt, index, cipherLength);
+            Span<byte> aad = stackalloc byte[AadLength];
+            BuildAad(aad, header.PlainLength, header.ChunkSize, header.FileSalt, index, cipherLength);
             aes.Decrypt(nonce, cipherScratch.AsSpan(0, cipherLength), tag, plain, aad);
         }
         else
@@ -656,18 +729,6 @@ public static class CryptoService
             if (read <= 0) throw new EndOfStreamException("文件在读取过程中意外结束。");
             total += read;
         }
-    }
-
-    private static int ReadAtLeast(Stream stream, byte[] buffer, int count)
-    {
-        int total = 0;
-        while (total < count)
-        {
-            int read = stream.Read(buffer, total, count - total);
-            if (read <= 0) break;
-            total += read;
-        }
-        return total;
     }
 
     #endregion

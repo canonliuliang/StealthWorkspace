@@ -11,11 +11,21 @@ public class VaultItem : INotifyPropertyChanged
     public string OriginalFileName { get; set; } = string.Empty;
     public string StoredFileName { get; set; } = string.Empty;
     public string FileExtension { get; set; } = string.Empty;
-    public string MediaType { get; set; } = "Video"; // "Video", "Image", "Document"
+    public string MediaType { get; set; } = "Video";
     public long FileSizeBytes { get; set; }
     public DateTime ImportedAt { get; set; } = DateTime.Now;
     public string Tags { get; set; } = string.Empty;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public System.Collections.Immutable.ImmutableList<string>? CollectionNames { get; set; }
+    internal bool IsInCollection(string name) =>
+        CollectionNames?.Contains(name, StringComparer.OrdinalIgnoreCase) == true;
     public bool IsDecoy { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ContentSha256 { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsWebCollection { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceHost { get; set; }
 
     [JsonIgnore]
     public string DisplayDuration { get; private set; } = "";
@@ -31,7 +41,10 @@ public class VaultItem : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new(nameof(DisplayDuration)));
     }
 
+    internal VaultItem CopyForCatalog() => (VaultItem)MemberwiseClone();
+
     internal void NotifyNameChanged() => PropertyChanged?.Invoke(this, new(nameof(OriginalFileName)));
+    internal void NotifySourceChanged() => PropertyChanged?.Invoke(this, new(nameof(SourceHost)));
 
     [JsonIgnore]
     public string MimeType => (FileExtension ?? "").ToLowerInvariant() switch
@@ -44,13 +57,15 @@ public class VaultItem : INotifyPropertyChanged
         ".ts" => "video/mp2t",
         ".flv" => "video/x-flv",
         ".mp3" => "audio/mpeg",
-        ".m4a" or ".aac" => "audio/mp4",
+        ".m4a" => "audio/mp4",
+        ".aac" => "audio/aac",
         ".flac" => "audio/flac",
         ".wav" => "audio/wav",
-        ".ogg" => "audio/ogg",
+        ".ogg" or ".opus" => "audio/ogg",
         _ => "video/mp4"
     };
 
+    [JsonIgnore]
     public string DisplaySize
     {
         get
@@ -62,12 +77,15 @@ public class VaultItem : INotifyPropertyChanged
         }
     }
 
+    [JsonIgnore]
     public string FormattedDate => ImportedAt.ToString("yyyy-MM-dd HH:mm");
 
+    [JsonIgnore]
     public string DisplayIconGlyph => MediaType switch
     {
         "Video" => "\uE714", // Video icon
-        "Image" => "\uEB9F", // Image icon
+        "Image" or "Vector" => "\uEB9F", // Image icon
+        "Audio" => "\uE8D6",
         _ => "\uE8A5"       // File icon
     };
 }

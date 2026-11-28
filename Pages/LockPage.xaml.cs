@@ -107,7 +107,15 @@ public sealed partial class LockPage : Page
             {
                 case VaultUnlockStatus.Success:
                     UnlockPasswordBox.Password = string.Empty;
-                    if (VaultService.Instance.ApplyUnlock(result))
+                    bool opened = await Task.Run(() =>
+                    {
+                        var vault = VaultService.Instance;
+                        if (!vault.ApplyUnlock(result, deferMediaUpgrade: true)) return false;
+                        SettingsService.Instance.SetBookmarkWorkspace(result.IsDecoy);
+                        vault.StartMediaUpgrade();
+                        return vault.IsUnlocked;
+                    });
+                    if (opened && VaultService.Instance.IsUnlocked)
                     {
                         MainWindow.Current?.OnUnlocked();
                     }
@@ -171,10 +179,12 @@ public sealed partial class LockPage : Page
         UnlockPasswordBox.IsEnabled = false;
         try
         {
+            ShowMessage("尝试次数过多，请稍后再试。", InfoBarSeverity.Warning);
+            CooldownText.Visibility = Visibility.Visible;
             for (int remaining = seconds; remaining > 0; remaining--)
             {
                 if (!IsLoaded || cts.IsCancellationRequested) return;
-                ShowMessage($"尝试次数过多，请在 {remaining} 秒后重试。", InfoBarSeverity.Warning);
+                CooldownText.Text = $"{remaining} 秒后可重试";
                 await Task.Delay(1000, cts.Token);
             }
             MsgInfoBar.IsOpen = false;
@@ -187,6 +197,7 @@ public sealed partial class LockPage : Page
         {
             if (ReferenceEquals(_cooldownCts, cts))
             {
+                CooldownText.Visibility = Visibility.Collapsed;
                 _cooldownCts = null;
                 UnlockButton.IsEnabled = !_busy;
                 UnlockPasswordBox.IsEnabled = !_busy;
@@ -342,11 +353,19 @@ public sealed partial class LockPage : Page
         UnlockPasswordBox.IsEnabled = !busy && _cooldownCts == null;
     }
 
+    private void SetupMasterPwd_PasswordChanged(object sender, RoutedEventArgs args)
+    {
+        if (PasswordLengthHint == null) return;
+        int length = ((PasswordBox)sender).Password.Length;
+        PasswordLengthHint.Visibility = length > 0 && length < 6 ? Visibility.Visible : Visibility.Collapsed;
+        PasswordLengthHint.Text = length is > 0 and < 6 ? $"还需 {6 - length} 个字符" : string.Empty;
+    }
+
     private void DecoySetupChanged(object sender, RoutedEventArgs args)
     {
         if (DecoySetupFields == null) return;
         bool enabled = SetDecoyPassword.IsChecked == true;
-        DecoySetupFields.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        UiMotion.SetVisible(DecoySetupFields, enabled);
         if (!enabled) SetupDecoyPwd.Password = SetupDecoyConfirmPwd.Password = string.Empty;
     }
 

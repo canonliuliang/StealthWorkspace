@@ -267,25 +267,26 @@ public class CleanerService
 
         return Task.Run(() =>
         {
-            var results = new List<CleanerItem>(items.Count);
-            foreach (CleanerItem item in items)
+            var results = new CleanerItem[items.Count];
+            Parallel.For(0, items.Count, new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = 3 }, index =>
             {
+                var item = items[index];
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
                     progress?.Report("正在扫描：" + item.Name);
-                    results.Add(item.CanClean ? ScanItem(item, effectiveOptions, workspace, cancellationToken) :
-                        CreateResult(item, item.AccessNote, 0, 0, false, outcome: CleanOutcome.Skipped));
+                    results[index] = item.CanClean ? ScanItem(item, effectiveOptions, workspace, cancellationToken) :
+                        CreateResult(item, item.AccessNote, 0, 0, false, outcome: CleanOutcome.Skipped);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     AppLog.Error($"扫描清理类别 {item.Category} 时发生异常", ex);
-                    results.Add(CreateResult(item, "扫描发生内部错误，可稍后重试", item.DetectedCount, item.DetectedSizeBytes, item.IsSizeKnown, item.PreviewEntries, CleanOutcome.Failed));
+                    results[index] = CreateResult(item, "扫描发生内部错误，可稍后重试", item.DetectedCount, item.DetectedSizeBytes, item.IsSizeKnown, item.PreviewEntries, CleanOutcome.Failed);
                 }
-            }
+            });
 
             cancellationToken.ThrowIfCancellationRequested();
-            return results;
+            return results.ToList();
         }, cancellationToken);
     }
 
@@ -505,10 +506,10 @@ public class CleanerService
     private static CleanerItem ScanTemp(CleanerItem source, bool deepClean, CancellationToken token)
     {
         TempInventory scan = InspectTemp(TempRoot, deepClean, token);
-        var parts = new List<string> { $"可处理 {scan.Writable.Count} 个临时文件" };
+        var parts = new List<string> { $"发现 {scan.Writable.Count} 个候选临时文件" };
         scan.DescribeRetained(parts);
-        return CreateResult(source, string.Join(" · ", parts), scan.Writable.Count, SumFileSizes(scan.Writable, token),
-            true, BuildPreviewList(scan.Writable), scan.Outcome);
+        return CreateResult(source, string.Join(" · ", parts), scan.Writable.Count, scan.Bytes,
+            true, BuildPreviewList(scan.Writable.Select(entry => entry.Path)), scan.Outcome);
     }
 
     private static CleanerItem ScanCrashDumpsAndWer(CleanerItem source, CancellationToken cancellationToken)
@@ -827,18 +828,21 @@ public class CleanerService
     {
         string root = TempRoot;
         TempInventory before = InspectTemp(root, deepClean, token);
-        int removed = 0, held = before.Busy, denied = before.Denied, failures = 0, updated = 0;
+        int removed = 0, held = 0, denied = 0, failures = 0, updated = 0;
         DateTime cutoff = DateTime.UtcNow - TempFileMinimumAge;
-        foreach (string file in before.Writable)
+        var remaining = new List<string>();
+        long remainingBytes = 0;
+        foreach (var entry in before.Writable)
         {
             token.ThrowIfCancellationRequested();
+            string file = entry.Path;
             try
             {
                 var info = new FileInfo(file);
                 if (!info.Exists) continue;
                 if (!deepClean && info.LastWriteTimeUtc >= cutoff) { updated++; continue; }
 
-                if (TryDeleteOrShred(file, shred, out bool isBusy, out bool accessDenied)) removed++;
+                if (TryDeleteOrShred(file, shred, out bool isBusy, out bool accessDenied)) { removed++; continue; }
                 else if (isBusy) held++;
                 else if (accessDenied) denied++;
                 else failures++;
@@ -848,21 +852,22 @@ public class CleanerService
                 failures++;
                 AppLog.Warn("处理临时文件失败", ex);
             }
+            remaining.Add(file);
+            remainingBytes += entry.Length;
         }
 
         if (deepClean) TryCleanupEmptyTempSubdirectories(root, token);
-        TempInventory after = InspectTemp(root, deepClean, token);
         var parts = new List<string> { $"已删除 {removed} 个临时文件" };
         if (held > 0) parts.Add($"占用或受保护 {held} 个，已保留");
         if (updated > 0) parts.Add($"刚更新 {updated} 个，已保留");
         AddFileFailures(parts, denied + failures, denied);
-        if (before.Errors + after.Errors > 0) parts.Add("部分内容无法检查");
-        if (after.Writable.Count > 0) parts.Add($"当前仍可处理 {after.Writable.Count} 个");
-        CleanOutcome outcome = failures + before.Errors + after.Errors > 0 ? CleanOutcome.Failed :
-            held + updated + denied + after.Writable.Count > 0 ? CleanOutcome.Skipped :
+        if (before.Errors > 0) parts.Add("部分内容无法检查");
+        if (remaining.Count > 0) parts.Add($"当前仍有 {remaining.Count} 个候选文件");
+        CleanOutcome outcome = failures + before.Errors > 0 ? CleanOutcome.Failed :
+            held + updated + denied + remaining.Count > 0 ? CleanOutcome.Skipped :
             removed == 0 ? CleanOutcome.NothingToClean : CleanOutcome.Complete;
-        return CreateResult(source, string.Join(" · ", parts), after.Writable.Count, SumFileSizes(after.Writable, token),
-            true, BuildPreviewList(after.Writable), outcome);
+        return CreateResult(source, string.Join(" · ", parts), remaining.Count, remainingBytes,
+            true, BuildPreviewList(remaining), outcome);
     }
 
     private static CleanerItem CleanCrashDumpsAndWer(CleanerItem source, bool shred, CancellationToken cancellationToken)
@@ -1076,16 +1081,13 @@ public class CleanerService
         isAccessDenied = false;
         try
         {
-            var attributes = File.GetAttributes(file);
-            if (!SafeFileSystem.IsPlainPath(file)) return false;
             if (shred)
             {
                 if (SafeShred.OverwriteAndDelete(file, SettingsService.Instance.Data.ShredPasses)) return true;
                 isBusy = SafeShred.IsHardLink(file);
                 return false;
             }
-            if ((attributes & FileAttributes.ReadOnly) != 0) SafeFileSystem.DeleteReadOnlyFile(file);
-            else File.Delete(file);
+            SafeFileSystem.DeleteEntry(file, workspace: false, directory: false);
             return true;
         }
         catch (FileNotFoundException) { return true; }
@@ -1411,13 +1413,12 @@ public class CleanerService
 
     private sealed class TempInventory
     {
-        internal List<string> Writable { get; } = new();
-        internal int Denied, Busy, Errors;
-        internal CleanOutcome Outcome => CleanState(Errors > 0, Denied + Busy > 0);
+        internal List<SafeFileSystem.Entry> Writable { get; } = new();
+        internal long Bytes;
+        internal int Errors;
+        internal CleanOutcome Outcome => CleanState(Errors > 0, false);
         internal void DescribeRetained(List<string> parts)
         {
-            if (Denied > 0) parts.Add($"无写入权限 {Denied} 个");
-            if (Busy > 0) parts.Add($"占用中 {Busy} 个");
             if (Errors > 0) parts.Add("部分内容无法检查");
         }
     }
@@ -1429,24 +1430,14 @@ public class CleanerService
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return result; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { result.Errors++; return result; }
         DateTime cutoff = DateTime.UtcNow - TempFileMinimumAge;
-        var files = SafeFileSystem.EnumerateFiles(root, deepClean, out result.Errors,
+        var files = SafeFileSystem.EnumerateEntries(root, deepClean, out result.Errors,
             dir => Path.GetFileName(dir).StartsWith(WebProfilePrefix, StringComparison.OrdinalIgnoreCase), token);
-        foreach (string file in files)
+        foreach (var file in files)
         {
             token.ThrowIfCancellationRequested();
-            try
-            {
-                if (!deepClean && File.GetLastWriteTimeUtc(file) >= cutoff) continue;
-                switch (CleanerAccess.GetTempFileDeleteError(file))
-                {
-                    case 0: result.Writable.Add(file); break;
-                    case 2 or 3: break; // Disappeared between enumeration and inspection.
-                    case 5: result.Denied++; break;
-                    case 32 or 33: result.Busy++; break;
-                    default: result.Errors++; break;
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { result.Errors++; }
+            if (!deepClean && file.LastWriteUtc >= cutoff) continue;
+            result.Writable.Add(file);
+            result.Bytes += file.Length;
         }
         return result;
     }
@@ -1466,7 +1457,7 @@ public class CleanerService
                     if (!SafeFileSystem.IsPlainPath(subDir)) continue;
                     if (!Directory.EnumerateFileSystemEntries(subDir).Any())
                     {
-                        Directory.Delete(subDir, false);
+                        SafeFileSystem.DeleteEntry(subDir, workspace: false, directory: true);
                     }
                 }
                 catch { }
@@ -1567,6 +1558,16 @@ public class CleanerService
         }
     }
 
+    private static bool IsSystemExplorer(Process process)
+    {
+        try { return IsCurrentSession(process) && string.Equals(process.MainModule?.FileName,
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), StringComparison.OrdinalIgnoreCase); }
+        catch { return false; }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint window, out uint process);
+
     private static bool TryStopExplorer(CancellationToken cancellationToken, ref bool killedExplorer)
     {
         Process[] processes;
@@ -1584,7 +1585,8 @@ public class CleanerService
         try
         {
             IntPtr shellWindow = GetShellWindow();
-            if (shellWindow != IntPtr.Zero)
+            _ = GetWindowThreadProcessId(shellWindow, out uint shellPid);
+            if (shellWindow != IntPtr.Zero && processes.Any(p => p.Id == shellPid && IsSystemExplorer(p)))
             {
                 // Request a polite shell exit first so Winlogon does not immediately respawn explorer.exe.
                 _ = PostMessageW(shellWindow, 0x0012 /* WM_QUIT */, IntPtr.Zero, IntPtr.Zero);
@@ -1595,7 +1597,7 @@ public class CleanerService
             {
                 try
                 {
-                    if (!IsCurrentSession(process) || process.HasExited) continue;
+                    if (!IsSystemExplorer(process) || process.HasExited) continue;
                     cancellationToken.ThrowIfCancellationRequested();
                     if (!process.WaitForExit(800))
                     {

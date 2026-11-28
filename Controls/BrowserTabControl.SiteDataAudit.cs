@@ -47,6 +47,7 @@ public sealed partial class BrowserTabControl
         const string seed = """
             (async () => {
               localStorage.setItem('r161-draft','saved');
+              sessionStorage.setItem('r161-session','present');
               document.cookie = 'r161-login=kept;path=/';
               await (await caches.open('r161')).put('/r161-offline',new Response('saved'));
               await new Promise((resolve,reject) => {
@@ -59,7 +60,7 @@ public sealed partial class BrowserTabControl
             })()
             """;
         const string preserved = """
-            (async () => localStorage.getItem('r161-draft') === 'saved'
+            (async () => localStorage.getItem('r161-draft') === 'saved' && sessionStorage.getItem('r161-session') === 'present'
               && await (await caches.match('/r161-offline')).text() === 'saved'
               && (await indexedDB.databases()).some(db => db.name === 'r161')
               && document.cookie.includes('r161-login=kept'))()
@@ -80,7 +81,7 @@ public sealed partial class BrowserTabControl
         await BrowserSiteData.ClearOfflineDataForOriginAsync(core, new Uri(core.Source));
         await NavigateAuditAsync(site.Address + "/page?after");
         if (!await CheckAsync("""
-            (async () => localStorage.getItem('r161-draft') === null && !(await caches.has('r161'))
+            (async () => localStorage.getItem('r161-draft') === null && sessionStorage.getItem('r161-session') === null && !(await caches.has('r161'))
               && !(await indexedDB.databases()).some(db => db.name === 'r161')
               && document.cookie.includes('r161-login=kept'))()
             """)) throw new InvalidOperationException("Origin clear did not preserve the expected data boundary");
@@ -88,7 +89,7 @@ public sealed partial class BrowserTabControl
         if (!await CheckAsync(preserved)) throw new InvalidOperationException("Origin clear affected a neighboring port");
         await NavigateAuditAsync(embeddedHost);
         if (!await CheckAsync(embeddedPreserved)) throw new InvalidOperationException("Origin clear affected embedded partition");
-        SmokeTest.Report("audit: site clear removed localStorage, IndexedDB and CacheStorage; login cookie, adjacent port and embedded partition preserved=True");
+        SmokeTest.Report("audit: site clear removed sessionStorage, localStorage, IndexedDB and CacheStorage; login cookie, adjacent port and embedded partition preserved=True");
 
         OpenSessionHistory();
         for (int i = 0; i < 50 && !PrivacyFlyout.IsOpen; i++) await Task.Delay(25);

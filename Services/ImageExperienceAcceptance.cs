@@ -185,6 +185,7 @@ internal static class ImageExperienceAcceptance
     {
         var viewport = (ScrollViewer)page.FindName("ImageContainer");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await UiMotion.ObserveTransitionAsync((FrameworkElement)page.FindName("ImageViewer")).WaitAsync(deadline.Token);
         ViewportFrame? first = null, last = null;
         double difference = double.PositiveInfinity;
         int samples = 0;

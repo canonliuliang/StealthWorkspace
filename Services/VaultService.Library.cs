@@ -4,6 +4,149 @@ namespace StealthWorkspace.Services;
 
 public partial class VaultService
 {
+    internal (System.Collections.Immutable.ImmutableList<BookmarkItem> Items, System.Collections.Immutable.ImmutableList<BookmarkFolder> Folders, bool Migrated) PrivateBookmarks()
+    {
+        lock (_sync) { EnsureUnlocked(requireReal: true); return (_config!.Bookmarks, _config.BookmarkFolders, _config.BookmarksMigrated); }
+    }
+
+    internal bool SavePrivateBookmarks(System.Collections.Immutable.ImmutableList<BookmarkItem> items,
+        System.Collections.Immutable.ImmutableList<BookmarkFolder> folders, Func<bool> sessionIsCurrent, bool migrate = false)
+    {
+        // UI callers queue edits on a worker. Never wait on an async mutation
+        // that needs the UI thread to finish while switching workspaces.
+        if (!_mutationGate.Wait(0)) return false;
+        try
+        {
+            VaultConfig candidate;
+            long epoch;
+            bool alreadyMigrated;
+            lock (_sync)
+            {
+                EnsureUnlocked(requireReal: true);
+                if (!sessionIsCurrent()) return false;
+                if (_loadedFromBackup || File.Exists(RemovalJournalPath) || File.Exists(_rotationJournalPath)) return false;
+                epoch = _unlockEpoch;
+                alreadyMigrated = migrate && _config!.BookmarksMigrated;
+                candidate = _config!.Snapshot();
+                candidate.Bookmarks = items;
+                candidate.BookmarkFolders = folders;
+                candidate.BookmarksMigrated = true;
+            }
+            if (!alreadyMigrated)
+                CommitSnapshotAsync(candidate, epoch, CancellationToken.None, stillCurrent: sessionIsCurrent).GetAwaiter().GetResult();
+            if (migrate)
+            {
+                // Both independently recoverable generations must contain the library
+                // before SettingsService may retire the last historical copy.
+                string backupTemp = _configBackupPath + ".tmp";
+                try
+                {
+                    WriteCatalogTemp(backupTemp, File.ReadAllBytes(_configPath));
+                    lock (_sync) { RequireUnlockEpoch(epoch); File.Move(backupTemp, _configBackupPath, true); }
+                }
+                finally { TryDelete(backupTemp); }
+            }
+            return true;
+        }
+        catch (Exception ex) { AppLog.Warn("保存私密收藏失败", ex); return false; }
+        finally { _mutationGate.Release(); }
+    }
+
+    private async Task CommitSnapshotAsync(VaultConfig candidate, long epoch, CancellationToken token, Action? publishEdits = null, Func<bool>? stillCurrent = null)
+    {
+        string temp = _configPath + ".tmp";
+        // The mutation lease orders writers. Only the final rename and the in-memory
+        // publication need to exclude Lock(); directory encryption and I/O run on a worker.
+        try
+        {
+            var envelope = await Task.Run(() =>
+            {
+                token.ThrowIfCancellationRequested();
+                var packed = VaultCatalog.Pack(candidate, WebsiteIdentityFor(candidate));
+                WriteCatalogTemp(temp, ProtectCatalog(packed));
+                return packed;
+            }, token).ConfigureAwait(false);
+            lock (_sync)
+            {
+                token.ThrowIfCancellationRequested();
+                RequireUnlockEpoch(epoch);
+                if (stillCurrent?.Invoke() == false) throw new OperationCanceledException("收藏会话已结束。");
+                PublishCatalog(temp);
+                publishEdits?.Invoke();
+                candidate.Envelope = envelope;
+                _config = candidate;
+            }
+        }
+        finally { TryDelete(temp); }
+    }
+
+    internal sealed record BatchImportResult(int Imported, int OriginalsRetained, List<(string Path, Exception Error)> Failures);
+
+    internal async Task<BatchImportResult> ImportBatchAsync(IReadOnlyList<string> paths, bool shred,
+        IProgress<(int Index, double Fraction)>? progress, CancellationToken token)
+    {
+        long epoch = CaptureUnlockEpoch();
+        using var lease = await EnterMutationAsync(token).ConfigureAwait(false);
+        var staged = new List<VaultItem>();
+        var originals = new List<(string Path, SafeShred.FileIdentity Identity, VaultItem Item)>();
+        var failures = new List<(string, Exception)>();
+        bool committed = false;
+        try
+        {
+            for (int i = 0; i < paths.Count; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                lock (_sync) RequireUnlockEpoch(epoch);
+                int index = i;
+                string path = paths[i];
+                progress?.Report((index, 0));
+                try
+                {
+                    string full = Path.GetFullPath(path);
+                    if (IsInsideVault(full)) throw new InvalidOperationException("不能导入保险箱自身的文件。");
+                    using var input = File.OpenRead(full);
+                    var identity = shred ? SafeShred.CaptureIdentity(input.SafeFileHandle) : default;
+                    var (item, _) = await ImportStreamCoreAsync(input, Path.GetFileName(full), epoch,
+                        new InlineProgress(fraction => progress?.Report((index, fraction))), token, staged: staged).ConfigureAwait(false);
+                    if (shred) originals.Add((full, identity, item));
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    lock (_sync) RequireUnlockEpoch(epoch);
+                    failures.Add((path, ex));
+                }
+            }
+            if (staged.Count == 0) return new(0, 0, failures);
+            VaultConfig candidate;
+            lock (_sync)
+            {
+                RequireUnlockEpoch(epoch);
+                candidate = _config!.Snapshot();
+                if (_isDecoyMode) candidate.DecoyItems = [.. candidate.DecoyItems, .. staged];
+                else candidate.Items = [.. candidate.Items, .. staged];
+            }
+            await CommitSnapshotAsync(candidate, epoch, token).ConfigureAwait(false);
+            committed = true;
+            RefreshVisibleItems();
+            int retained = 0;
+            foreach (var (path, identity, item) in originals)
+            {
+                bool Authorized() => !token.IsCancellationRequested && IsCurrentUnlockSession(epoch, item.IsDecoy);
+                if (!Authorized() || !CryptoService.ShredImportedFile(path, identity, Convert.FromHexString(item.ContentSha256!), Authorized)) retained++;
+            }
+            return new(staged.Count, retained, failures);
+        }
+        finally
+        {
+            if (!committed) foreach (var item in staged) TryDelete(Path.Combine(_mediaFolder, item.StoredFileName));
+        }
+    }
+
+    private sealed class InlineProgress(Action<double> report) : IProgress<double>
+    {
+        public void Report(double value) => report(value);
+    }
+
     internal static bool IsValidDisplayName(string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Length > 255 || name.EndsWith('.') ||
@@ -18,7 +161,10 @@ public partial class VaultService
     {
         if (!IsValidDisplayName(name)) throw new ArgumentException("请输入有效的文件名。");
         long epoch = CaptureUnlockEpoch();
-        using var operation = await EnterMutationAsync(token);
+        using var operation = await EnterMutationAsync(token).ConfigureAwait(false);
+        VaultConfig candidate;
+        List<VaultItem> current;
+        bool decoy;
         lock (_sync)
         {
             token.ThrowIfCancellationRequested();
@@ -26,12 +172,77 @@ public partial class VaultService
             item = GetCurrentItemLocked(item);
             if (!name.EndsWith(item.FileExtension, StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("请保留原格式的扩展名。");
-            string oldName = item.OriginalFileName;
-            item.OriginalFileName = name;
-            try { SaveConfigOrThrow(); }
-            catch { item.OriginalFileName = oldName; throw; }
+            decoy = _isDecoyMode;
+            current = CurrentItemListLocked(decoy);
+            var renamed = item.CopyForCatalog();
+            renamed.OriginalFileName = name;
+            var items = current.Select(value => ReferenceEquals(value, item) ? renamed : value).ToList();
+            candidate = _config!.Snapshot();
+            if (decoy) candidate.DecoyItems = items; else candidate.Items = items;
         }
+        await CommitSnapshotAsync(candidate, epoch, token, () =>
+        {
+            item.OriginalFileName = name;
+            if (decoy) candidate.DecoyItems = current; else candidate.Items = current;
+        }).ConfigureAwait(false);
         OnUiContext(item.NotifyNameChanged);
+    }
+
+    private CancellationTokenSource? _upgradeToken;
+    internal Task MediaUpgrade { get; private set; } = Task.CompletedTask;
+
+    internal void StartMediaUpgrade()
+    {
+        lock (_sync)
+        {
+            if (!_isUnlocked || _config?.Envelope == null || !_config.NeedsMediaUpgrade ||
+                _upgradeToken is { IsCancellationRequested: false }) return;
+            var indexed = CurrentItemListLocked(_isDecoyMode);
+            if (indexed.Count == 0) return;
+            var items = indexed.ToArray();
+            HashSet<VaultItem>? remaining = null;
+            var lifetime = _upgradeToken = new CancellationTokenSource();
+            long epoch = _unlockEpoch;
+            MediaUpgrade = Task.Run(async () =>
+            {
+                try
+                {
+                    foreach (var item in items)
+                    {
+                        using var lease = await EnterMutationAsync(lifetime.Token).ConfigureAwait(false);
+                        byte[] key;
+                        string path;
+                        lock (_sync)
+                        {
+                            RequireUnlockEpoch(epoch);
+                            var current = CurrentItemListLocked(_isDecoyMode);
+                            if (!ReferenceEquals(indexed, current)) { indexed = current; remaining = current.ToHashSet(); }
+                            if (remaining != null && !remaining.Contains(item)) continue;
+                            path = Path.Combine(_mediaFolder, item.StoredFileName);
+                            key = CloneCurrentKey();
+                        }
+                        string temp = path + "." + Guid.NewGuid().ToString("N") + ".part";
+                        try
+                        {
+                            var header = CryptoService.ReadHeader(path);
+                            if (header.Format != VaultFileFormat.LegacyV1) continue;
+                            ValidateStoredLength(item, header.PlainLength);
+                            CryptoService.ReEncryptFile(path, temp, key, key, cancellationToken: lifetime.Token);
+                            ValidateStoredLength(item, CryptoService.ReadHeader(temp).PlainLength);
+                            lock (_sync) { RequireUnlockEpoch(epoch); File.Replace(temp, path, null); }
+                        }
+                        finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(key); TryDelete(temp); }
+                    }
+                    using var final = await EnterMutationAsync(lifetime.Token).ConfigureAwait(false);
+                    VaultConfig candidate;
+                    lock (_sync) { RequireUnlockEpoch(epoch); candidate = _config!.Snapshot(); candidate.NeedsMediaUpgrade = false; }
+                    await CommitSnapshotAsync(candidate, epoch, lifetime.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception ex) { AppLog.Warn("旧媒体升级将在下次解锁重试", ex); }
+                finally { lock (_sync) { if (_upgradeToken == lifetime) _upgradeToken = null; lifetime.Dispose(); } }
+            });
+        }
     }
 
     private static void PublishUniqueExport(string temporary, string destination)

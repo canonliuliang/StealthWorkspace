@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][string]$AppDirectory,
-    [ValidateSet('Smoke','Render','Browser','Menu','Experience','Soak','Web','Shield')][string]$Mode = 'Smoke',
+    [ValidateSet('Smoke','Render','Browser','Menu','Resources','DownloadCompatibility','Privacy','Experience','Soak','Web','Shield','ViewerClose')][string]$Mode = 'Smoke',
     [string]$OutputDirectory,
     [ValidateSet('Dark','Light')][string]$Theme = 'Dark',
     [ValidateRange(480,2000)][int]$Width = 1100,
@@ -18,7 +18,7 @@ if ($Mode -eq 'Web' -and (!$Url -or !$Url.IsAbsoluteUri -or $Url.Scheme -notin '
 $appRoot = (Resolve-Path -LiteralPath $AppDirectory).Path
 $exe = Join-Path $appRoot 'StealthWorkspace.exe'
 if (!(Test-Path -LiteralPath $exe)) { throw 'Application executable is missing.' }
-if ($Mode -ne 'Shield' -and (Get-Process StealthWorkspace -ErrorAction SilentlyContinue)) { throw 'Close the existing Stealth window before running isolated UI tests.' }
+if ($Mode -notin 'Shield','ViewerClose' -and (Get-Process StealthWorkspace -ErrorAction SilentlyContinue)) { throw 'Close the existing Stealth window before running isolated UI tests.' }
 if (!$OutputDirectory) { $OutputDirectory = Join-Path $PSScriptRoot ('../artifacts/ui-' + $Mode.ToLowerInvariant() + '-' + [Guid]::NewGuid().ToString('N')) }
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $output) { throw 'Choose a new output directory; previous reports are preserved.' }
@@ -38,6 +38,13 @@ switch ($Mode) {
     'Shield' { $info.ArgumentList.Add('--shield-visual-audit'); $marker = 'SHIELD VISUAL AUDIT: OK' }
     'Render' { $info.ArgumentList.Add('--browser-render-audit'); $marker = 'RENDER AUDIT: OK' }
     'Browser' { $info.ArgumentList.Add('--browser-audit'); $marker = 'AUDIT RESULT: OK' }
+    'Resources' { $info.ArgumentList.Add('--browser-audit'); $info.ArgumentList.Add('--resource-audit'); $marker = 'resource audit complete' }
+    'Privacy' { $info.ArgumentList.Add('--browser-audit'); $info.ArgumentList.Add('--privacy-audit'); $marker = 'browser privacy audit complete' }
+    'DownloadCompatibility' { $info.ArgumentList.Add('--browser-audit'); $info.ArgumentList.Add('--download-compatibility'); $marker = 'download audit complete' }
+    'ViewerClose' {
+        foreach ($argument in @('--ui-interactive','--ui-fixture','--resource-fixture','--image-close-fixture')) { $info.ArgumentList.Add($argument) }
+        $marker = 'MANUAL SESSION: completed'
+    }
     'Menu' { $info.ArgumentList.Add('--browser-audit'); $info.ArgumentList.Add('--menu-actions-only'); $marker = 'menu actions audit complete' }
     'Experience' { $info.ArgumentList.Add('--experience-test'); $marker = 'EXPERIENCE RESULT: OK' }
     'Soak' { $info.ArgumentList.Add('--browser-soak-minutes'); $info.ArgumentList.Add("$SoakMinutes"); $marker = 'SOAK RESULT: OK' }
@@ -53,7 +60,13 @@ $timeout = if ($Mode -eq 'Soak') { ($SoakMinutes + 2) * 60 } else { 240 }
 Write-Output "Running $Mode in isolated test data; PID=$($process.Id)"
 $deadline = [datetime]::UtcNow.AddSeconds($timeout)
 $lastActivated = ''
+$viewerCloseSent = $false
 while (!$process.WaitForExit(200) -and [datetime]::UtcNow -lt $deadline) {
+    if ($Mode -eq 'ViewerClose' -and !$viewerCloseSent -and (Test-Path -LiteralPath $report) -and
+        (Select-String -LiteralPath $report -SimpleMatch 'viewer close fixture ready:' -Quiet)) {
+        $process.Refresh()
+        if ($process.MainWindowHandle -ne 0) { $viewerCloseSent = $process.CloseMainWindow() }
+    }
     if ($CaptureBookmarkWindow -and (Test-Path -LiteralPath (Join-Path $output 'bookmark-window.request'))) {
         $process.Refresh()
         if ($process.MainWindowHandle -eq 0 -or $process.MainWindowTitle -notlike '*测试窗口*') { continue }
@@ -63,7 +76,7 @@ while (!$process.WaitForExit(200) -and [datetime]::UtcNow -lt $deadline) {
         New-Item -ItemType File -Path (Join-Path $output 'bookmark-window.ready') | Out-Null
         $CaptureBookmarkWindow = $false
     }
-    if ($Mode -notin 'Browser','Menu','Render','Web' -or !(Test-Path -LiteralPath $report)) { continue }
+    if ($Mode -notin 'Browser','DownloadCompatibility','Privacy','Menu','Render','Web' -or !(Test-Path -LiteralPath $report)) { continue }
     $lastLine = Get-Content -LiteralPath $report -Tail 1
     if (!$lastLine -or $lastLine -eq $lastActivated -or
         $lastLine -notmatch '(waiting for (real foreground|test-window) activation|awaiting foreground)') { continue }
@@ -80,6 +93,7 @@ if (!(Test-Path -LiteralPath $report)) { throw "No UI report; exit code $($proce
 $result = Get-Content -LiteralPath $report -Raw
 $result = $result.Replace('closing: browser profiles removed=', 'closing: browser session cleanup completed=')
 $requiredCleanup = @('closing: vault locked=True', 'closing: browser controls released', 'closing: browser session cleanup completed=True')
+if ($Mode -eq 'ViewerClose') { $requiredCleanup += 'closing: viewer streams and image surfaces released', 'viewer close fixture: late navigation rejected=True' }
 $missingCleanup = @($requiredCleanup | Where-Object { !$result.Contains($_) })
 $cleanupFailed = $result -match 'closing:[^\r\n]*(?:locked=False|removed=False|completed=False|failed|failure|超时|失败)'
 if ($process.ExitCode -ne 0 -or !$result.Contains($marker) -or

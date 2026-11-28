@@ -9,19 +9,18 @@ namespace StealthWorkspace.Pages;
 public sealed partial class PlayerPage
 {
     private CancellationTokenSource? _webpPlayback;
+    private Task _webpFrames = Task.CompletedTask;
 
     // Windows' WebP decoder returns composited canvas frames (including blending
     // and disposal). WinUI's BitmapImage plays GIFs but displays WebP frame zero.
-    private async Task PlayWebpAsync(VaultItem item, int version, uint width, uint height, SoftwareBitmapSource source)
+    private async Task PlayWebpAsync(VaultImageDecoder.OpenedImage opened, MediaPreviewReads read, int version, uint width, uint height, SoftwareBitmapSource source)
     {
-        using var lifetime = new CancellationTokenSource();
+        var lifetime = read.Lifetime;
         _webpPlayback = lifetime;
         CancellationToken token = lifetime.Token;
         try
         {
-            using Stream decrypted = await Task.Run(() => VaultService.Instance.OpenDecryptedStream(item), token);
-            using IRandomAccessStream random = decrypted.AsRandomAccessStream();
-            var decoder = await BitmapDecoder.CreateAsync(random).AsTask(token);
+            var decoder = opened.Decoder;
             uint repeats = await ReadWebpPropertyAsync(decoder.BitmapContainerProperties, "/anim/LoopCount", token);
             var transform = new BitmapTransform { ScaledWidth = width, ScaledHeight = height, InterpolationMode = BitmapInterpolationMode.Fant };
             uint index = 0, completed = 0;
@@ -36,9 +35,12 @@ public sealed partial class PlayerPage
                     if (++completed == repeats && repeats != 0) break;
                     index = 0;
                 }
-                frame = await decoder.GetFrameAsync(index).AsTask(token);
-                var pixels = await frame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
-                    transform, ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb).AsTask(token);
+                var pixels = await Task.Run(async () =>
+                {
+                    frame = await decoder.GetFrameAsync(index).AsTask(token).ConfigureAwait(false);
+                    return await frame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+                        transform, ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb).AsTask(token).ConfigureAwait(false);
+                }, token);
                 // Keep one displayed source for this animation. Replacing the
                 // frame does not close a source still used by the compositor.
                 await VaultImageDecoder.SetPixelsAsync(source, pixels, token);
@@ -51,7 +53,11 @@ public sealed partial class PlayerPage
             ShowPlaybackError("无法播放后续图像帧。");
         }
         catch (Exception) when (token.IsCancellationRequested || version != _loadVersion || _cleanedUp) { }
-        finally { if (ReferenceEquals(_webpPlayback, lifetime)) _webpPlayback = null; }
+        finally
+        {
+            if (ReferenceEquals(_webpPlayback, lifetime)) _webpPlayback = null;
+            try { opened.Dispose(); } finally { read.Dispose(); }
+        }
     }
 
     private static async Task<uint> ReadWebpPropertyAsync(BitmapPropertiesView properties, string name, CancellationToken token)

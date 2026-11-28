@@ -66,10 +66,12 @@ public static class SystemAudio
 
         public static AudioEndpointVolume? TryOpen()
         {
+            IMMDeviceEnumerator? enumerator = null;
+            IMMDevice? device = null;
             try
             {
-                var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
-                int hr = enumerator.GetDefaultAudioEndpoint(0 /*eRender*/, 1 /*eMultimedia*/, out IMMDevice? device);
+                enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+                int hr = enumerator.GetDefaultAudioEndpoint(0 /*eRender*/, 1 /*eMultimedia*/, out device);
                 if (hr != 0 || device == null) return null;
 
                 Guid iid = typeof(IAudioEndpointVolume).GUID;
@@ -82,6 +84,12 @@ public static class SystemAudio
             {
                 return null;
             }
+            finally { Release(device); Release(enumerator); }
+        }
+
+        private static void Release(object? value)
+        {
+            if (value != null && Marshal.IsComObject(value)) Marshal.ReleaseComObject(value);
         }
 
         public bool TryGetMute(out bool muted)
@@ -114,7 +122,7 @@ public static class SystemAudio
 
         public void Dispose()
         {
-            _volume = null;
+            Release(Interlocked.Exchange(ref _volume, null));
         }
     }
 

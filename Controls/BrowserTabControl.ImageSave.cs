@@ -11,32 +11,26 @@ namespace StealthWorkspace.Controls;
 public sealed partial class BrowserTabControl
 {
     private const int MaxImageBytes = 32 * 1024 * 1024;
-    private Windows.Foundation.TypedEventHandler<CoreWebView2, CoreWebView2WebMessageReceivedEventArgs>? _readerMessageHandler;
-
-    private async void ImageViewerMessageReceived(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs args)
+    private async void ReaderBindingCalled(CoreWebView2 sender, CoreWebView2DevToolsProtocolEventReceivedEventArgs args)
     {
-        if (_readerTicket == null || _imageSavePending || !IsForegroundTab || !IsLoaded ||
-            !ReferenceEquals(sender, _hookedCore) || args.Source != sender.Source) return;
+        if (_readerTicket == null || _imageSavePending || !IsForegroundTab || !IsLoaded || _hookedCore is not { } core ||
+            !ReferenceEquals(sender, core)) return;
         try
         {
-            string ticket = _readerTicket;
-            if (args.TryGetWebMessageAsString() != ticket) return;
-            ulong id = _imageDocumentId;
-            string document = sender.Source;
-            const string selection = """
-                (() => {
-                    const dialog = document.getElementById('stealth-image-viewer-7b54c4');
-                    const image = dialog?.open && dialog.firstElementChild?.shadowRoot?.querySelector('img');
-                    return image?.complete && image.naturalWidth ? image.currentSrc : null;
-                })()
-                """;
-            string? source = JsonSerializer.Deserialize<string>(await sender.ExecuteScriptAsync(selection));
-            if (ticket == _readerTicket) await SavePageImageAsync(source, document, id, confirm: true);
+            using var message = JsonDocument.Parse(args.ParameterObjectAsJson);
+            var data = message.RootElement;
+            if (data.GetProperty("name").GetString() != SaveBinding ||
+                data.GetProperty("executionContextId").GetInt32() != _readerContext) return;
+            using var selection = JsonDocument.Parse(data.GetProperty("payload").GetString()!);
+            var chosen = selection.RootElement;
+            if (chosen.GetProperty("ticket").GetString() != _readerTicket) return;
+            await SavePageImageAsync(chosen.GetProperty("url").GetString(), core.Source, _imageDocumentId,
+                confirm: true, chosen.GetProperty("preview").GetString());
         }
-        catch (Exception ex) { AppLog.Warn("Image reader message: " + ex.GetType().Name); }
+        catch (Exception ex) { AppLog.Warn("Image reader selection", ex); }
     }
 
-    private async Task SavePageImageAsync(string? source, string? document, ulong documentId, bool confirm)
+    private async Task SavePageImageAsync(string? source, string? document, ulong documentId, bool confirm, string? preview = null)
     {
         if (_imageSavePending || source == null || _hookedCore is not { } core) return;
         bool SameDocument() => !_isDisposed && IsLoaded && IsForegroundTab && VaultService.Instance.IsUnlocked &&
@@ -49,27 +43,52 @@ public sealed partial class BrowserTabControl
             // authorizes its request. The native context-menu command is already trusted.
             if (confirm)
             {
+                var content = new StackPanel { Spacing = 8 };
+                if (preview is { Length: > 0 and <= 48000 })
+                {
+                    using var stream = new MemoryStream(Convert.FromBase64String(preview));
+                    var bitmap = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
+                    await bitmap.SetSourceAsync(stream.AsRandomAccessStream());
+                    content.Children.Add(new Image { Source = bitmap, MaxHeight = 160, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform });
+                }
+                string origin = Uri.TryCreate(source, UriKind.Absolute, out var address) && address.Scheme is "http" or "https"
+                    ? address.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped)
+                    : "页面内嵌图片 · " + DownloadSite(document);
+                content.Children.Add(new TextBlock { Text = "图片来源：" + origin, TextWrapping = TextWrapping.Wrap, MaxLines = 4 });
+                if (!SameDocument()) return;
                 var dialog = new ContentDialog
                 {
                     XamlRoot = XamlRoot, Title = "将当前网页图片存入媒体库？",
-                    Content = "图片会直接加密保存到当前解锁的媒体库。",
+                    Content = content,
                     PrimaryButtonText = "加密保存", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close
                 };
                 if (await WorkspaceDialogs.ShowAsync(dialog) != ContentDialogResult.Primary || !SameDocument()) return;
             }
-            using var work = VaultWork.TryBegin("图片入库");
-            if (work == null) throw new InvalidOperationException("请等待当前保险箱任务完成后重试。");
-            (byte[] bytes, string name) = await ReadPageImageAsync(core, source, work.Token);
-            try
+            var token = ResourceDocumentToken;
+            // A confirmed reader selection must keep the exact image shown in the dialog.
+            // The separate native collection command can still discover higher-resolution alternatives.
+            var found = !confirm && CanPickPageResources ? await DiscoverPageResourcesAsync(token, source) : null;
+            if (!SameDocument() || token.IsCancellationRequested) return;
+            if (found?.Items.FirstOrDefault() is { } image) { QueuePageResources([image]); return; }
+
+            // The reader can display a blob or a standalone cached image which no
+            // longer has a matching element. Keep the existing native save path.
+            var record = new Models.BrowserDownloadItem("网页图片");
+            string? site = DownloadSite(document);
+            record.QueueForVault(async (progress, ct) =>
             {
-                if (!SameDocument()) return;
-                using var input = new MemoryStream(bytes, writable: false);
-                await VaultService.Instance.ImportStreamAsync(input, name, new Progress<double>(work.Report), work.Token);
-            }
-            finally { CryptographicOperations.ZeroMemory(bytes); }
-            if (SameDocument()) ShowImageSaveNotice("图片已存入媒体库",
-                name.EndsWith(".svg", StringComparison.OrdinalIgnoreCase) ? name + " · 可从媒体库导出矢量原图。" : name,
-                InfoBarSeverity.Success);
+                var (bytes, name) = await ReadPageImageAsync(core, source, ct);
+                try
+                {
+                    ct.ThrowIfCancellationRequested();
+                    using var input = new MemoryStream(bytes, writable: false);
+                    var (item, duplicate) = await VaultService.Instance.ImportWebResourceAsync(input, name, site, progress, ct);
+                    return new(item, duplicate);
+                }
+                finally { CryptographicOperations.ZeroMemory(bytes); }
+            }, token);
+            BrowserDownloads.AddResources([record]);
+            NotifyResourceQueue([record]);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -77,7 +96,7 @@ public sealed partial class BrowserTabControl
             AppLog.Warn("Save page image: " + ex.GetType().Name);
             if (SmokeTest.Enabled) SmokeTest.Report($"image save failed: {ex.GetType().Name} ({ex.HResult:X8}); {ex.StackTrace}");
             if (SameDocument()) ShowImageSaveNotice("未能保存图片", ex is InvalidDataException ? ex.Message :
-                VaultWork.IsBusy ? "请等待当前保险箱任务完成后重试。" : "请等待图片加载完成后重试。", InfoBarSeverity.Warning);
+                "请等待图片加载完成后重试。", InfoBarSeverity.Warning);
         }
         finally { _imageSavePending = false; }
     }
@@ -172,33 +191,29 @@ public sealed partial class BrowserTabControl
     {
         // Chromium lists cached resources without the Page domain enabled, but
         // only returns their bytes while that domain is active.
-        token.ThrowIfCancellationRequested();
+        var gate = ImageCacheReaders.GetValue(core, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(token);
         try
         {
-            await core.CallDevToolsProtocolMethodAsync("Page.enable", "{}").AsTask(token);
+            await core.CallDevToolsProtocolMethodAsync("Page.enable", "{}").AsTask().WaitAsync(TimeSpan.FromSeconds(6), token);
             string response = await core.CallDevToolsProtocolMethodAsync("Page.getResourceContent",
-                JsonSerializer.Serialize(new { frameId, url })).AsTask(token);
-            return JsonDocument.Parse(response);
+                JsonSerializer.Serialize(new { frameId, url })).AsTask().WaitAsync(TimeSpan.FromSeconds(15), token);
+            return await Task.Run(() => JsonDocument.Parse(response), token);
         }
         finally
         {
             try { await core.CallDevToolsProtocolMethodAsync("Page.disable", "{}").AsTask().WaitAsync(TimeSpan.FromSeconds(2)); }
             catch (Exception ex) { AppLog.Warn("Finish cached image read: " + ex.GetType().Name); }
+            gate.Release();
         }
     }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CoreWebView2, SemaphoreSlim> ImageCacheReaders = new();
 
     private static (byte[] Bytes, string Name) DecodePageImage(string mime, string content, string stem, bool encoded, bool percentEscaped)
     {
         const int maxEncoded = (MaxImageBytes + 2) / 3 * 4;
-        string extension = mime.Split(';')[0].Trim().ToLowerInvariant() switch
-        {
-            "image/png" or "image/apng" => ".png", "image/jpeg" or "image/jpg" => ".jpg",
-            "image/webp" => ".webp", "image/gif" => ".gif", "image/bmp" => ".bmp",
-            "image/avif" => ".avif", "image/svg+xml" => ".svg", "image/heic" => ".heic",
-            "image/x-icon" or "image/vnd.microsoft.icon" => ".ico", "image/tiff" => ".tif",
-            _ => throw new InvalidDataException("此网页图片格式暂不支持直接保存。")
-        };
-        string name = BrowserDownloadPath.SanitizeName(stem + extension);
+        string name = PageImageFileName(stem, mime);
         if (content.Length == 0 || (encoded ? content.Length > maxEncoded : Encoding.UTF8.GetByteCount(content) > MaxImageBytes))
             throw new InvalidDataException("图片为空，或超过了 32 MB 的直接保存上限。");
         byte[] bytes;
@@ -219,5 +234,18 @@ public sealed partial class BrowserTabControl
             throw new InvalidDataException("图片为空，或超过了 32 MB 的直接保存上限。");
         }
         return (bytes, name);
+    }
+
+    private static string PageImageFileName(string stem, string mime)
+    {
+        string extension = mime.Split(';')[0].Trim().ToLowerInvariant() switch
+        {
+            "image/png" or "image/apng" => ".png", "image/jpeg" or "image/jpg" => ".jpg",
+            "image/webp" => ".webp", "image/gif" => ".gif", "image/bmp" => ".bmp",
+            "image/avif" => ".avif", "image/svg+xml" => ".svg", "image/heic" => ".heic", "image/heif" => ".heif",
+            "image/x-icon" or "image/vnd.microsoft.icon" => ".ico", "image/tiff" => ".tif",
+            _ => throw new InvalidDataException("此网页图片格式暂不支持直接保存。")
+        };
+        return BrowserDownloadPath.SanitizeName(stem + extension);
     }
 }

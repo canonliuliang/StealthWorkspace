@@ -137,8 +137,8 @@ public sealed partial class CleanerPage : Page
             ItemsSource = item.PreviewEntries,
             MaxHeight = 320,
             SelectionMode = ListViewSelectionMode.None,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6)
+            ItemTemplate = (DataTemplate)Resources["ScanPathTemplate"],
+            HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
 
         panel.Children.Add(listBox);
@@ -229,50 +229,21 @@ public sealed partial class CleanerPage : Page
 
             bool hasFailure = cleanResults.Any(r => r.IsSelected && r.Outcome == CleanOutcome.Failed);
             bool hasSkipped = cleanResults.Any(r => r.IsSelected && r.Outcome == CleanOutcome.Skipped);
-            SummaryText.Text = "正在刷新剩余项目…";
-            try
+            UpdateStatsBadge(Items.ToList());
+            SummaryText.Text = "可以在类别列表中查看各项处理结果。";
+            if (hasFailure)
             {
-                // Merge selection state from snapshot into refreshed list, while preserving detailed clean status text.
-                List<CleanerItem> refreshed = await CleanerService.Instance.ScanAsync(snapshot, progress, options, operation.Token);
-                if (!_isPageLoaded) return;
-
-                foreach (CleanerItem item in refreshed)
-                {
-                    if (cleanedByCategory.TryGetValue(item.Category, out CleanerItem? cleaned) &&
-                        !string.IsNullOrWhiteSpace(cleaned.Status))
-                    {
-                        item.Status = cleaned.Status;
-                        item.Outcome = cleaned.Outcome;
-                    }
-                }
-
-                ApplyResults(refreshed);
-                UpdateStatsBadge(refreshed);
-                SummaryText.Text = "可以在类别列表中查看各项处理结果。";
-                if (hasFailure)
-                {
-                    ShowInfoBar(InfoBarSeverity.Warning, "部分清理未完成", cleanSummary);
-                }
-                else if (hasSkipped)
-                {
-                    ShowInfoBar(InfoBarSeverity.Informational, "部分项目已保留", cleanSummary);
-                }
-                else
-                {
-                    bool noWork = cleanResults.Where(item => item.IsSelected).All(item => item.Outcome == CleanOutcome.NothingToClean);
-                    ShowInfoBar(noWork ? InfoBarSeverity.Informational : InfoBarSeverity.Success,
-                        noWork ? "所选类别没有待清理的项目" : "清理已完成", noWork ? string.Empty : cleanSummary);
-                }
+                ShowInfoBar(InfoBarSeverity.Warning, "部分清理未完成", cleanSummary);
             }
-            catch (OperationCanceledException) when (operation.IsCancellationRequested)
+            else if (hasSkipped)
             {
-                if (_isPageLoaded) SummaryText.Text = cleanSummary + "（重新扫描已停止）";
+                ShowInfoBar(InfoBarSeverity.Informational, "部分项目已保留", cleanSummary);
             }
-            catch (Exception ex)
+            else
             {
-                AppLog.Error("清理后重新扫描失败", ex);
-                SummaryText.Text = cleanSummary + "（列表刷新失败，可手动点击“重新扫描”重试）";
-                ShowInfoBar(InfoBarSeverity.Warning, "清理已完成，但列表刷新失败", "可手动点击“重新扫描”重试。");
+                bool noWork = cleanResults.Where(item => item.IsSelected).All(item => item.Outcome == CleanOutcome.NothingToClean);
+                ShowInfoBar(noWork ? InfoBarSeverity.Informational : InfoBarSeverity.Success,
+                    noWork ? "所选类别没有待清理的项目" : "清理已完成", noWork ? string.Empty : cleanSummary);
             }
         }
         catch (OperationCanceledException) when (operation.IsCancellationRequested)

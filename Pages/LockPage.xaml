@@ -14,7 +14,7 @@
         <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1"
-                CornerRadius="20"
+                CornerRadius="{StaticResource OverlayCornerRadius}"
                 Padding="32">
             <StackPanel Spacing="24">
                 <!-- Clean Header -->
@@ -46,6 +46,8 @@
                             Height="42"
                             Click="UnlockBtn_Click" />
 
+                    <TextBlock x:Name="CooldownText" Visibility="Collapsed" HorizontalAlignment="Center" AutomationProperties.LiveSetting="Off" Style="{StaticResource StealthCaptionStyle}" />
+
                     <Button x:Name="ForgotButton"
                             Content="无法解锁？重置保险箱…"
                             HorizontalAlignment="Center"
@@ -59,9 +61,8 @@
                 <!-- State B: First-time Workspace Setup -->
                 <StackPanel x:Name="SetupPanel" x:Load="False" Spacing="14" Visibility="Collapsed">
                     <TextBlock Text="首次初始化" Style="{ThemeResource BodyStrongTextBlockStyle}" />
-                    <Button x:Name="RestoreBackupButton" Content="从加密备份恢复" Click="RestoreBackup_Click" HorizontalAlignment="Stretch" />
-                    <TextBlock Text="已有备份可直接恢复，仅限原 Windows 用户；恢复后使用原保险箱密码解锁。" TextWrapping="Wrap" FontSize="12" />
-                    <PasswordBox x:Name="SetupMasterPwd" Header="设置访问密码" PlaceholderText="至少 6 个字符" PasswordRevealMode="Peek" />
+                    <PasswordBox x:Name="SetupMasterPwd" PasswordChanged="SetupMasterPwd_PasswordChanged" Header="设置访问密码" PlaceholderText="至少 6 个字符" PasswordRevealMode="Peek" />
+                    <TextBlock x:Name="PasswordLengthHint" Visibility="Collapsed" Style="{StaticResource StealthCaptionStyle}" />
                     <PasswordBox x:Name="SetupConfirmPwd" Header="确认密码" PlaceholderText="再次输入密码" PasswordRevealMode="Peek" />
 
                     <CheckBox x:Name="SetDecoyPassword" Content="设置诱饵密码（可选）" Checked="DecoySetupChanged" Unchecked="DecoySetupChanged" />
@@ -80,6 +81,10 @@
                             Height="42"
                             Margin="0,8,0,0"
                             Click="SetupConfirmBtn_Click" />
+                    <Border BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,4,0,0" />
+                    <TextBlock Text="已有加密备份" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                    <Button x:Name="RestoreBackupButton" Content="从加密备份恢复" Click="RestoreBackup_Click" HorizontalAlignment="Stretch" />
+                    <TextBlock Text="请使用创建备份时的 Windows 账户恢复，再用原保险箱密码解锁。" TextWrapping="Wrap" FontSize="12" />
                 </StackPanel>
 
                 <!-- State C: Config corrupted / unreadable -->
@@ -89,10 +94,10 @@
                                Text="加密配置无法解密或已损坏。为避免覆盖数据，应用不会自动进入首次设置。"
                                FontSize="12" TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <Button x:Name="RetryButton" Content="重试读取" HorizontalAlignment="Stretch" Click="RetryBtn_Click" />
+                    <Button x:Name="RetryButton" Content="重试读取" Style="{ThemeResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="RetryBtn_Click" />
                     <Button Content="重置保险箱（销毁全部加密数据）"
                             HorizontalAlignment="Stretch"
-                            Style="{ThemeResource AccentButtonStyle}"
+                            Style="{StaticResource DestructiveButtonStyle}"
                             Click="ResetVaultBtn_Click" />
                 </StackPanel>
 

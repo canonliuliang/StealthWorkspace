@@ -306,6 +306,31 @@ internal static class RemovalSelfTest
             await vault.ClearDecoyAsync(); Require(!vault.HasDecoyVault); VerifyRemaining(vault);
             Require(Directory.GetFiles(Path.Combine(root, "busy-decoy", "MediaVault")).Length == 1); vault.Lock();
         });
+        await Check("Removal: reopening the secondary space after the final deletion preserves access to the primary space", async () =>
+        {
+            const string name = "clear-interrupted-before-index";
+            var vault = await NewVault(name, true);
+            await vault.ImportFileAsync(source, false);
+            Unlock(vault, true);
+            var blocked = await vault.ImportFileAsync(source, false);
+            string path = MediaPath(name, blocked.StoredFileName);
+            Unlock(vault);
+            using (var reader = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                await ExpectFailure(vault.ClearDecoyAsync);
+            vault.Lock();
+            // The payload is gone but the durable intent and previous index still exist.
+            Require(CryptoService.ShredWorkspaceFile(path, 1));
+            string journal = Path.Combine(root, name, "remove.dat");
+            vault = new VaultService(Path.Combine(root, name));
+            Unlock(vault, true);
+            Require(vault.VisibleItems.Count == 0 && File.Exists(journal));
+            vault.Lock();
+            vault = new VaultService(Path.Combine(root, name));
+            Unlock(vault);
+            VerifyRemaining(vault);
+            Require(!vault.HasDecoyVault && !File.Exists(journal));
+            vault.Lock();
+        });
         await Check("Removal: a main-space decoy clear can finish a previously blocked decoy-item removal", async () =>
         {
             var vault = await NewVault("decoy-escalate", true);

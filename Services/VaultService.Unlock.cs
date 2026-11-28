@@ -45,9 +45,38 @@ public partial class VaultService
     private int _failedAttempts;
     private DateTime _lockoutUntilUtc = DateTime.MinValue;
     private long _unlockEpoch;
+    private string ThrottlePath => Path.Combine(_vaultRoot, "unlock-state.dat");
+    private static readonly byte[] ThrottleEntropy = "StealthWorkspace.Unlock.v1"u8.ToArray();
+    private sealed record ThrottleState(int Failures, DateTime Until);
+    private void LoadThrottle()
+    {
+        try
+        {
+            if (IsDefinitelyMissing(ThrottlePath)) return;
+            byte[] plain = ProtectedData.Unprotect(File.ReadAllBytes(ThrottlePath), ThrottleEntropy, DataProtectionScope.CurrentUser);
+            var state = System.Text.Json.JsonSerializer.Deserialize<ThrottleState>(plain) ?? throw new InvalidDataException();
+            _failedAttempts = Math.Clamp(state.Failures, 0, 10);
+            _lockoutUntilUtc = state.Until;
+        }
+        catch (Exception ex)
+        {
+            _failedAttempts = 10;
+            _lockoutUntilUtc = DateTime.UtcNow.AddSeconds(LockoutSecondsLong);
+            AppLog.Warn("读取解锁等待状态失败", ex);
+        }
+    }
+
+    private void PersistThrottle()
+    {
+        byte[] plain = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new ThrottleState(_failedAttempts, _lockoutUntilUtc));
+        string temp = ThrottlePath + ".tmp";
+        WriteCatalogTemp(temp, ProtectedData.Protect(plain, ThrottleEntropy, DataProtectionScope.CurrentUser));
+        File.Move(temp, ThrottlePath, overwrite: true);
+    }
+
 
     private sealed record UnlockSnapshot(long Epoch, string RealSalt, string RealHash, int Iterations,
-        string DecoySalt, string DecoyHash, int DecoyIterations);
+        string DecoySalt, string DecoyHash, int DecoyIterations, VaultCatalog? Envelope);
 
     private long CaptureUnlockEpoch()
     {
@@ -75,7 +104,12 @@ public partial class VaultService
                 // Take the password snapshot after this attempt, off the UI thread.
                 if (!IsUnlocked && _mutationGate.Wait(0))
                 {
-                    try { RecoverPendingOperations(); }
+                    try
+                    {
+                        bool deferred = _primaryReadDeferred;
+                        RecoverPendingOperations();
+                        if (deferred && !_primaryReadDeferred) UpgradeLegacyCatalog();
+                    }
                     finally { _mutationGate.Release(); }
                 }
                 UnlockSnapshot snapshot;
@@ -85,7 +119,7 @@ public partial class VaultService
                         return new() { Status = VaultUnlockStatus.Error, Message = "保险箱状态已改变，请重新解锁。" };
                     if (_corrupted)
                         return new() { Status = VaultUnlockStatus.Corrupted, Message = "保险箱配置损坏，无法验证密码。" };
-                    if (_config == null || !IsHexHash(_config.RealHashHex))
+                    if (_config == null || !HasVaultCore)
                         return new() { Status = VaultUnlockStatus.NoVault, Message = "尚未创建保险箱。" };
                     DateTime now = DateTime.UtcNow;
                     if (now < _lockoutUntilUtc)
@@ -99,21 +133,25 @@ public partial class VaultService
                     if (password.Length > 1024)
                         return RegisterFailure(now);
                     snapshot = new(requestedEpoch, _config.RealSaltHex, _config.RealHashHex, _config.Iterations,
-                        _config.DecoySaltHex, _config.DecoyHashHex, _config.DecoyIterations);
+                        _config.Envelope?.Slots[1].Salt ?? _config.DecoySaltHex, _config.DecoyHashHex, _config.Envelope?.Slots[1].Iterations ?? _config.DecoyIterations, _config.Envelope);
                 }
 
                 key = CryptoService.DeriveKey(password, Convert.FromHexString(snapshot.RealSalt), snapshot.Iterations);
-                bool matched = CryptoService.VerifyKeyHash(key, snapshot.RealHash);
-                bool decoy = false;
-                if (!matched && IsHexHash(snapshot.DecoyHash) && IsHexSalt(snapshot.DecoySalt))
+                bool realMatch = snapshot.Envelope?.Matches(0, Convert.ToHexString(CryptoService.HashKey(key)))
+                    ?? CryptoService.VerifyKeyHash(key, snapshot.RealHash);
+                byte[] second = CryptoService.DeriveKey(password, IsHexSalt(snapshot.DecoySalt)
+                    ? Convert.FromHexString(snapshot.DecoySalt) : new byte[CryptoService.SaltSize],
+                    snapshot.DecoyIterations > 0 ? snapshot.DecoyIterations : CryptoService.DefaultIterations);
+                bool decoy;
+                try
                 {
-                    CryptographicOperations.ZeroMemory(key);
-                    key = null;
-                    key = CryptoService.DeriveKey(password, Convert.FromHexString(snapshot.DecoySalt),
-                        snapshot.DecoyIterations > 0 ? snapshot.DecoyIterations : CryptoService.DefaultIterations);
-                    matched = CryptoService.VerifyKeyHash(key, snapshot.DecoyHash);
-                    decoy = matched;
+                    bool secondMatch = snapshot.Envelope?.Matches(1, Convert.ToHexString(CryptoService.HashKey(second)))
+                        ?? CryptoService.VerifyKeyHash(second, snapshot.DecoyHash);
+                    decoy = secondMatch && !realMatch;
+                    if (decoy) (key, second) = (second, key);
                 }
+                finally { CryptographicOperations.ZeroMemory(second); }
+                bool matched = realMatch || decoy;
 
                 lock (_sync)
                 {
@@ -139,34 +177,52 @@ public partial class VaultService
         }
     }
 
-    private bool MatchesUnlockSnapshot(UnlockSnapshot snapshot) => !_corrupted && _config != null &&
-        _unlockEpoch == snapshot.Epoch && _config.RealSaltHex == snapshot.RealSalt &&
-        _config.RealHashHex == snapshot.RealHash && _config.Iterations == snapshot.Iterations &&
-        _config.DecoySaltHex == snapshot.DecoySalt && _config.DecoyHashHex == snapshot.DecoyHash &&
-        _config.DecoyIterations == snapshot.DecoyIterations;
+    private bool MatchesUnlockSnapshot(UnlockSnapshot snap) => !_corrupted && _config != null &&
+        _unlockEpoch == snap.Epoch && _config.RealSaltHex == snap.RealSalt &&
+        (_config.Envelope?.Slots[1].Salt ?? _config.DecoySaltHex) == snap.DecoySalt &&
+        _config.Iterations == snap.Iterations;
 
     /// <summary>Applies a result once; a later lock or a changed key rejects the older result.</summary>
-    public bool ApplyUnlock(VaultUnlockResult result)
+    public bool ApplyUnlock(VaultUnlockResult result, bool deferMediaUpgrade = false)
     {
         byte[]? key = result?.TakeKey();
         bool applied = false;
         try
         {
             if (result == null || result.Status != VaultUnlockStatus.Success || key == null) return false;
+            VaultConfig? opened = null;
+            VaultCatalog? envelope;
             lock (_sync)
             {
-                if (!ReferenceEquals(result.Owner, this) || result.Epoch != _unlockEpoch || _corrupted || _config == null)
+                if (!ReferenceEquals(result.Owner, this) || result.Epoch != _unlockEpoch || _corrupted || _config == null) return false;
+                envelope = _config.Envelope;
+            }
+            if (envelope != null)
+            {
+                opened = envelope.Open(result.IsDecoy ? 1 : 0, Convert.ToHexString(CryptoService.HashKey(key)));
+                SanitizeConfig(opened);
+            }
+            lock (_sync)
+            {
+                if (!ReferenceEquals(envelope, _config?.Envelope) || !ReferenceEquals(result.Owner, this) || result.Epoch != _unlockEpoch || _corrupted || _config == null)
                     return false;
                 string expected = result.IsDecoy ? _config.DecoyHashHex : _config.RealHashHex;
-                if (!CryptoService.VerifyKeyHash(key, expected)) return false;
+                if (opened != null) _config = opened;
+                else if (!CryptoService.VerifyKeyHash(key, expected)) return false;
                 ReplaceCurrentKey(key);
                 key = null;
-                _unlockEpoch++;
+                AdvanceUnlockEpoch();
                 _isUnlocked = true;
                 _isDecoyMode = result.IsDecoy;
                 applied = true;
             }
+            if (_mutationGate.Wait(0))
+            {
+                try { RecoverPendingOperations(); }
+                finally { _mutationGate.Release(); }
+            }
             PublishVaultState(unlocked: true);
+            if (!deferMediaUpgrade) StartMediaUpgrade();
             return true;
         }
         catch (Exception ex)
@@ -185,10 +241,11 @@ public partial class VaultService
         bool wasUnlocked;
         lock (_sync)
         {
-            _unlockEpoch++; // Also revoke verification currently running while already locked.
+            AdvanceUnlockEpoch(); // Also revoke verification currently running while already locked.
             wasUnlocked = _isUnlocked;
             _isUnlocked = false;
             _isDecoyMode = false;
+            if (_config?.Envelope is { } sealedCatalog) _config = sealedCatalog.LockedView();
             if (_currentKey != null)
             {
                 CryptographicOperations.ZeroMemory(_currentKey);
@@ -200,7 +257,7 @@ public partial class VaultService
 
     private VaultUnlockResult RegisterFailure(DateTime now)
     {
-        _failedAttempts++;
+        _failedAttempts = Math.Min(10, _failedAttempts + 1);
         int retryAfter = 0;
         if (_failedAttempts >= MaxFailedAttemptsBeforeDelay)
         {
@@ -209,6 +266,7 @@ public partial class VaultService
             retryAfter = seconds;
             AppLog.Warn($"保险箱连续验证失败 {_failedAttempts} 次，已临时锁定 {seconds} 秒");
         }
+        PersistThrottle();
         return new() { Status = retryAfter > 0 ? VaultUnlockStatus.LockedOut : VaultUnlockStatus.WrongPassword,
             RetryAfterSeconds = retryAfter, Message = retryAfter > 0
                 ? $"尝试次数过多，请在 {retryAfter} 秒后重试。" : "密码错误，请重试。" };
@@ -216,7 +274,9 @@ public partial class VaultService
 
     private void ResetThrottle()
     {
+        if (_failedAttempts == 0) return;
         _failedAttempts = 0;
         _lockoutUntilUtc = DateTime.MinValue;
+        PersistThrottle();
     }
 }

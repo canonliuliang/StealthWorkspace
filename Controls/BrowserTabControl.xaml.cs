@@ -64,7 +64,7 @@ public sealed partial class BrowserTabControl : UserControl
         Windows.Foundation.TypedEventHandler<CoreWebView2DownloadOperation, object> Progress)> _downloadHandlers = new();
     private CoreWebView2DownloadOperation? _displayedDownload;
     private long _downloadProgressUpdatedAt;
-    private bool HasRunningDownloads => _activeDownloads.Any(d => d.State == CoreWebView2DownloadState.InProgress);
+    private bool HasRunningDownloads => _readingPageResource || _activeDownloads.Any(d => d.State == CoreWebView2DownloadState.InProgress);
     internal bool HasPendingDownloads => _activeDownloads.Count != 0;
     internal event Action? DownloadsActivityChanged;
     private bool _retainedForDownloads;
@@ -152,7 +152,7 @@ public sealed partial class BrowserTabControl : UserControl
         RegisterLiveTab(this);
 
         Loaded += BrowserTabControl_Loaded;
-        SizeChanged += (_, _) => RefreshBookmarkBar();
+        SizeChanged += BrowserTab_SizeChanged;
         Unloaded += BrowserTabControl_Unloaded;
         PreviewKeyDown += BrowserTabControl_PreviewKeyDown;
 
@@ -174,7 +174,8 @@ public sealed partial class BrowserTabControl : UserControl
         LoadPermissionSettings();
         UpdateEmptyNotices();
         UpdateBookmarkStarState();
-        RefreshBookmarkBar();
+        QueueBookmarkRefresh();
+        UpdateResourceWatch();
         QueueInitialAddressFocus();
     }
 
@@ -199,7 +200,7 @@ public sealed partial class BrowserTabControl : UserControl
     {
         if (_isDisposed || _isSelected == selected) return;
         _isSelected = selected;
-        if (selected) RefreshBookmarkBar();
+        if (selected) QueueBookmarkRefresh(); else ClearBookmarkRail();
         if (!selected) ExitPageFullScreen();
         if (!selected) HideZoomPanel();
         UpdateBrowserVisibility();
@@ -243,11 +244,13 @@ public sealed partial class BrowserTabControl : UserControl
     }
 
     private bool CanSleepInBackground => !_isDisposed && !IsForegroundTab && !_isInitializing &&
-        _isInitialized && !_suspending && !_backgroundMemoryReduced && (_privacyCoverActive ||
+        _isInitialized && !_suspending && !_backgroundMemoryReduced && !_readingPageResource && (_privacyCoverActive ||
         (!_isPlayingAudio && !_isBrowserFullScreen && !HasRunningDownloads && (_activeNavigationId == null || _documentReady)));
 
     private void UpdateBrowserVisibility()
     {
+        if (_privacyCoverActive) CloseResourcePane();
+        else UpdateResourceWatch();
         if (!IsForegroundTab) _pointerPopupInBackground = null;
         // TabView unloading and window minimisation do not always propagate native
         // WebView visibility. TrySuspend requires an actually hidden controller.
@@ -330,6 +333,7 @@ public sealed partial class BrowserTabControl : UserControl
 
     private void BrowserTabControl_Unloaded(object sender, RoutedEventArgs e)
     {
+        StopResourceWatch();
         SetHistorySearchActive(false);
         BrowserDownloads.PendingCountChanged -= UpdateDownloadBadge;
         DetachFaviconScale();
@@ -394,6 +398,7 @@ public sealed partial class BrowserTabControl : UserControl
         BrowserDownloads.EndSession();
         BrowserSessionHistory.Clear();
         await Task.WhenAll(tabs.Select(tab => tab.DisposeTabAsync()));
+        await BrowserDownloadStaging.FinishCleanupAsync();
     }
 
     /// <summary>
@@ -442,7 +447,7 @@ public sealed partial class BrowserTabControl : UserControl
                 // We cannot touch the WebView2 from here, but the environment lease
                 // must still be returned so BrowserProfileManager.ShutdownAsync can finish.
                 UnregisterLiveTab(this);
-                if (_environmentAcquired)
+                if (!_isInitializing && _environmentAcquired)
                 {
                     _environmentAcquired = false;
                     BrowserProfileManager.ReleaseEnvironmentUse();
@@ -507,6 +512,7 @@ public sealed partial class BrowserTabControl : UserControl
             if (PrivacySections != null) PrivacySections.SelectionChanged -= PrivacySections_SelectionChanged;
             SetHistorySearchActive(false);
             DetachBookmarkUi();
+            SharedBookmarkRail = null;
             foreach (var reservation in _downloadPaths.Values) reservation.Dispose();
             _downloadPaths.Clear();
             DetachCoreWebView2Handlers();
@@ -519,7 +525,7 @@ public sealed partial class BrowserTabControl : UserControl
                 // Only close a WebView2 that actually finished initialization. Calling
                 // Close() on a control whose environment creation failed can fail-fast
                 // inside the native WebView2 runtime instead of throwing manageably.
-                if (_browserControl is { } browser)
+                if (!_isInitializing && _browserControl is { } browser)
                 {
                     if (browser.CoreWebView2 is { } core && _environmentAcquired)
                         await BrowserProfileManager.PrepareLastControllerForShutdownAsync(core);
@@ -542,7 +548,6 @@ public sealed partial class BrowserTabControl : UserControl
             _allCookies.Clear();
             _filteredCookies.Clear();
             UrlTextBox.ItemsSource = null;
-            StartSearchBox.ItemsSource = null;
             UpdateEmptyNotices();
             // The page's delegates capture the TabViewItem, whose native flyout
             // delegates in turn capture this control. Break that cycle at close.
@@ -557,6 +562,7 @@ public sealed partial class BrowserTabControl : UserControl
             FullScreenModeChanged = null;
             NavigationVisualChanged = null;
             _favicon = null;
+            SizeChanged -= BrowserTab_SizeChanged;
             Loaded -= BrowserTabControl_Loaded;
             Unloaded -= BrowserTabControl_Unloaded;
             PreviewKeyDown -= BrowserTabControl_PreviewKeyDown;
@@ -567,7 +573,7 @@ public sealed partial class BrowserTabControl : UserControl
         }
         finally
         {
-            if (_environmentAcquired)
+            if (!_isInitializing && _environmentAcquired)
             {
                 _environmentAcquired = false;
                 BrowserProfileManager.ReleaseEnvironmentUse();
@@ -703,7 +709,6 @@ public sealed partial class BrowserTabControl : UserControl
             {
                 // Disposal's bounded wait may have expired while the native
                 // controller was starting. Close this late result explicitly.
-                try { browser.Close(); } catch { }
                 return;
             }
 
@@ -751,6 +756,17 @@ public sealed partial class BrowserTabControl : UserControl
         finally
         {
             _isInitializing = false;
+            if (_isDisposed && _browserControl is { } lateBrowser)
+            {
+                try { if (lateBrowser.CoreWebView2 != null) lateBrowser.Close(); } catch { }
+                BrowserHost.Children.Remove(lateBrowser);
+                _browserControl = null;
+            }
+            if ((_isDisposed || _needsRecreate) && _environmentAcquired)
+            {
+                _environmentAcquired = false;
+                BrowserProfileManager.ReleaseEnvironmentUse();
+            }
             if (!_isDisposed)
             {
                 SearchHomeBtn.IsEnabled = true;
@@ -773,9 +789,10 @@ public sealed partial class BrowserTabControl : UserControl
 
     private void ConfigureCoreWebView2(CoreWebView2 core)
     {
+        CoreWebView2Settings settings = core.Settings;
+        settings.IsWebMessageEnabled = false;
         try
         {
-            CoreWebView2Settings settings = core.Settings;
             settings.IsPasswordAutosaveEnabled = false;
             settings.IsGeneralAutofillEnabled = false;
             settings.AreDevToolsEnabled = false;
@@ -794,35 +811,11 @@ public sealed partial class BrowserTabControl : UserControl
     internal async Task<bool> RunSmokeNavigationAsync(bool checkSleep = false)
     {
         if (checkSleep) _backgroundIdleDelay = TimeSpan.FromSeconds(2);
-        await InitializeAsync(null).WaitAsync(TimeSpan.FromSeconds(12));
-        WebView2? browser = _browserControl;
-        CoreWebView2? core = browser?.CoreWebView2;
-        if (!_isInitialized || browser == null || core == null) return false;
-
-        const string title = "StealthWorkspace Browser Check";
-        var loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        void OnCompleted(WebView2 sender, CoreWebView2NavigationCompletedEventArgs args)
-        {
-            if (args.IsSuccess && core.DocumentTitle == title) loaded.TrySetResult(true);
-        }
-
-        browser.NavigationCompleted += OnCompleted;
-        try
-        {
-            const string workPage = "<input id='check'><script>" +
-                "setInterval(() => { const start = performance.now(); while (performance.now() - start < 5) {} }, 25);</script>";
-            core.NavigateToString("<!doctype html><title>" + title + "</title><h1>Browser ready</h1>" + (checkSleep ? workPage : ""));
-            if (!await loaded.Task.WaitAsync(TimeSpan.FromSeconds(8))) return false;
-            if (checkSleep)
-            {
-                await core.ExecuteScriptAsync("document.getElementById('check').value = 'unsaved value';");
-            }
-            return true;
-        }
-        finally
-        {
-            browser.NavigationCompleted -= OnCompleted;
-        }
+        await using var fixture = new BrowserHttpFixture();
+        await NavigateAuditAsync(fixture.Address + (checkSleep ? "/browser-check-work" : "/browser-check"));
+        if (await EvaluateAuditAsync("document.title === 'StealthWorkspace Browser Check'") != "true") return false;
+        if (checkSleep) await EvaluateAuditAsync("document.getElementById('check').value = 'unsaved value'");
+        return true;
     }
 
     internal async Task<(bool Suspended, double AwakeCpuMs, double AsleepCpuMs)> CheckSmokeBackgroundSleepAsync()
@@ -948,6 +941,7 @@ public sealed partial class BrowserTabControl : UserControl
         if (ReferenceEquals(_hookedCore, core)) return;
 
         DetachCoreWebView2Handlers();
+        core.LaunchingExternalUriScheme += BlockExternalScheme;
         _hookedCore = core;
 
         try
@@ -961,10 +955,6 @@ public sealed partial class BrowserTabControl : UserControl
             core.ContainsFullScreenElementChanged += CoreWebView2_ContainsFullScreenElementChanged;
             core.NewWindowRequested += CoreWebView2_NewWindowRequested;
             core.ContextMenuRequested += CoreWebView2_ContextMenuRequested;
-            // WinRT may deliver a different managed wrapper for the same native
-            // sender. Bind the callback to the core that owns this registration.
-            _readerMessageHandler = (_, args) => ImageViewerMessageReceived(core, args);
-            core.WebMessageReceived += _readerMessageHandler;
             core.WindowCloseRequested += CoreWebView2_WindowCloseRequested;
             core.ProcessFailed += CoreWebView2_ProcessFailed;
             core.FaviconChanged += CoreWebView2_FaviconChanged;
@@ -981,6 +971,8 @@ public sealed partial class BrowserTabControl : UserControl
 
     private void DetachCoreWebView2Handlers()
     {
+        DetachBatchToast();
+        InvalidateResourceDocument();
         _tabPermissions.SetDocument(null);
         ClearCookieRows();
         CancelResponseProbe();
@@ -994,6 +986,7 @@ public sealed partial class BrowserTabControl : UserControl
 
         try
         {
+            core.LaunchingExternalUriScheme -= BlockExternalScheme;
             if (_permissionRequestedHandler != null) core.PermissionRequested -= _permissionRequestedHandler;
             _permissionRequestedHandler = null;
             core.IsDocumentPlayingAudioChanged -= CoreWebView2_IsDocumentPlayingAudioChanged;
@@ -1003,8 +996,6 @@ public sealed partial class BrowserTabControl : UserControl
             core.ContainsFullScreenElementChanged -= CoreWebView2_ContainsFullScreenElementChanged;
             core.NewWindowRequested -= CoreWebView2_NewWindowRequested;
             core.ContextMenuRequested -= CoreWebView2_ContextMenuRequested;
-            if (_readerMessageHandler != null) core.WebMessageReceived -= _readerMessageHandler;
-            _readerMessageHandler = null;
             core.WindowCloseRequested -= CoreWebView2_WindowCloseRequested;
             core.ProcessFailed -= CoreWebView2_ProcessFailed;
             core.FaviconChanged -= CoreWebView2_FaviconChanged;
@@ -1046,7 +1037,7 @@ public sealed partial class BrowserTabControl : UserControl
             // The tab object survives until the user retries or closes it.
             // The native controller does not. Counting a dead controller can
             // skip the live controller handoff when several tabs shared it.
-            if (_environmentAcquired)
+            if (!_isInitializing && _environmentAcquired)
             {
                 _environmentAcquired = false;
                 BrowserProfileManager.ReleaseEnvironmentUse();
@@ -1139,6 +1130,10 @@ public sealed partial class BrowserTabControl : UserControl
         CoreWebView2DownloadOperation? operation = null;
         void Download(CoreWebView2 sender, CoreWebView2DownloadStartingEventArgs args) => operation = args.DownloadOperation;
         _hookedCore!.DownloadStarting += Download;
+        // This regression exercises the optional folder and manual-import workflow.
+        var preferences = SettingsService.Instance.Data;
+        bool previousDestination = preferences.EncryptBrowserDownloads;
+        preferences.EncryptBrowserDownloads = false;
         try
         {
             await _hookedCore.CallDevToolsProtocolMethodAsync("Runtime.evaluate",
@@ -1173,7 +1168,7 @@ public sealed partial class BrowserTabControl : UserControl
             }
             return ok;
         }
-        finally { _hookedCore.DownloadStarting -= Download; }
+        finally { preferences.EncryptBrowserDownloads = previousDestination; _hookedCore.DownloadStarting -= Download; }
     }
 
     private void CoreWebView2_IsDocumentPlayingAudioChanged(object? sender, object e)
@@ -1201,6 +1196,7 @@ public sealed partial class BrowserTabControl : UserControl
         try
         {
             _isBrowserFullScreen = _hookedCore?.ContainsFullScreenElement ?? false;
+            if (_isBrowserFullScreen) CloseResourcePane();
             if (_isBrowserFullScreen && !_isSelected)
             {
                 ExitPageFullScreen();
@@ -1314,7 +1310,7 @@ public sealed partial class BrowserTabControl : UserControl
     {
         if (_isUpdatingToggles || _isDisposed) return;
         if (_hookedCore is { } core) ApplyBrowserColorScheme(core);
-        if (CameraBlockToggle == null || MicBlockToggle == null || GeoBlockToggle == null || NotifyBlockToggle == null)
+        if (CameraRequestToggle == null || MicRequestToggle == null || GeoRequestToggle == null || NotifyRequestToggle == null)
         {
             return;
         }
@@ -1324,10 +1320,10 @@ public sealed partial class BrowserTabControl : UserControl
         {
             AppSettingsData cfg = SettingsService.Instance.Data;
             string? document = PermissionScope.SelectedIndex == 0 ? _hookedCore?.Source : null;
-            CameraBlockToggle.IsOn = _tabPermissions.Blocks(CoreWebView2PermissionKind.Camera, document, cfg);
-            MicBlockToggle.IsOn = _tabPermissions.Blocks(CoreWebView2PermissionKind.Microphone, document, cfg);
-            GeoBlockToggle.IsOn = _tabPermissions.Blocks(CoreWebView2PermissionKind.Geolocation, document, cfg);
-            NotifyBlockToggle.IsOn = _tabPermissions.Blocks(CoreWebView2PermissionKind.Notifications, document, cfg);
+            CameraRequestToggle.IsOn = !_tabPermissions.Blocks(CoreWebView2PermissionKind.Camera, document, cfg);
+            MicRequestToggle.IsOn = !_tabPermissions.Blocks(CoreWebView2PermissionKind.Microphone, document, cfg);
+            GeoRequestToggle.IsOn = !_tabPermissions.Blocks(CoreWebView2PermissionKind.Geolocation, document, cfg);
+            NotifyRequestToggle.IsOn = !_tabPermissions.Blocks(CoreWebView2PermissionKind.Notifications, document, cfg);
         }
         finally
         {
@@ -1340,7 +1336,7 @@ public sealed partial class BrowserTabControl : UserControl
     private void PermissionToggle_Toggled(object sender, RoutedEventArgs e)
     {
         if (_isUpdatingToggles || _isDisposed) return;
-        if (CameraBlockToggle == null || MicBlockToggle == null || GeoBlockToggle == null || NotifyBlockToggle == null)
+        if (CameraRequestToggle == null || MicRequestToggle == null || GeoRequestToggle == null || NotifyRequestToggle == null)
         {
             return;
         }
@@ -1348,26 +1344,27 @@ public sealed partial class BrowserTabControl : UserControl
         AppSettingsData cfg = SettingsService.Instance.Data;
         var toggle = (ToggleSwitch)sender;
         CoreWebView2PermissionKind kind;
-        if (toggle == CameraBlockToggle) kind = CoreWebView2PermissionKind.Camera;
-        else if (toggle == MicBlockToggle) kind = CoreWebView2PermissionKind.Microphone;
-        else if (toggle == GeoBlockToggle) kind = CoreWebView2PermissionKind.Geolocation;
-        else if (toggle == NotifyBlockToggle) kind = CoreWebView2PermissionKind.Notifications;
+        if (toggle == CameraRequestToggle) kind = CoreWebView2PermissionKind.Camera;
+        else if (toggle == MicRequestToggle) kind = CoreWebView2PermissionKind.Microphone;
+        else if (toggle == GeoRequestToggle) kind = CoreWebView2PermissionKind.Geolocation;
+        else if (toggle == NotifyRequestToggle) kind = CoreWebView2PermissionKind.Notifications;
         else return;
+        bool block = !toggle.IsOn;
         if (PermissionScope.SelectedIndex == 0)
         {
             if (_permissionPanelOrigin == null || _permissionPanelOrigin != _tabPermissions.Origin) return;
-            _tabPermissions.SetSiteRule(kind, toggle.IsOn, cfg);
+            _tabPermissions.SetSiteRule(kind, block, cfg);
             return;
         }
         if (PermissionScope.SelectedIndex != 1) return;
         switch (kind)
         {
-            case CoreWebView2PermissionKind.Camera: cfg.BlockCamera = toggle.IsOn; break;
-            case CoreWebView2PermissionKind.Microphone: cfg.BlockMicrophone = toggle.IsOn; break;
-            case CoreWebView2PermissionKind.Geolocation: cfg.BlockGeolocation = toggle.IsOn; break;
-            case CoreWebView2PermissionKind.Notifications: cfg.BlockNotifications = toggle.IsOn; break;
+            case CoreWebView2PermissionKind.Camera: cfg.BlockCamera = block; break;
+            case CoreWebView2PermissionKind.Microphone: cfg.BlockMicrophone = block; break;
+            case CoreWebView2PermissionKind.Geolocation: cfg.BlockGeolocation = block; break;
+            case CoreWebView2PermissionKind.Notifications: cfg.BlockNotifications = block; break;
         }
-        SettingsService.Instance.SaveSettings();
+        _ = SettingsService.Instance.QueuePreferences();
     }
 
     private void SubscribeSettings()
@@ -1421,18 +1418,19 @@ public sealed partial class BrowserTabControl : UserControl
         }
 
         BrowserDownloadPath? reservation = null;
+        BrowserDownloadStaging? stage = null;
         try
         {
-            string isolatedDirectory = BrowserDownloadFolders.Prepare(_workspace);
-
             string fileName = Path.GetFileName(e.ResultFilePath);
             if (string.IsNullOrWhiteSpace(fileName))
             {
                 fileName = "isolated_download.bin";
             }
 
-            reservation = BrowserDownloadPath.Reserve(isolatedDirectory, fileName);
-            string targetPath = reservation.FilePath;
+            bool encrypt = SettingsService.Instance.Data.EncryptBrowserDownloads;
+            if (encrypt) stage = new BrowserDownloadStaging(_workspace, fileName);
+            else reservation = BrowserDownloadPath.Reserve(BrowserDownloadFolders.Prepare(_workspace), fileName);
+            string targetPath = stage?.FilePath ?? reservation!.FilePath;
             e.ResultFilePath = targetPath;
             CoreWebView2DownloadOperation operation = e.DownloadOperation;
             // The shared download list stays available from every tab, including
@@ -1446,17 +1444,19 @@ public sealed partial class BrowserTabControl : UserControl
                 if (_activeNavigationId == null) RestoreDocumentAfterDownload();
             }
 
-            string displayName = Path.GetFileName(targetPath);
-            ShowDownloadToast("\uE896", $"正在下载：{displayName}", "文件保存在应用下载文件夹，未自动加密。");
-            SetHubStatus("下载保存在应用文件夹，未自动加密");
-            AppLog.Info("DownloadStarting: 下载已重定向到应用隐藏隔离目录");
-
-            _downloadPaths.Add(operation, reservation);
-            reservation = null;
+            string displayName = encrypt ? BrowserDownloadPath.SanitizeName(fileName) : Path.GetFileName(targetPath);
+            string destination = encrypt ? "临时接收中，完成后自动加密入库。" : "文件保存在应用下载文件夹，未自动加密。";
+            ShowDownloadToast("\uE896", $"正在下载：{displayName}", destination);
+            SetHubStatus(destination);
+            if (reservation != null) { _downloadPaths.Add(operation, reservation); reservation = null; }
             _displayedDownload = operation;
             _downloadProgressUpdatedAt = 0;
-            _downloadRecords.Add(operation, BrowserDownloads.Add(operation, targetPath, ResumeBrowser));
+            var record = BrowserDownloads.Add(operation, targetPath, ResumeBrowser, displayName, stage);
+            record.AttachmentSite = DownloadSite(_hookedCore?.Source);
+            _downloadRecords.Add(operation, record);
             AttachDownloadStateHandler(operation);
+            stage = null;
+            if (operation.State != CoreWebView2DownloadState.InProgress) OnDownloadStateChanged(operation, EventArgs.Empty);
             string? requested = _lastRequestedUrl;
             DispatcherQueue.TryEnqueue(() =>
             {
@@ -1491,7 +1491,7 @@ public sealed partial class BrowserTabControl : UserControl
                 // ignored
             }
         }
-        finally { reservation?.Dispose(); }
+        finally { reservation?.Dispose(); if (stage != null) _ = stage.ReleaseAsync(); }
     }
 
     private void AttachDownloadStateHandler(CoreWebView2DownloadOperation? operation)
@@ -1547,9 +1547,10 @@ public sealed partial class BrowserTabControl : UserControl
             switch (operation.State)
             {
                 case CoreWebView2DownloadState.Completed:
+                    record?.QueueCompletedAttachment(record.AttachmentSite);
                     DetachDownloadStateHandler(operation);
-                    ShowDownloadToast("\uE73E", "下载完成", record?.FileName ?? "文件已保存在应用下载文件夹。", record);
-                    AppLog.Info("Download: 已下载到应用隐藏隔离目录");
+                    ShowDownloadToast("\uE73E", record?.IsVaultPending == true ? "附件已接收" : "下载完成",
+                        record?.FileName ?? "文件已接收。", record);
                     break;
 
                 case CoreWebView2DownloadState.Interrupted:
@@ -1571,10 +1572,11 @@ public sealed partial class BrowserTabControl : UserControl
                     ScheduleBackgroundSleep();
                     _displayedDownload = operation;
                     _downloadProgressUpdatedAt = 0;
+                    if (_toastBatch != null) break;
                     DownloadVaultActions.Visibility = Visibility.Collapsed;
                     DownloadVaultActions.DataContext = null;
                     DownloadToastIcon.Glyph = "\uE896";
-                    DownloadToastTitle.Text = "正在下载：" + Path.GetFileName(operation.ResultFilePath);
+                    DownloadToastTitle.Text = "正在下载：" + record?.FileName;
                     OnDownloadProgressChanged(operation, e);
                     break;
             }
@@ -1591,13 +1593,13 @@ public sealed partial class BrowserTabControl : UserControl
         try
         {
             if (_downloadRecords.TryGetValue(operation, out var record)) record.Update(operation, false);
-            if (!ReferenceEquals(operation, _displayedDownload) || DownloadToast.Visibility != Visibility.Visible) return;
+            if (_toastBatch != null || !ReferenceEquals(operation, _displayedDownload) || DownloadToast.Visibility != Visibility.Visible) return;
             long now = Environment.TickCount64;
             if (now - _downloadProgressUpdatedAt < 250) return;
             _downloadProgressUpdatedAt = now;
-            DownloadToastDesc.Text = operation.TotalBytesToReceive > 0
-                ? $"{operation.BytesReceived * 100.0 / operation.TotalBytesToReceive:0}% · 保存在应用下载文件夹"
-                : $"已接收 {operation.BytesReceived / 1048576.0:0.0} MB · 保存在应用下载文件夹";
+            string size = operation.TotalBytesToReceive > 0 ? $"{operation.BytesReceived * 100.0 / operation.TotalBytesToReceive:0}%" :
+                $"已接收 {operation.BytesReceived / 1048576.0:0.0} MB";
+            DownloadToastDesc.Text = size + (record?.UsesStaging == true ? " · 完成后加密入库" : " · 保存在应用下载文件夹");
         }
         catch (Exception ex) { AppLog.Warn("Download progress: " + ex.GetType().Name); }
     }
@@ -1618,6 +1620,7 @@ public sealed partial class BrowserTabControl : UserControl
 
     private void ShowDownloadToast(string glyph, string title, string description, BrowserDownloadItem? completed = null)
     {
+        DetachBatchToast();
         DownloadVaultActions.DataContext = completed;
         DownloadVaultActions.Visibility = completed != null ? Visibility.Visible : Visibility.Collapsed;
         bool changedState = DownloadToast.Visibility == Visibility.Visible && DownloadToastIcon.Glyph != glyph;
@@ -1630,6 +1633,7 @@ public sealed partial class BrowserTabControl : UserControl
 
     private void DismissDownloadToast_Click(object sender, RoutedEventArgs e)
     {
+        DetachBatchToast();
         UiMotion.SetOverlayVisible(DownloadToast, false, MotionCue.FromBelow);
     }
 
@@ -1780,9 +1784,13 @@ public sealed partial class BrowserTabControl : UserControl
         int index = sender.Items.IndexOf(selection);
         if (index < 0 || index == _privacySectionIndex) return;
         bool fromRight = (index > _privacySectionIndex) == (sender.FlowDirection == FlowDirection.LeftToRight);
-        PrivacyPanels.Children[_privacySectionIndex].Visibility = Visibility.Collapsed;
+        var outgoing = (FrameworkElement)PrivacyPanels.Children[_privacySectionIndex];
+        var incoming = (FrameworkElement)PrivacyPanels.Children[index];
+        Canvas.SetZIndex(outgoing, 0);
+        Canvas.SetZIndex(incoming, 1);
         _privacySectionIndex = index;
-        UiMotion.SetVisible((FrameworkElement)PrivacyPanels.Children[index], true, fromRight ? MotionCue.FromRight : MotionCue.FromLeft);
+        UiMotion.SetOverlayVisible(outgoing, false, fromRight ? MotionCue.FromLeft : MotionCue.FromRight);
+        UiMotion.SetOverlayVisible(incoming, true, fromRight ? MotionCue.FromRight : MotionCue.FromLeft);
         if (selection == CookiesSection)
         {
             UpdateAccountActionAvailability();
@@ -1826,11 +1834,11 @@ public sealed partial class BrowserTabControl : UserControl
             : _isInitialized ? "浏览器已启动" : "尚未打开网页";
         UpdateEmptyNotices();
 
-        if (PanelCookie.Visibility == Visibility.Visible)
+        if (PrivacySections.SelectedItem == CookiesSection)
         {
             _ = RefreshCookiesAsync();
         }
-        SetHistorySearchActive(PanelHistory.Visibility == Visibility.Visible);
+        SetHistorySearchActive(PrivacySections.SelectedItem == HistorySection);
     }
 
     private void EnsurePrivacyContent()
@@ -2233,20 +2241,7 @@ public sealed partial class BrowserTabControl : UserControl
         if (!CanShow()) return;
         try
         {
-            if (source.IsOpen)
-            {
-                // WinUI is still dismantling the popup inside Closed. Resume on the UI
-                // queue after that native callback returns, including for the More menu.
-                var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                void OnClosed(object? sender, object args) => closed.TrySetResult();
-                source.Closed += OnClosed;
-                try
-                {
-                    source.Hide();
-                    await closed.Task.WaitAsync(TimeSpan.FromSeconds(6));
-                }
-                finally { source.Closed -= OnClosed; }
-            }
+            await CloseDownloadFlyoutAsync(source);
             if (CanShow()) await DownloadFolderDialog.ShowFolderAsync(XamlRoot, _workspace, CanShow);
         }
         catch (Exception ex)
@@ -2264,6 +2259,7 @@ public sealed partial class BrowserTabControl : UserControl
         {
             var flyout = EnsureDownloadsFlyout();
             if (!flyout.IsOpen) flyout.ShowAt(DownloadsBtn);
+            DetachBatchToast();
             UiMotion.SetVisible(DownloadToast, false);
         }
         catch (Exception ex) { AppLog.Warn("Download dialog failed: " + ex.GetType().Name); ShowBrowserError("无法显示下载记录", "可以从更多菜单打开下载文件夹。"); }
@@ -2275,6 +2271,17 @@ public sealed partial class BrowserTabControl : UserControl
         var list = new DownloadListControl();
         var flyout = new Flyout { Content = list, Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
         list.OpenFolderRequested += async () => await ShowDownloadsFolderAsync(flyout);
+        list.PickResourcesRequested += async () => await PickResourcesAfterFlyoutAsync(flyout);
+        flyout.Opening += (_, _) => list.SetPageAvailable(CanPickPageResources);
+        list.ShowVaultItemRequested += item => { flyout.Hide(); item.ShowVaultItem(); };
+        list.ShowVaultBatchRequested += batch => { flyout.Hide(); batch.OpenInVault(); };
+        list.ClearEngineHistory = async () =>
+        {
+            if (!CanAccessDownloads) return;
+            var core = _hookedCore ?? SnapshotLiveTabs().FirstOrDefault(tab =>
+                ReferenceEquals(tab._workspace, _workspace) && !tab._isDisposed && tab._hookedCore != null)?._hookedCore;
+            if (core != null) await core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DownloadHistory);
+        };
         return _downloadsFlyout = flyout;
     }
 
@@ -2297,6 +2304,7 @@ public sealed partial class BrowserTabControl : UserControl
     private void CoreWebView2_SourceChanged(CoreWebView2 sender, CoreWebView2SourceChangedEventArgs args)
     {
         if (_isDisposed) return;
+        if (_resourceDocument != null && _resourceDocumentAddress != sender.Source) InvalidateResourceDocument();
         if (args.IsNewDocument) _hadReadyDocumentBeforeNav = false;
         DocumentAddressChanged?.Invoke();
         _tabPermissions.SetDocument(sender.Source);
@@ -2352,6 +2360,7 @@ public sealed partial class BrowserTabControl : UserControl
 
     private void UpdateNavigationVisuals()
     {
+        ResourceButton.Visibility = HasResourceDocument ? Visibility.Visible : Visibility.Collapsed;
         bool loading = _activeNavigationId != null;
         ReloadStopIcon.Glyph = loading ? "\uE711" : "\uE72C";
         ToolTipService.SetToolTip(ReloadStopBtn, loading ? "停止加载" : "刷新 (F5)");
@@ -2580,10 +2589,16 @@ public sealed partial class BrowserTabControl : UserControl
 
     private void RefreshBtn_Click(object sender, RoutedEventArgs e) => ReloadCurrentPage();
 
+    private void BrowserTab_SizeChanged(object sender, SizeChangedEventArgs args) => QueueBookmarkRefresh();
+
+    private static void BlockExternalScheme(CoreWebView2 sender, CoreWebView2LaunchingExternalUriSchemeEventArgs args) => args.Cancel = true;
+
     private void BrowserControl_NavigationStarting(WebView2 sender, CoreWebView2NavigationStartingEventArgs args)
     {
-        if (_isDisposed) return;
+        if (_isDisposed || !(string.Equals(args.Uri, "about:blank", StringComparison.OrdinalIgnoreCase) || TryCreateWebUri(args.Uri, out _)))
+        { args.Cancel = true; return; }
         _pointerPopupInBackground = null;
+        InvalidateResourceDocument();
         _imageDocumentId = args.NavigationId;
         _contextImageDocument = _contextImageSource = _readerTicket = null;
         CancelResponseProbe();

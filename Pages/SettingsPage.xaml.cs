@@ -69,6 +69,8 @@ public sealed partial class SettingsPage : Page
             _ => 1
         };
         ClearClipboardToggle.IsOn = cfg.ClearClipboardOnLock;
+        EncryptDownloadsToggle.IsOn = cfg.EncryptBrowserDownloads;
+        DownloadSiteToggle.IsOn = cfg.RememberDownloadSite;
 
         BossKeyToggle.IsOn = BossKeyService.Instance.IsBossKeyEnabled;
         BossKeyActionCombo.SelectedIndex = Math.Clamp(cfg.BossKeyAction, 0, 2);
@@ -214,13 +216,13 @@ public sealed partial class SettingsPage : Page
         SavePreferences();
     }
 
-    private void LockOnSystemToggle_Toggled(object sender, RoutedEventArgs e)
+    private async void LockOnSystemToggle_Toggled(object sender, RoutedEventArgs e)
     {
         if (!_isLoaded) return;
         var settings = SettingsService.Instance;
         bool previous = settings.Data.LockOnSystemSessionEnd;
         settings.Data.LockOnSystemSessionEnd = LockOnSystemToggle.IsOn;
-        if (!settings.SaveSettings())
+        if (!await settings.QueuePreferences())
         {
             settings.Data.LockOnSystemSessionEnd = previous;
             _isLoaded = false;
@@ -605,10 +607,19 @@ public sealed partial class SettingsPage : Page
         UiMotion.Open(SettingsInfoBar);
     }
 
-    private void SavePreferences()
+    private async void SavePreferences()
     {
-        if (!SettingsService.Instance.SaveSettings())
+        if (!await SettingsService.Instance.QueuePreferences())
             ShowInfo("此项更改未能保存到磁盘。请检查设置文件的可用性，重启后核对偏好。", InfoBarSeverity.Warning);
+    }
+
+    private void DownloadPreference_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (!_isLoaded) return;
+        var settings = SettingsService.Instance.Data;
+        settings.EncryptBrowserDownloads = EncryptDownloadsToggle.IsOn;
+        settings.RememberDownloadSite = DownloadSiteToggle.IsOn;
+        SavePreferences();
     }
 
     private void ShowActivity(string message, bool indeterminate = true)

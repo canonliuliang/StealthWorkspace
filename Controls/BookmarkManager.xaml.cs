@@ -41,10 +41,43 @@ public sealed partial class BookmarkManager : UserControl
     internal Action<string>? OpenUrl { get; set; }
     internal Action<string, bool>? OpenNewTab { get; set; }
 
-    public BookmarkManager() => InitializeComponent();
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _searchTimer;
+    public BookmarkManager()
+    {
+        _searchTimer = DispatcherQueue.CreateTimer();
+        _searchTimer.Interval = TimeSpan.FromMilliseconds(150);
+        _searchTimer.IsRepeating = false;
+        _searchTimer.Tick += (_, _) => { if (SessionActive && !Editing) Refresh(); };
+        InitializeComponent();
+    }
+
+    internal void DetachOwner()
+    {
+        _searchTimer.Stop();
+        ClosePane = SaveCurrentPage = null;
+        Import = Export = null;
+        OpenUrl = null;
+        OpenNewTab = null;
+    }
+
+    internal void ReleaseWorkspace()
+    {
+        DetachOwner();
+        _session = null;
+        _shown = _confirmedDeletion = null;
+        _editing = null;
+        _current = "";
+        _filter.Filter([], "");
+        Rows.ItemsSource = ParentFolder.ItemsSource = null;
+        Filter.Text = EntryName.Text = Address.Text = "";
+        _deletePending = _dismissFeedbackOnNavigation = false;
+        Editor.Visibility = EditorScroll.Visibility = Feedback.Visibility = Visibility.Collapsed;
+    }
 
     internal void Open(SettingsService.BookmarkSession session, string folder)
     {
+        if (ReferenceEquals(_session, session)) { SyncFolderFromSession(); RefreshLibrary(); return; }
+        if (_session != null) ReleaseWorkspace();
         _session = session;
         _current = folder;
         MoreActions.Visibility = session.Temporary ? Visibility.Collapsed : Visibility.Visible;
@@ -154,6 +187,7 @@ public sealed partial class BookmarkManager : UserControl
         var leaving = _current;
         _session!.RailFolderId = _current = _settings.GetBookmarkLibrary().Folders.Find(f => f.Id == leaving)?.ParentId ?? "";
         Refresh();
+        UiMotion.Reveal(Rows, MotionCue.FromLeft);
         var previous = Rows.Items.OfType<BookmarkManagerEntry>().FirstOrDefault(x => x.Value is BookmarkFolder f && f.Id == leaving);
         if (previous != null) FocusRow(previous);
     }
@@ -171,7 +205,8 @@ public sealed partial class BookmarkManager : UserControl
         if (SessionActive && !Editing)
         {
             DismissSuccess();
-            Refresh();
+            _searchTimer.Stop();
+            if (Filter.Text.Length == 0) Refresh(); else _searchTimer.Start();
         }
     }
 
@@ -184,6 +219,7 @@ public sealed partial class BookmarkManager : UserControl
             _session!.RailFolderId = _current = folder.Id;
             Filter.Text = "";
             Refresh();
+            UiMotion.Reveal(Rows, MotionCue.FromRight);
             if (Rows.Items.Count > 0 && Rows.Items[0] is BookmarkManagerEntry first) FocusRow(first);
             else Up.Focus(FocusState.Programmatic);
         }
@@ -287,7 +323,8 @@ public sealed partial class BookmarkManager : UserControl
         var options = Destinations(_settings.GetBookmarkLibrary(), (entry as BookmarkFolder)?.Id);
         ParentFolder.ItemsSource = options;
         ParentFolder.SelectedItem = options.FirstOrDefault(x => x.Id == parent) ?? options[0];
-        Editor.Visibility = EditorScroll.Visibility = Visibility.Visible;
+        Editor.Visibility = Visibility.Visible;
+        UiMotion.SetVisible(EditorScroll, true, MotionCue.FromRight);
         Rows.Visibility = EmptyState.Visibility = DirectoryHeader.Visibility = Actions.Visibility = Visibility.Collapsed;
         SearchRow.Visibility = Visibility.Collapsed;
         Feedback.Visibility = Visibility.Collapsed;
@@ -380,6 +417,7 @@ public sealed partial class BookmarkManager : UserControl
     {
         Editor.Visibility = EditorScroll.Visibility = Feedback.Visibility = Visibility.Collapsed;
         Rows.Visibility = DirectoryHeader.Visibility = Actions.Visibility = SearchRow.Visibility = Visibility.Visible;
+        UiMotion.Reveal(Rows, MotionCue.FromLeft);
         _editing = null;
         _deletePending = false;
         _confirmedDeletion = null;

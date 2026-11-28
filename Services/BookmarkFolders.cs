@@ -58,7 +58,7 @@ public partial class SettingsService
     internal bool HasBookmarkFolders => _bookmarkSession is { } session && (session.Temporary ? session.Folders.Count : Data.BookmarkFolders.Count) > 0;
     internal BookmarkLibrary GetBookmarkLibrary()
     {
-        lock (_saveGate)
+        lock (_workspaceGate)
         {
             var session = _bookmarkSession;
             return new(BookmarksFor(session), session == null ? [] : session.Temporary ? session.Folders : Data.BookmarkFolders);
@@ -68,20 +68,24 @@ public partial class SettingsService
     private bool SaveLibrary(BookmarkSession session, BookmarkLibrary library)
     {
         if (!ReferenceEquals(session, _bookmarkSession)) return false;
-        if (!session.Temporary) return SaveSettings(library.Items, folderChange: library.Folders);
-        session.Items = library.Items;
-        session.Folders = library.Folders;
+        if (!session.Temporary) return SaveSettings(library.Items, folderChange: library.Folders, expected: session);
+        lock (_workspaceGate)
+        {
+            if (!ReferenceEquals(session, _bookmarkSession)) return false;
+            session.Items = library.Items;
+            session.Folders = library.Folders;
+        }
         NotifySettingsChanged();
         return true;
     }
 
-    internal bool EditBookmarkFolder(BookmarkSession session, string? id, string parentId, string title, BookmarkFolder? expected = null)
+    internal bool EditBookmarkFolder(BookmarkSession? session, string? id, string parentId, string title, BookmarkFolder? expected = null)
     {
         title = title.Trim();
         if (title.Length is 0 or > 200) return false;
         lock (_saveGate)
         {
-            if (!ReferenceEquals(session, _bookmarkSession)) return false;
+            if (session == null || !ReferenceEquals(session, _bookmarkSession)) return false;
             var library = GetBookmarkLibrary();
             var existing = id == null ? null : library.Folders.Find(f => f.Id == id);
             if ((expected != null && existing != expected) || (id != null && existing == null) || (parentId != "" && !library.Folders.Exists(f => f.Id == parentId))
@@ -93,12 +97,12 @@ public partial class SettingsService
         }
     }
 
-    internal bool EditBookmark(BookmarkSession session, BookmarkItem? existing, string title, string url, string folderId)
+    internal bool EditBookmark(BookmarkSession? session, BookmarkItem? existing, string title, string url, string folderId)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var address) || address.Scheme is not ("https" or "http") || address.UserInfo.Length != 0) return false;
         lock (_saveGate)
         {
-            if (!ReferenceEquals(session, _bookmarkSession)) return false;
+            if (session == null || !ReferenceEquals(session, _bookmarkSession)) return false;
             var library = GetBookmarkLibrary();
             if ((folderId != "" && !library.Folders.Exists(f => f.Id == folderId)) || (existing != null && !library.Items.Contains(existing))) return false;
             if (library.Items.Any(b => b != existing && b.FolderId == folderId && BrowserAddress.SamePage(b.Url, url))) return false;
@@ -108,11 +112,11 @@ public partial class SettingsService
         }
     }
 
-    internal bool RemoveBookmarkEntry(BookmarkSession session, object row, BookmarkLibrary? confirmed = null)
+    internal bool RemoveBookmarkEntry(BookmarkSession? session, object row, BookmarkLibrary? confirmed = null)
     {
         lock (_saveGate)
         {
-            if (!ReferenceEquals(session, _bookmarkSession)) return false;
+            if (session == null || !ReferenceEquals(session, _bookmarkSession)) return false;
             var library = GetBookmarkLibrary();
             if (row is BookmarkItem item && library.Items.Contains(item))
                 return SaveLibrary(session, library with { Items = library.Items.Remove(item) });
@@ -129,12 +133,12 @@ public partial class SettingsService
         }
     }
 
-    internal bool ImportBookmarkLibrary(BookmarkHtml.ImportResult incoming, BookmarkSession session, CancellationToken token, out int added, out int foldersAdded)
+    internal bool ImportBookmarkLibrary(BookmarkHtml.ImportResult incoming, BookmarkSession? session, CancellationToken token, out int added, out int foldersAdded)
     {
         added = foldersAdded = 0;
         lock (_saveGate)
         {
-            if (!ReferenceEquals(session, PersonalBookmarkSession)) return false;
+            if (session == null || !ReferenceEquals(session, PersonalBookmarkSession)) return false;
             token.ThrowIfCancellationRequested();
             var library = GetBookmarkLibrary();
             var folders = library.Folders.ToBuilder();

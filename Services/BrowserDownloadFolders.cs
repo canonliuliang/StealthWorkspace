@@ -47,7 +47,7 @@ internal static class BrowserDownloadFolders
         else if (GetLowHome(root) is { } low) yield return low;
     }
 
-    internal static string Prepare(SettingsService.BookmarkSession? workspace)
+    internal static string Prepare(SettingsService.BookmarkSession? workspace, string? stagingName = null)
     {
         if (!BrowserDownloadPath.IsCurrentWorkspace(workspace)) throw new InvalidOperationException("当前空间已锁定。");
         string root = AppPaths.DataRoot;
@@ -57,7 +57,8 @@ internal static class BrowserDownloadFolders
             Exception? failure = null;
             foreach (string home in Homes())
             {
-                string directory = PathFor(home, sessionName);
+                string directory = stagingName == null ? PathFor(home, sessionName) :
+                    Path.Combine(home, BrowserDownloadStaging.RootName, stagingName);
                 try
                 {
                     string? ancestor = directory;
@@ -70,8 +71,11 @@ internal static class BrowserDownloadFolders
                     using (new FileStream(Path.Combine(directory, WriteProbePrefix + Guid.NewGuid().ToString("N")),
                         FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) { }
                     AppPaths.Hide(directory);
-                    _selectedHome = home;
-                    _selectedForRoot = root;
+                    if (stagingName == null)
+                    {
+                        _selectedHome = home;
+                        _selectedForRoot = root;
+                    }
                     return directory;
                 }
                 catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { failure = ex; }

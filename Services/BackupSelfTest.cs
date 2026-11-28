@@ -170,8 +170,7 @@ internal static class BackupSelfTest
             else
                 ChangeEntry(fixture, "system_catalog.dat", bytes =>
                 {
-                    byte[] plain = ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser);
-                    var config = JsonSerializer.Deserialize<VaultConfig>(plain)!;
+                    var config = SelfTest.LegacyFixtureCatalog(bytes, "Backup#123");
                     if (fault == "invalid master salt") config.RealSaltHex = "";
                     else if (fault == "missing decoy credentials") config.DecoyHashHex = config.DecoySaltHex = "";
                     else if (fault == "incorrect catalog size") config.Items.Single().FileSizeBytes++;
@@ -213,16 +212,18 @@ internal static class BackupSelfTest
                 "Restore preserves " + issue + " ciphertext and leaves target uncommitted");
         }
 
-        byte[] catalogBytes = ProtectedData.Unprotect(File.ReadAllBytes(Path.Combine(dataRoot, "system_catalog.dat")), null, DataProtectionScope.CurrentUser);
-        var catalog = JsonSerializer.Deserialize<VaultConfig>(catalogBytes)!;
+        var catalog = SelfTest.LegacyFixtureCatalog(File.ReadAllBytes(Path.Combine(dataRoot, "system_catalog.dat")), "Backup#123");
         byte[] master = CryptoService.DeriveKey("Backup#123", Convert.FromHexString(catalog.RealSaltHex), catalog.Iterations);
         try { SelfTest.WriteLegacyV1File(media, data, master); }
-        finally { CryptographicOperations.ZeroMemory(master); CryptographicOperations.ZeroMemory(catalogBytes); }
+        finally { CryptographicOperations.ZeroMemory(master); }
         string mixed = Path.Combine(root, "legacy-and-current.swbackup");
         await source.CreateBackupAsync(mixed);
         var mixedDestination = new VaultService(Path.Combine(root, "legacy-and-current-target"));
         Check(await source.VerifyBackupAsync(mixed) == 2 && await mixedDestination.RestoreBackupAsync(mixed) == 2 &&
             mixedDestination.ApplyUnlock(mixedDestination.VerifyPassword("Backup#123")), "Backup verifies and restores mixed V1/V2 media");
+        await mixedDestination.MediaUpgrade;
+        Check(CryptoService.ReadHeader(Path.Combine(root, "legacy-and-current-target", "MediaVault", original.StoredFileName)).Format == VaultFileFormat.V2,
+            "Restore schedules legacy media upgrades even when the archived catalog came from a current vault");
         using (var legacy = mixedDestination.OpenDecryptedStream(mixedDestination.VisibleItems.Single()))
             Check(SHA256.HashData(legacy).AsSpan().SequenceEqual(SHA256.HashData(data)), "Restored multi-record V1 media decrypts to the original bytes");
         mixedDestination.Lock();

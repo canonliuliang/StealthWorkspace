@@ -17,11 +17,19 @@ public static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.Contains(SmokeTest.PackageStartupArgument, StringComparer.OrdinalIgnoreCase) &&
+            (args.Length != 1 || !SmokeTest.BeginPackageStartup()))
+        {
+            Environment.ExitCode = 2;
+            return;
+        }
+        #if DEBUG
         // Developer diagnostic: decrypt the DPAPI protected app log into a plain file.
         if (args.Any(a => string.Equals(a, "--dump-log", StringComparison.OrdinalIgnoreCase)))
         {
             string? root = SelfTest.GetDataRootArgument(args);
-            if (!string.IsNullOrWhiteSpace(root)) AppPaths.SetDataRootOverride(root);
+            if (string.IsNullOrWhiteSpace(root) || !AppPaths.IsDiagnosticRoot(root)) { Environment.ExitCode = 2; return; }
+            AppPaths.SetDataRootOverride(root);
             string? target = SelfTest.GetArgumentValue(args, "--dump-log");
             if (string.IsNullOrWhiteSpace(target))
             {
@@ -29,11 +37,14 @@ public static class Program
             }
             try
             {
-                File.WriteAllText(target, AppLog.ReadAll());
+                if (!AppPaths.IsDiagnosticRoot(target)) { Environment.ExitCode = 2; return; }
+                using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                using var writer = new StreamWriter(output);
+                writer.Write(AppLog.ReadAll());
             }
             catch
             {
-                // ignored
+                Environment.ExitCode = 2;
             }
             return;
         }
@@ -55,23 +66,32 @@ public static class Program
             if (string.IsNullOrWhiteSpace(dataRoot))
                 dataRoot = Path.Combine(Path.GetTempPath(), "StealthWorkspace.Diagnostics", Guid.NewGuid().ToString("N"));
             string? testLegacy = uiSmoke ? SelfTest.GetArgumentValue(args, "--test-legacy-root") : null;
+            string report = (uiSmoke ? SelfTest.GetUiSmokeOutputPath(args) : SelfTest.GetSmokeTestOutputPath(args))
+                ?? Path.Combine(Environment.CurrentDirectory, uiSmoke ? "ui-smoke-result.txt" : "smoke-test-result.txt");
+            if (!AppPaths.IsDiagnosticRoot(report) || !AppPaths.IsDiagnosticRoot(dataRoot) || (testLegacy != null && (!AppPaths.IsDiagnosticRoot(testLegacy) || !AppPaths.IsDiagnosticRoot(dataRoot + "-fallback"))))
+            { Environment.ExitCode = 2; return; }
             AppPaths.SetDataRootOverride(testLegacy == null ? dataRoot :
                 AppPaths.ResolveDataRoot(testLegacy, dataRoot, dataRoot + "-fallback"));
 
             SmokeTest.Enable(args);
         }
 
+        #else
+        // An isolated diagnostic invocation must never activate the user's normal workspace.
+        if (SelfTest.IsSelfTestRequested(args) || SelfTest.IsSmokeTestRequested(args) || SelfTest.IsUiSmokeRequested(args) ||
+            args.Contains("--dump-log", StringComparer.OrdinalIgnoreCase) || args.Contains("--data-root", StringComparer.OrdinalIgnoreCase))
+        { Environment.ExitCode = 2; return; }
+        #endif
         bool ownsInstance = false;
         try
         {
             WinRT.ComWrappersSupport.InitializeComWrappers();
             if (!(ownsInstance = SingleInstance.TryAcquire()))
             {
-                SingleInstance.SignalExistingInstance();
+                if (!SmokeTest.CheckingPackageStartup) SingleInstance.SignalExistingInstance();
                 return;
             }
             // Resolve the persistent vault only after claiming the single-instance mutex.
-            AppLog.Initialize();
 
             Application.Start((p) =>
             {
@@ -90,7 +110,11 @@ public static class Program
         {
             SingleInstance.Shutdown();
             if (ownsInstance) AppLog.FlushAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
-            if (ownsInstance && SmokeTest.Enabled)
+            if (SmokeTest.CheckingPackageStartup)
+            {
+                Environment.ExitCode = SmokeTest.FinishPackageStartup() ? 0 : 2;
+            }
+            else if (ownsInstance && SmokeTest.Enabled)
             {
                 SmokeTest.Write();
             }

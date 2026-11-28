@@ -9,22 +9,22 @@
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Default">
                     <LinearGradientBrush x:Key="ShieldBase" StartPoint="0.95,0.12" EndPoint="0.35,0.96">
-                        <GradientStop Color="#2758F5" Offset="0" />
-                        <GradientStop Color="#1545DA" Offset="0.62" />
-                        <GradientStop Color="#1236AD" Offset="1" />
+                        <GradientStop Color="{ThemeResource SystemAccentColor}" Offset="0" />
+                        <GradientStop Color="{ThemeResource SystemAccentColorDark1}" Offset="0.62" />
+                        <GradientStop Color="{ThemeResource SystemAccentColorDark3}" Offset="1" />
                     </LinearGradientBrush>
                     <LinearGradientBrush x:Key="ShieldFold" StartPoint="0.98,0.02" EndPoint="0.19,0.96">
-                        <GradientStop Color="#21BCFA" Offset="0" />
-                        <GradientStop Color="#168BF7" Offset="0.48" />
-                        <GradientStop Color="#0861C9" Offset="0.76" />
-                        <GradientStop Color="#39A8FC" Offset="1" />
+                        <GradientStop Color="{ThemeResource SystemAccentColorLight1}" Offset="0" />
+                        <GradientStop Color="{ThemeResource SystemAccentColor}" Offset="0.48" />
+                        <GradientStop Color="{ThemeResource SystemAccentColorDark2}" Offset="0.76" />
+                        <GradientStop Color="{ThemeResource SystemAccentColorLight2}" Offset="1" />
                     </LinearGradientBrush>
                     <LinearGradientBrush x:Key="ShieldFace" StartPoint="0.95,0.10" EndPoint="0.09,0.88">
-                        <GradientStop Color="#6AF3FF" Offset="0" />
-                        <GradientStop Color="#32D5FB" Offset="0.42" />
-                        <GradientStop Color="#1CB4F6" Offset="1" />
+                        <GradientStop Color="{ThemeResource SystemAccentColorLight3}" Offset="0" />
+                        <GradientStop Color="{ThemeResource SystemAccentColorLight2}" Offset="0.42" />
+                        <GradientStop Color="{ThemeResource SystemAccentColorLight1}" Offset="1" />
                     </LinearGradientBrush>
-                    <SolidColorBrush x:Key="ShieldRim" Color="#282B91E9" />
+                    <SolidColorBrush x:Key="ShieldRim" Color="{ThemeResource SystemAccentColorDark1}" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
                     <SolidColorBrush x:Key="ShieldBase" Color="{ThemeResource SystemColorButtonTextColor}" />

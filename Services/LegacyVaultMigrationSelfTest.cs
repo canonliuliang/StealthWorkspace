@@ -29,7 +29,7 @@ internal static class LegacyVaultMigrationSelfTest
             original.Lock();
             string legacy = Path.Combine(root, name + "-legacy");
             Directory.CreateDirectory(Path.Combine(legacy, "EncryptedMedia"));
-            byte[] plain = ProtectedData.Unprotect(File.ReadAllBytes(Path.Combine(originalRoot, "system_catalog.dat")), null, DataProtectionScope.CurrentUser);
+            byte[] plain = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(SelfTest.LegacyFixtureCatalog(File.ReadAllBytes(Path.Combine(originalRoot, "system_catalog.dat")), "LegacyFixture#123"));
             try { File.WriteAllBytes(Path.Combine(legacy, "vault_config.dat"), plain); }
             finally { CryptographicOperations.ZeroMemory(plain); }
             foreach (string file in new[] { first.StoredFileName, second.StoredFileName })

@@ -12,7 +12,9 @@ if (Test-Path -LiteralPath $releaseRoot) { throw "Output directory already exist
 $appRoot = Join-Path $releaseRoot 'app'
 New-Item -ItemType Directory -Path $appRoot -Force | Out-Null
 $platform = if ($Runtime -eq 'win-arm64') { 'ARM64' } else { 'x64' }
-& dotnet publish (Join-Path $repoRoot 'StealthWorkspace.csproj') -c Release -r $Runtime "-p:Platform=$platform" --self-contained true -p:ContinuousIntegrationBuild=true -p:DebugType=none -p:DebugSymbols=false -o $appRoot --nologo
+$projectFile = Join-Path $repoRoot 'StealthWorkspace.csproj'
+$publishOptions = @('-r', $Runtime, "-p:Platform=$platform", '--self-contained', 'true', '-p:ContinuousIntegrationBuild=true', '-p:DebugType=none', '-p:DebugSymbols=false', '--nologo')
+& dotnet publish $projectFile -c Release @publishOptions -o $appRoot
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
 $binaryVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $appRoot 'StealthWorkspace.dll')).ProductVersion.Split('+')[0]
 $uiVersion = [regex]::Match([IO.File]::ReadAllText((Join-Path $repoRoot 'Services/AppInfo.cs')), 'DisplayVersion = "([^"]+)"').Groups[1].Value
@@ -21,10 +23,15 @@ foreach ($required in 'StealthWorkspace.exe','StealthWorkspace.dll','StealthWork
     if (!(Test-Path -LiteralPath (Join-Path $appRoot $required) -PathType Leaf)) { throw "Missing runtime file: $required" }
 }
 $forbidden = Get-ChildItem -LiteralPath $appRoot -Recurse -Force | Where-Object {
-    $_.Name -match '^(WorkspaceData|MediaVault|IsolatedDownloads.*|BrowserSessions|BrowserAccounts|Stealth_WebProfile.*|StealthVault_Store|system_catalog\.dat.*|rotate\.dat.*|remove\.dat.*|settings\.dat.*|app\.log.*|crash\.log|\.migrated|\.legacy-import-disabled.*|\.legacy-migration-.*)$' -or $_.Extension -in '.svault','.svbackup','.swbackup','.pfx','.key','.dmp'
+    $_.Name -match '^(WorkspaceData|MediaVault|IsolatedDownloads.*|DownloadStaging|BrowserSessions|BrowserAccounts|Stealth_WebProfile.*|StealthVault_Store|system_catalog\.dat.*|rotate\.dat.*|remove\.dat.*|settings\.dat.*|app\.log.*|crash\.log|\.migrated|\.legacy-import-disabled.*|\.legacy-migration-.*)$' -or $_.Extension -in '.svault','.svbackup','.swbackup','.pfx','.key','.dmp'
 }
 if ($forbidden) { throw 'Publish output contains private data or signing material; packaging stopped.' }
-& (Join-Path $PSScriptRoot 'Test-Core.ps1') -PublishDirectory $appRoot -OutputPath (Join-Path $releaseRoot 'core-tests.txt')
+# Compile the same optimized sources and RID with a headless entry point.
+# Only appRoot is distributed. The verifier has separate publish and intermediate outputs.
+$validationRoot = Join-Path $repoRoot "bin/CoreValidation/$Runtime/publish"
+& dotnet publish $projectFile -c CoreValidation @publishOptions -o $validationRoot
+if ($LASTEXITCODE -ne 0) { throw 'Core validation publish failed.' }
+& (Join-Path $PSScriptRoot 'Test-Core.ps1') -PublishDirectory $validationRoot -OutputPath (Join-Path $releaseRoot 'core-tests.txt')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Install-Shortcuts.ps1') -Destination $appRoot
 Copy-Item -LiteralPath (Join-Path $repoRoot 'docs/INSTALL.md') -Destination (Join-Path $appRoot 'START-HERE.md')
 Copy-Item -LiteralPath (Join-Path $repoRoot 'docs/PRIVACY.md') -Destination (Join-Path $appRoot 'PRIVACY.md')

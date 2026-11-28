@@ -30,6 +30,8 @@ internal static class VaultIntegritySelfTest
             throw new InvalidOperationException("Expected operation to be rejected");
         }
 
+        await VaultWebResourceSelfTest.RunAsync(root, Check);
+
         await Check("Vault: failed initial catalog write is retryable without restart", async () =>
         {
             string location = Path.Combine(root, "setup-retry");

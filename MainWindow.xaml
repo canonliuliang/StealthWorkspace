@@ -21,7 +21,7 @@
         </Grid.RowDefinitions>
 
         <!-- Custom Fluent TitleBar Row (Calm & Elegant) -->
-        <Grid x:Name="TitleBarHost" Grid.Row="0">
+        <Grid x:Name="TitleBarHost" Grid.Row="0" Canvas.ZIndex="1" VerticalAlignment="Top" Height="44">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -41,14 +41,14 @@
             </TitleBar>
 
             <!-- Quiet TitleBar Quick Actions -->
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="0,0,142,0" VerticalAlignment="Center">
+            <StackPanel x:Name="TitleActions" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                 <!-- Calm Ready Indicator (click = open trace cleaner when residue found) -->
-                <Button x:Name="StatusBadge"
+                <Button x:Name="StatusBadge" MinHeight="32"
                         Style="{ThemeResource SubtleButtonStyle}"
                         Background="Transparent"
                         BorderBrush="Transparent"
                         BorderThickness="1"
-                        CornerRadius="10"
+                        CornerRadius="{StaticResource ControlCornerRadius}"
                         Padding="8,3"
                         Click="StatusBadge_Tapped"
                         AutomationProperties.Name="工作区状态，打开痕迹清理"
@@ -68,7 +68,7 @@
                         Style="{ThemeResource SubtleButtonStyle}"
                         ToolTipService.ToolTip="老板键避险 (Ctrl + Alt + B)"
                         Width="32" Height="32" Padding="0">
-                    <FontIcon Glyph="&#xE7BA;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <FontIcon Glyph="&#xED1A;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </Button>
 
                 <!-- Quick Lock -->
@@ -77,7 +77,7 @@
                         Style="{ThemeResource SubtleButtonStyle}"
                         ToolTipService.ToolTip="锁定工作区"
                         Width="32" Height="32" Padding="0">
-                    <FontIcon Glyph="&#xE72E;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <FontIcon Glyph="&#xE72E;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </Button>
             </StackPanel>
         </Grid>
@@ -122,14 +122,14 @@
 
         <!-- Camouflage Windows Update Screen (BossKeyAction == 2) -->
         <Grid x:Name="CamouflageOverlay"
-              Background="#001830"
+              Background="Black"
               Visibility="Collapsed"
               KeyDown="CamouflageOverlay_KeyDown"
               Canvas.ZIndex="100"
               IsTabStop="True">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="20">
-                <ProgressRing x:Name="CamouflageProgress" IsActive="False" Width="50" Height="50" Foreground="White" />
-                <TextBlock Text="正在配置 Windows 更新&#x0a;请勿关闭计算机，这需要一些时间..."
+                <ProgressRing x:Name="CamouflageProgress" IsActive="False" Width="36" Height="36" Foreground="White" />
+                <TextBlock Text="正在进行更新&#x0a;请保持计算机开启。"
                            FontSize="18"
                            FontWeight="Normal"
                            Foreground="White"

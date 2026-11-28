@@ -28,12 +28,18 @@ public sealed partial class MainWindow : Window
     private bool _suppressNavSelection;
     private bool _pageNavigationBlocked;
     private bool _camouflageVisible;
+    internal object? CurrentPage => NavFrame.Content;
     internal bool IsPrivacyCoverVisible => _camouflageVisible;
     private WeakReference<UIElement>? _focusBeforeCamouflage;
     private bool _bossKeyMuted;
+    private bool _bossKeyMinimized;
     private bool _restoreAppAudioAfterCover;
     private bool _paneVisibleBeforeFullScreen = true;
     private bool _browserNavigationLayout;
+    private bool _contentFullScreen;
+    private UIElement? _dragRegion;
+    private XamlRoot? _layoutRoot;
+    private AppWindow? _layoutWindow;
     private bool _paneOpenBeforeBrowser;
     private MotionCue _navigationCue;
     private bool _shutdownStarted;
@@ -44,15 +50,15 @@ public sealed partial class MainWindow : Window
     {
         Current = this;
         InitializeComponent();
-        VaultService.Instance.BindToUiContext(System.Threading.SynchronizationContext.Current
-            ?? new Microsoft.UI.Dispatching.DispatcherQueueSynchronizationContext(DispatcherQueue));
-        UpdateTitle(GetCamouflageTitle(SettingsService.Instance.Data.CamouflageIndex));
+        NavView.IsEnabled = false;
+        NavView.IsPaneVisible = false;
         VaultWork.Changed += RefreshStatusBadge;
 
         try
         {
             ExtendsContentIntoTitleBar = true;
             SetTitleBar(AppTitleBar);
+            _dragRegion = AppTitleBar;
             AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
             AppWindow.TitleBar.ButtonBackgroundColor = Windows.UI.Color.FromArgb(0, 0, 0, 0);
             AppWindow.TitleBar.ButtonInactiveBackgroundColor = Windows.UI.Color.FromArgb(0, 0, 0, 0);
@@ -69,13 +75,7 @@ public sealed partial class MainWindow : Window
             CurrentHandle = WinRT.Interop.WindowNative.GetWindowHandle(this);
             try { AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico")); }
             catch (Exception ex) { AppLog.Warn("窗口图标初始化失败: " + ex.GetType().Name); }
-            var bossKey = BossKeyService.Instance;
-            bossKey.Initialize(CurrentHandle);
-            bossKey.BossKeyPressed += OnBossKeyPressed;
-            bossKey.WindowMinimized += OnWindowMinimized;
-            bossKey.SystemSessionLeaving += OnSystemSessionLeaving;
-            bossKey.SystemResumed += RefreshIdleDeadline;
-            bossKey.WindowVisibilityChanged += OnWindowVisibilityChanged;
+            NativeMethods.SetWindowDisplayAffinity(CurrentHandle, NativeMethods.WDA_EXCLUDEFROMCAPTURE);
         }
         catch (Exception ex)
         {
@@ -86,7 +86,6 @@ public sealed partial class MainWindow : Window
         Closed += OnClosed;
 
         SetupWindowPlacement();
-        SetupIdleDetection();
 
         if (Content is FrameworkElement root)
         {
@@ -104,6 +103,7 @@ public sealed partial class MainWindow : Window
 
     private void UpdateCaptionColors()
     {
+        if (_shutdownStarted || _windowClosed) return;
         bool dark = RootGrid.ActualTheme == ElementTheme.Dark;
         byte foreground = dark ? (byte)255 : (byte)0;
         var bar = AppWindow.TitleBar;
@@ -137,10 +137,40 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void OnRootLoaded(object sender, RoutedEventArgs e)
+    private async void OnRootLoaded(object sender, RoutedEventArgs e)
     {
         if (_rootLoaded) return;
         _rootLoaded = true;
+        _layoutRoot = RootGrid.XamlRoot;
+        _layoutRoot.Changed += ShellRoot_Changed;
+        TitleActions.SizeChanged += TitleActions_SizeChanged;
+        _layoutWindow = AppWindow;
+        _layoutWindow.Changed += ShellWindow_Changed;
+        UpdateTitleLayout();
+        try
+        {
+            await Task.Run(() => { AppLog.Initialize(); _ = VaultService.Instance; _ = SettingsService.Instance; });
+            if (_shutdownStarted || _windowClosed) return;
+            VaultService.Instance.BindToUiContext(SynchronizationContext.Current
+                ?? new Microsoft.UI.Dispatching.DispatcherQueueSynchronizationContext(DispatcherQueue));
+            UpdateTitle(GetCamouflageTitle(SettingsService.Instance.Data.CamouflageIndex));
+            var bossKey = BossKeyService.Instance;
+            bossKey.Initialize(CurrentHandle);
+            bossKey.BossKeyPressed += OnBossKeyPressed;
+            bossKey.WindowMinimized += OnWindowMinimized;
+            bossKey.SystemSessionLeaving += OnSystemSessionLeaving;
+            bossKey.SystemResumed += RefreshIdleDeadline;
+            bossKey.WindowVisibilityChanged += OnWindowVisibilityChanged;
+            SetupIdleDetection();
+            NavView.IsEnabled = true;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("打开工作区失败", ex);
+            Program.ShowFatalStartupError();
+            Close();
+            return;
+        }
 
         ApplySettingsOnStartup();
         if (SmokeTest.UiSmoke && SmokeTest.UiTheme is { } theme)
@@ -165,12 +195,17 @@ public sealed partial class MainWindow : Window
                 DispatcherQueue.TryEnqueue(async () =>
                 {
                     await Task.Delay(1500);
+                    if (SmokeTest.CheckingPackageStartup && _isLocked && !NavView.IsPaneVisible && AppWindow.IsVisible &&
+                        NavFrame.Content is LockPage { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0, Visibility: Visibility.Visible })
+                        SmokeTest.Report("startup-check: lock page visible");
                     SmokeTest.Report("smoke: 关闭窗口");
                     try { Close(); } catch { }
                 });
             }
         }
     }
+
+    private BrowserHttpFixture? _resourceUiFixture;
 
     private async Task OpenInteractiveFixtureAsync()
     {
@@ -185,6 +220,15 @@ public sealed partial class MainWindow : Window
             // This explicitly requested fixture contains only synthetic test data.
             // Do not save this diagnostic capture setting to either vault.
             BossKeyService.Instance.SetDisplayAffinityProtection(false);
+            if (Environment.GetCommandLineArgs().Contains("--resource-fixture"))
+            {
+                _resourceUiFixture = new BrowserHttpFixture();
+                NavigateToPage(typeof(BrowserPage), null, "browser", force: true);
+                await Task.Delay(300);
+                var tab = ((BrowserPage)NavFrame.Content).SmokeSelectedTab ?? throw new InvalidOperationException();
+                await tab.NavigateAuditAsync(_resourceUiFixture.Address + "/resource-audit/gallery");
+            }
+            if (SmokeTest.ImageCloseFixture) await OpenImageShutdownFixtureAsync();
             SmokeTest.Report("interactive fixture ready, pid=" + Environment.ProcessId);
         }
         catch (Exception ex) { SmokeTest.Report("interactive fixture failed: " + ex.GetType().Name); }
@@ -424,6 +468,19 @@ public sealed partial class MainWindow : Window
                 }
                 finally { search.TextChanged -= OnChanged; }
             }
+            var groups = ((StackPanel)settingsPage.FindName("SettingsSections")).Children.OfType<Expander>();
+            var rows = (from section in groups
+                        from card in ((StackPanel)section.Content).Children.OfType<Border>()
+                        where card.Child is Grid
+                        select (Group: section, Card: card, Controls: ((Grid)card.Child).Children)).ToList();
+            foreach (var (word, control) in new[] { ("自动存入", "EncryptDownloadsToggle"), ("来源网站", "DownloadSiteToggle") })
+            {
+                await EnterSettingQueryAsync(word);
+                var row = rows.Single(row => row.Controls.OfType<ToggleSwitch>().Any(toggle => toggle.Name == control));
+                if (!row.Group.IsExpanded || row.Card.Visibility != Visibility.Visible ||
+                    ((TextBlock)settingsPage.FindName("SettingsMatches")).Text != "找到 1 项设置")
+                    throw new InvalidOperationException($"Settings search failed for {word}");
+            }
             await EnterSettingQueryAsync("备份");
             if (backupCard.Visibility != Visibility.Visible) throw new InvalidOperationException("Settings search lost the backup card");
             await EnterSettingQueryAsync("nonexistent synthetic preference");
@@ -431,7 +488,7 @@ public sealed partial class MainWindow : Window
             await EnterSettingQueryAsync("");
             if (backupCard.Visibility != Visibility.Visible) throw new InvalidOperationException("Clearing search did not restore backup settings");
             SmokeTest.Report("settings: backup search, empty results and clearing the filter passed");
-            var titles = (ComboBox)settingsPage.FindName("CamouflageCombo");
+            var titles = rows.SelectMany(row => row.Controls.OfType<ComboBox>()).Single(combo => combo.Name == "CamouflageCombo");
             int originalTitleIndex = titles.SelectedIndex;
             titles.SelectedIndex = 2;
             if (!string.IsNullOrEmpty(AppTitleBar.Subtitle) || AppTitleBar.Title != Title ||
@@ -567,7 +624,7 @@ public sealed partial class MainWindow : Window
         catch (Exception ex)
         {
             AppLog.Error("UI 冒烟页面走查失败", ex);
-            SmokeTest.Report("ui-smoke failed: " + ex.GetType().Name + " | " + ex.Message);
+            SmokeTest.Report("ui-smoke failed: " + ex.GetType().Name + " | " + ex.Message + Environment.NewLine + ex.StackTrace);
         }
         finally
         {
@@ -606,6 +663,7 @@ public sealed partial class MainWindow : Window
         // from an isolated diagnostic process.
         if (!SmokeTest.Enabled)
             await Task.Run(() => { BrowserProfileManager.SweepStaleProfiles(); AppPaths.SweepDecoyDownloads(); });
+        await Task.Run(BrowserDownloadStaging.SweepStale);
         try
         {
             await Task.Run(() => VaultService.Instance.SweepOrphanedMedia());
@@ -795,6 +853,7 @@ public sealed partial class MainWindow : Window
                 _bossKeyMuted = true;
             }
 
+            _bossKeyMinimized = cfg.BossKeyAction != 2;
             switch (cfg.BossKeyAction)
             {
                 case 1: // lock + minimise (no tray icon: taskbar restore is the recovery path)
@@ -836,16 +895,19 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void RestoreBossKeyMuteIfSettled()
     {
-        if (!_bossKeyMuted || _camouflageVisible) return;
+        if (_camouflageVisible) return;
         if (BossKeyService.Instance.IsWindowMinimized) return;
         if (CurrentHandle != IntPtr.Zero && !NativeMethods.IsWindowVisible(CurrentHandle)) return;
 
+        _bossKeyMinimized = false;
+        if (!_bossKeyMuted) return;
         _bossKeyMuted = false;
         PrivacyMediaGuard.RestoreAfterBossKey();
     }
 
     public void BringToForeground()
     {
+        if (_camouflageVisible || _bossKeyMinimized) return;
         try
         {
             if (BossKeyService.Instance.IsWindowMinimized
@@ -875,13 +937,14 @@ public sealed partial class MainWindow : Window
         if (FocusManager.GetFocusedElement(RootGrid.XamlRoot) is UIElement focused)
             _focusBeforeCamouflage = new WeakReference<UIElement>(focused);
         CamouflageOverlay.Visibility = Visibility.Visible;
-        CamouflageProgress.IsActive = UiMotion.AnimationsEnabled;
+        CamouflageProgress.IsActive = true;
         _camouflageVisible = true;
         _restoreAppAudioAfterCover = !PrivacyMediaGuard.IsAppAudioMuted;
         if (_restoreAppAudioAfterCover) PrivacyMediaGuard.SetAppAudioMuted(true);
         PrepareWorkspaceForPrivacy();
         WorkspaceContent.Visibility = Visibility.Collapsed;
         Controls.BrowserTabControl.SetPrivacyCoverActive(true);
+        ApplyFullScreenPresenter();
         CamouflageOverlay.Focus(FocusState.Programmatic);
     }
 
@@ -896,7 +959,10 @@ public sealed partial class MainWindow : Window
             WorkspaceDialogs.DismissForPrivacy();
             if (RootGrid.XamlRoot is not { } root) return;
             foreach (var popup in Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(root))
-                if (popup.IsLightDismissEnabled) popup.IsOpen = false;
+            {
+                if (popup.Child is ToolTip tip) tip.IsOpen = false;
+                else if (popup.IsLightDismissEnabled) popup.IsOpen = false;
+            }
         }
         catch (Exception ex) { AppLog.Warn("关闭临时面板失败: " + ex.GetType().Name); }
     }
@@ -908,6 +974,7 @@ public sealed partial class MainWindow : Window
         CamouflageProgress.IsActive = false;
         WorkspaceContent.Visibility = Visibility.Visible;
         _camouflageVisible = false;
+        if (wasVisible) ApplyFullScreenPresenter();
         if (wasVisible) Controls.BrowserTabControl.SetPrivacyCoverActive(false);
         if (wasVisible && !_isLocked && !_shutdownStarted &&
             _focusBeforeCamouflage?.TryGetTarget(out var previous) == true && previous.XamlRoot == RootGrid.XamlRoot)
@@ -957,7 +1024,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        if (_locking) return;
+        if (_locking || _shutdownStarted || _windowClosed) return;
         _locking = true;
         try
         {
@@ -966,12 +1033,12 @@ public sealed partial class MainWindow : Window
             bool clearClipboard = (session != null || VaultService.Instance.IsUnlocked) && SettingsService.Instance.Data.ClearClipboardOnLock;
             _isLocked = true;
             _idleTimer.Stop();
+            VaultService.Instance.Lock();
             SettingsService.Instance.SetBookmarkWorkspace(null);
 
             // Every explicit lock must revoke pending verification/setup, including
             // another lock request while the lock page is already visible.
             PrepareWorkspaceForPrivacy();
-            VaultService.Instance.Lock();
             if (session?.Temporary == true)
             {
                 var settings = SettingsService.Instance.Data;
@@ -1032,6 +1099,7 @@ public sealed partial class MainWindow : Window
 
     public void OnUnlocked()
     {
+        if (_shutdownStarted || _windowClosed) return;
         if (!DispatcherQueue.HasThreadAccess)
         {
             DispatcherQueue.TryEnqueue(OnUnlocked);
@@ -1097,6 +1165,7 @@ public sealed partial class MainWindow : Window
 
     private void NavigateToPage(Type pageType, object? parameter, string? tag, bool force = false)
     {
+        if (_shutdownStarted || _windowClosed) return;
         if (_isLocked && pageType != typeof(LockPage))
         {
             LockWorkspace();
@@ -1188,21 +1257,15 @@ public sealed partial class MainWindow : Window
         NavFrame.ForwardStack.Clear();
         if (e.Content is FrameworkElement page && page is not LockPage)
         {
-            var cue = _navigationCue;
-            void RevealPage()
+            UIElement target = page switch
             {
-                if (_isLocked || _camouflageVisible || !ReferenceEquals(page, NavFrame.Content)) return;
-                UIElement target = page switch
-                {
-                    BrowserPage browser => browser.NavigationChrome,
-                    PlayerPage player => player.NavigationChrome,
-                    _ => page
-                };
-                UiMotion.Reveal(target, cue);
-            }
-            void OnLoaded(object _, RoutedEventArgs __) { page.Loaded -= OnLoaded; RevealPage(); }
-            if (page.IsLoaded) RevealPage();
-            else page.Loaded += OnLoaded;
+                BrowserPage browser => browser.NavigationChrome,
+                PlayerPage player => player.NavigationChrome,
+                _ => page
+            };
+            // Seed the incoming visual before XAML presents the first frame.
+            if (!_camouflageVisible && !_isLocked)
+                UiMotion.Reveal(target, page is BrowserPage || _browserNavigationLayout ? MotionCue.Fade : _navigationCue);
         }
         bool isBrowser = e.SourcePageType == typeof(BrowserPage);
         if (isBrowser != _browserNavigationLayout)
@@ -1222,6 +1285,7 @@ public sealed partial class MainWindow : Window
             }
         }
 
+        UpdateTitleLayout();
         if (AppTitleBar != null)
         {
             AppTitleBar.IsBackButtonVisible = false;
@@ -1264,8 +1328,49 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private void ShellRoot_Changed(XamlRoot sender, XamlRootChangedEventArgs args) => UpdateTitleLayout();
+    private void TitleActions_SizeChanged(object sender, SizeChangedEventArgs args) => UpdateTitleLayout();
+    private void ShellWindow_Changed(AppWindow sender, AppWindowChangedEventArgs args)
+    {
+        if (args.DidSizeChange || args.DidPresenterChange || args.DidPositionChange) UpdateTitleLayout();
+    }
+
+    private void UpdateTitleLayout()
+    {
+        if (_layoutRoot == null || _shutdownStarted || _windowClosed) return;
+        var browser = NavFrame.Content as BrowserPage;
+        bool fullScreen = AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
+        bool integrated = !fullScreen && browser != null && ExtendsContentIntoTitleBar && RootGrid.ActualWidth >= 760;
+        var caption = AppWindow.TitleBar;
+        var preferred = integrated ? TitleBarHeightOption.Standard : TitleBarHeightOption.Tall;
+        if (ExtendsContentIntoTitleBar && !fullScreen && caption.PreferredHeightOption != preferred)
+            caption.PreferredHeightOption = preferred;
+        double inset = ExtendsContentIntoTitleBar ? caption.RightInset / _layoutRoot.RasterizationScale : 0;
+        TitleActions.Margin = new Thickness(0, 0, inset, 0);
+        browser?.SetCaptionSpace(integrated, TitleActions.ActualWidth + inset);
+        TitleBarRow.Height = new GridLength(fullScreen || integrated ? 0 : 44);
+        Grid.SetRow(TitleBarHost, integrated ? 1 : 0);
+        TitleBarHost.Height = integrated ? 32 : 44;
+        TitleBarHost.Visibility = fullScreen ? Visibility.Collapsed : Visibility.Visible;
+        AppTitleBar.Visibility = integrated ? Visibility.Collapsed : Visibility.Visible;
+        NavView.IsPaneToggleButtonVisible = integrated;
+        var region = integrated ? browser!.TabDragRegion : AppTitleBar;
+        if (ExtendsContentIntoTitleBar && !ReferenceEquals(_dragRegion, region))
+        {
+            SetTitleBar(region);
+            _dragRegion = region;
+        }
+    }
+
     public void SetFullScreenMode(bool enable)
     {
+        _contentFullScreen = enable;
+        ApplyFullScreenPresenter();
+    }
+
+    private void ApplyFullScreenPresenter()
+    {
+        bool enable = _contentFullScreen || _camouflageVisible;
         try
         {
             if (enable)
@@ -1273,16 +1378,14 @@ public sealed partial class MainWindow : Window
                 if (AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen) return;
                 _paneVisibleBeforeFullScreen = NavView.IsPaneVisible;
                 AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
-                TitleBarRow.Height = new GridLength(0);
-                TitleBarHost.Visibility = Visibility.Collapsed;
+                UpdateTitleLayout();
                 NavView.IsPaneVisible = false;
             }
             else
             {
                 if (AppWindow.Presenter.Kind != AppWindowPresenterKind.FullScreen) return;
                 AppWindow.SetPresenter(AppWindowPresenterKind.Default);
-                TitleBarRow.Height = new GridLength(44);
-                TitleBarHost.Visibility = Visibility.Visible;
+                UpdateTitleLayout();
                 NavView.IsPaneVisible = !_isLocked && _paneVisibleBeforeFullScreen;
             }
         }
@@ -1321,24 +1424,41 @@ public sealed partial class MainWindow : Window
         if (_shutdownStarted) return;
         _shutdownStarted = true;
         await ShutdownWorkspaceAsync();
-        if (!_windowClosed) { try { Close(); } catch { } }
+        // Let the native Closing event and already queued UI work finish before
+        // destroying their window, even when cleanup completed synchronously.
+        if (!_windowClosed && !DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, CloseAfterCleanup))
+            CloseAfterCleanup();
+    }
+
+    private void CloseAfterCleanup()
+    {
+        if (!_windowClosed) Close();
     }
 
     private Task ShutdownWorkspaceAsync() => _shutdownTask ??= RunShutdownAsync();
 
     private async Task RunShutdownAsync()
     {
+        _shutdownStarted = true;
         SmokeTest.Report("closing: 清理流程开始");
         try
         {
             try { _idleTimer.Stop(); } catch { }
+            RootGrid.ActualThemeChanged -= RootGrid_ActualThemeChanged;
+            if (_layoutRoot != null) _layoutRoot.Changed -= ShellRoot_Changed;
+            TitleActions.SizeChanged -= TitleActions_SizeChanged;
+            if (_layoutWindow != null) _layoutWindow.Changed -= ShellWindow_Changed;
+            _layoutRoot = null;
+            _layoutWindow = null;
             PrepareWorkspaceForPrivacy();
+            var viewer = NavFrame.Content as PlayerPage;
             try { BossKeyService.Instance.Uninitialize(); } catch { }
             var session = SettingsService.Instance.ActiveBookmarkSession;
             bool clearClipboard = (session != null || VaultService.Instance.IsUnlocked) && SettingsService.Instance.Data.ClearClipboardOnLock;
             try { SettingsService.Instance.SetBookmarkWorkspace(null); } catch { }
             // Revoke keys immediately, before the first asynchronous browser operation.
             try { VaultService.Instance.Lock(); } catch { }
+            Task? closingViewer = viewer?.FinishPlaybackForShutdownAsync();
             if (clearClipboard && !SmokeTest.Enabled)
             {
                 try { Windows.ApplicationModel.DataTransfer.Clipboard.Clear(); } catch { }
@@ -1354,6 +1474,20 @@ public sealed partial class MainWindow : Window
             catch (Exception ex) { AppLog.Warn("关闭浏览器标签超时/失败: " + ex.GetType().Name); }
             // A browser import may itself be waiting for the WebView that was just closed.
             if (finishingVaultWork != null) await finishingVaultWork;
+            if (closingViewer != null)
+            {
+                try
+                {
+                    await closingViewer;
+                    SmokeTest.Report("closing: viewer streams and image surfaces released");
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("关闭查看器失败：" + ex.GetType().Name);
+                    SmokeTest.Report("closing: viewer cleanup failed, " + ex.GetType().Name);
+                }
+            }
+            if (_resourceUiFixture != null) await _resourceUiFixture.DisposeAsync();
             try
             {
                 bool cleaned = await BrowserProfileManager.ShutdownAsync().WaitAsync(TimeSpan.FromSeconds(16));
@@ -1371,7 +1505,7 @@ public sealed partial class MainWindow : Window
             }
             catch { }
             try { PrivacyMediaGuard.RestoreAfterBossKey(); } catch { }
-            try { SettingsService.Instance.SaveSettings(); } catch { }
+            try { await SettingsService.Instance.FlushPreferences(); } catch { }
         }
         catch (Exception ex) { AppLog.Error("关闭清理流程失败", ex); }
         finally { _shutdownComplete = true; }
@@ -1381,17 +1515,27 @@ public sealed partial class MainWindow : Window
     {
         // Direct Window.Close bypasses AppWindow.Closing. Keep the UI dispatcher alive
         // so pending WebView initialization/disposal can finish instead of blocking it.
+        var dispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         _windowClosed = true;
         VaultWork.Changed -= RefreshStatusBadge;
         SmokeTest.Report("Window Closed 事件已触发");
-        RootGrid.ActualThemeChanged -= RootGrid_ActualThemeChanged;
         try { await ShutdownWorkspaceAsync(); }
         finally
         {
-            Current = null;
-            App.MainWindowInstance = null;
-            Application.Current.Exit();
+            // An OS-initiated close has already completed ShutdownWorkspaceAsync.
+            // Exiting the dispatcher inline here would re-enter XAML while it is
+            // still tearing down the last Window. Previously queued low-priority
+            // image releases also need their own turn on this UI dispatcher.
+            if (!dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, ExitAfterWindowClosed))
+                ExitAfterWindowClosed();
         }
+    }
+
+    private static void ExitAfterWindowClosed()
+    {
+        Current = null;
+        App.MainWindowInstance = null;
+        Application.Current.Exit();
     }
 
     #endregion

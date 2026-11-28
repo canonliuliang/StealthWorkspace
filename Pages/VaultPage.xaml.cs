@@ -18,6 +18,7 @@ namespace StealthWorkspace.Pages;
 
 public sealed partial class VaultPage : Page
 {
+    internal const int WebCollectionFilter = 3;
     private readonly ObservableRangeCollection<VaultItem> _displayedItems = new();
     private readonly DispatcherTimer _searchDebounce = new() { Interval = TimeSpan.FromMilliseconds(120) };
     private bool _totalsDirty = true;
@@ -29,9 +30,11 @@ public sealed partial class VaultPage : Page
     private readonly List<(string Path, string Reason)> _failedImports = new();
     private CancellationTokenSource? _thumbnailLifetime;
     private readonly SemaphoreSlim _thumbnailSlots = new(2, 2);
-    private readonly Dictionary<Image, (CancellationTokenSource Token, TaskCompletionSource Done)> _thumbnailLoads = new();
+    private readonly Dictionary<Image, (VaultItem Item, CancellationTokenSource Token, TaskCompletionSource Done)> _thumbnailLoads = new();
     private readonly HashSet<Image> _thumbnailImages = new();
     private VaultViewState? _restoreState;
+    private string? _batchId;
+    private BrowserDownloadBatch? _batch;
     internal IEnumerable<VaultItem> DisplayedItems => _displayedItems;
     internal void FlushPendingSearch()
     {
@@ -41,7 +44,8 @@ public sealed partial class VaultPage : Page
         if (_loaded) UpdateUIState();
     }
     internal VaultViewState CaptureViewState() => new(SearchBox.Text ?? "", MediaFilter.SelectedIndex,
-        (MediaGridView.SelectedItem as VaultItem)?.Id, MediaSort.SelectedIndex);
+        (MediaGridView.SelectedItem as VaultItem)?.Id, MediaSort.SelectedIndex, _batchId)
+        { CollectionName = _collectionName, CollectionEpoch = _collectionEpoch };
     internal void SetSmokeFilter(string query, int filter, int? sort = null)
     {
         if (!SmokeTest.Enabled) throw new InvalidOperationException("Test-only filter");
@@ -54,10 +58,13 @@ public sealed partial class VaultPage : Page
     {
         base.OnNavigatedTo(e);
         _restoreState = e.Parameter as VaultViewState;
+        _batchId = _restoreState?.BatchId;
+        _collectionName = _restoreState?.CollectionName;
+        _collectionEpoch = _restoreState?.CollectionEpoch ?? 0;
         if (_restoreState is { } state)
         {
             SearchBox.Text = state.Search;
-            MediaFilter.SelectedIndex = Math.Clamp(state.FilterIndex, 0, 2);
+            MediaFilter.SelectedIndex = Math.Clamp(state.FilterIndex, 0, MediaFilter.Items.Count - 1);
             MediaSort.SelectedIndex = Math.Clamp(state.SortIndex, 0, 2);
         }
     }
@@ -84,6 +91,10 @@ public sealed partial class VaultPage : Page
         _totalsDirty = true;
         _thumbnailLifetime = new CancellationTokenSource();
 
+        _batch = _batchId == null ? null : BrowserDownloads.FindBatch(_batchId);
+        if (_batch != null) _batch.Changed += BatchChanged;
+        VaultService.Instance.CollectionsChanged += CollectionsChanged;
+        RefreshCollectionChoices();
         MediaGridView.ItemsSource = _displayedItems;
         VaultService.Instance.VisibleItems.CollectionChanged += VisibleItems_CollectionChanged;
         VaultWork.Changed += UpdateSelectionCommands;
@@ -116,6 +127,10 @@ public sealed partial class VaultPage : Page
         if (!_loaded) return;
         _loaded = false;
         _searchDebounce.Stop();
+        if (_batch != null) _batch.Changed -= BatchChanged;
+        _batch = null;
+        VaultService.Instance.CollectionsChanged -= CollectionsChanged;
+        ClearCollectionChoices();
         VaultService.Instance.VisibleItems.CollectionChanged -= VisibleItems_CollectionChanged;
         VaultWork.Changed -= UpdateSelectionCommands;
         _failedImports.Clear();
@@ -129,9 +144,9 @@ public sealed partial class VaultPage : Page
     private void ReleaseThumbnail(Image image)
     {
         // The async operation disposes its token after cancellation has unwound.
-        if (_thumbnailLoads.Remove(image, out var pending)) pending.Token.Cancel();
+        if (_thumbnailLoads.TryGetValue(image, out var pending)) pending.Token.Cancel();
         // A recycled card can still have a native composition frame in flight.
-        image.Source = null;
+        _ = VaultImageDecoder.ReleaseAsync(image);
         image.Tag = null;
     }
 
@@ -162,11 +177,21 @@ public sealed partial class VaultPage : Page
     private async Task LoadThumbnailAsync(Image image)
     {
         if (image.Tag is not VaultItem { MediaType: "Image" or "Video" } item ||
-            _thumbnailLifetime is not { } lifetime || image.Source != null || _thumbnailLoads.ContainsKey(image)) return;
+            _thumbnailLifetime is not { } lifetime || image.Source != null) return;
+        if (_thumbnailLoads.TryGetValue(image, out var previous))
+        {
+            if (previous.Token.IsCancellationRequested)
+            {
+                await previous.Done.Task;
+                if (_loaded && ReferenceEquals(image.Tag, item)) await LoadThumbnailAsync(image);
+            }
+            return;
+        }
 
-        using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        using var read = new MediaPreviewReads(item.Id, lifetime.Token);
+        var request = read.Lifetime;
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _thumbnailLoads[image] = (request, done);
+        _thumbnailLoads[image] = (item, request, done);
         CancellationToken token = request.Token;
         try
         {
@@ -215,9 +240,32 @@ public sealed partial class VaultPage : Page
     private void VisibleItems_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         _totalsDirty = true;
+        if (_loaded && (e.Action == NotifyCollectionChangedAction.Reset ||
+            e.OldItems?.OfType<VaultItem>().Any(item => item.CollectionNames is { Count: > 0 }) == true ||
+            e.NewItems?.OfType<VaultItem>().Any(item => item.CollectionNames is { Count: > 0 }) == true)) RefreshCollectionChoices();
         if (!_loaded || _busy) return;
+        if (_batchId != null) { BatchChanged(); return; }
         ApplyFilterAndSearch();
         UpdateUIState();
+    }
+
+    private void BatchChanged()
+    {
+        if (!_loaded) return;
+        if (_batch?.IsCurrent == true)
+        {
+            // Vault commits and receipt updates can arrive separately. Refresh the
+            // filtered gallery together, including when a duplicate reuses an old item.
+            if (!_busy && !_searchDebounce.IsEnabled) _searchDebounce.Start();
+            return;
+        }
+        ApplyFilterAndSearch();
+        UpdateUIState(animate: false);
+    }
+
+    private void LeaveBatch_Click(object sender, RoutedEventArgs e)
+    {
+        SwitchCollection(null);
     }
 
     private void UpdateUIState(bool animate = true)
@@ -229,9 +277,43 @@ public sealed partial class VaultPage : Page
             _totalsDirty = false;
         }
 
-        StatsSummaryText.Text = $"共 {totalCount} 项 · 原始大小 {FormatBytes(_totalBytes)} · 显示 {_displayedItems.Count} 项";
-        EmptyTitleText.Text = totalCount == 0 ? "你的媒体，留在这里" : "没有匹配的媒体";
-        EmptyDescriptionText.Text = totalCount == 0 ? "拖入图片或视频，或点击「导入文件」开始。" : "尝试其他文件名，或将媒体类型切换为「全部媒体」。";
+        BatchScope.Visibility = _batchId == null && _collectionName == null ? Visibility.Collapsed : Visibility.Visible;
+        _availableBatchFiles = 0;
+        if (_collectionName != null)
+        {
+            bool current = IsCollectionCurrent;
+            BatchScopeTitle.Text = current ? "收藏集 · " + _collectionName : "收藏集";
+            int members = current ? VaultService.Instance.VisibleItems.Count(item => item.IsInCollection(_collectionName)) : 0;
+            StatsSummaryText.Text = current && members > 0 ? $"收藏集共 {members} 个文件 · 当前显示 {_displayedItems.Count} 个" : "此收藏集已不可用";
+            EmptyTitleText.Text = members > 0 ? "收藏集中没有匹配的媒体" : "此收藏集已不可用";
+            EmptyDescriptionText.Text = members > 0 ? "试试其他搜索词或媒体类型。" : "选择「查看全部媒体」可浏览当前空间中的文件。";
+        }
+        else if (_batchId == null)
+        {
+            StatsSummaryText.Text = $"共 {totalCount} 项 · 原始大小 {FormatBytes(_totalBytes)} · 显示 {_displayedItems.Count} 项";
+            EmptyTitleText.Text = totalCount == 0 ? "你的媒体，留在这里" : "没有匹配的媒体";
+            EmptyDescriptionText.Text = totalCount == 0 ? "拖入文件，或从浏览器收藏网页资源。" : "试试其他文件名或来源网站，或切换为「全部媒体」。";
+        }
+        else if (_batch is { IsCurrent: true } batch)
+        {
+            BatchScopeTitle.Text = "本批收藏 · " + batch.Title;
+            int available = VaultService.Instance.VisibleItems.Count(item => batch.SavedIds.Contains(item.Id));
+            _availableBatchFiles = available;
+            int removed = batch.SavedIds.Count - available;
+            StatsSummaryText.Text = $"本批有 {available} 个文件可查看 · 当前显示 {_displayedItems.Count} 个" +
+                (removed > 0 ? $" · {removed} 个已从媒体库移除" : "");
+            EmptyTitleText.Text = available > 0 ? "本批没有匹配的媒体" : removed > 0 ? "本批已保存的文件已移除" : "本批还没有可查看的文件";
+            EmptyDescriptionText.Text = available > 0 ? "试试其他搜索词或媒体类型。" :
+                batch.PendingCount > 0 ? "新收藏的文件会在这里出现。" : "可在下载列表查看本批的结果。";
+        }
+        else
+        {
+            BatchScopeTitle.Text = "收藏批次";
+            StatsSummaryText.Text = "本次批次记录已清除";
+            EmptyTitleText.Text = "这批收藏的记录已清除";
+            EmptyDescriptionText.Text = "选择「查看全部媒体」可浏览当前空间中的文件。";
+        }
+        UpdateCollectionCommands();
         if (animate)
             UiMotion.SetVisible(EmptyNotice, _displayedItems.Count == 0, MotionCue.Fade);
         else
@@ -251,20 +333,24 @@ public sealed partial class VaultPage : Page
         if (!_loaded) return false;
 
         string query = SearchBox?.Text?.Trim() ?? string.Empty;
-        bool filterVideo = MediaFilter?.SelectedIndex == 1;
-        bool filterImage = MediaFilter?.SelectedIndex == 2;
-
+        int filter = MediaFilter.SelectedIndex;
+        var batchIds = _batch?.IsCurrent == true ? _batch.SavedIds : null;
+        bool collectionCurrent = IsCollectionCurrent;
         var filtered = VaultService.Instance.VisibleItems.Where(item =>
-        {
-            if (item == null) return false;
-            if (query.Length > 0 && !(item.OriginalFileName ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase))
+            (_batchId == null || batchIds?.Contains(item.Id) == true) &&
+            (_collectionName == null || collectionCurrent && item.IsInCollection(_collectionName)) &&
+            (query.Length == 0 || item.OriginalFileName.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || item.SourceHost?.Contains(query, StringComparison.OrdinalIgnoreCase) == true) &&
+            (filter switch
             {
-                return false;
-            }
-            if (filterVideo && item.MediaType != "Video") return false;
-            if (filterImage && item.MediaType != "Image") return false;
-            return true;
-        });
+                1 => item.MediaType == "Video",
+                2 => item.MediaType is "Image" or "Vector",
+                WebCollectionFilter => item.IsWebCollection,
+                4 => item.MediaType == "Audio",
+                5 => item.MediaType == "Document",
+                6 => item.MediaType == "Other",
+                _ => true
+            }));
 
         var sorted = (MediaSort.SelectedIndex switch
         {
@@ -302,9 +388,8 @@ public sealed partial class VaultPage : Page
     private void MediaFilter_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         _searchDebounce.Stop();
-        bool changed = ApplyFilterAndSearch();
+        ApplyFilterAndSearch();
         if (_loaded) UpdateUIState();
-        if (changed && _displayedItems.Count > 0) UiMotion.Reveal(MediaGridView, MotionCue.Fade);
     }
 
     #region Import
@@ -379,43 +464,35 @@ public sealed partial class VaultPage : Page
             }
             CancelImportButton.Visibility = Visibility.Visible;
             ImportProgressBar.Value = 0;
-            UiMotion.SetVisible(OperationProgress, true, MotionCue.FromBelow);
-            for (int i = 0; i < paths.Count; i++)
+            UiMotion.SetOverlayVisible(OperationProgress, true, MotionCue.FromBelow);
+            var progress = new Progress<(int Index, double Fraction)>(p =>
             {
-                if (token.IsCancellationRequested || !VaultService.Instance.IsUnlocked) break;
-                string path = paths[i];
-                string name = Path.GetFileName(path);
-                if (_loaded)
-                {
-                    StatusText.Text = $"正在加密导入 ({i + 1}/{paths.Count}) · {name}";
-                    ImportProgressBar.Value = (double)i / paths.Count * 100;
-                }
-
-                double basePercent = (double)i / paths.Count;
-                var progress = new Progress<double>(value =>
-                {
-                    if (!ReferenceEquals(_importLifetime, importLifetime) || token.IsCancellationRequested) return;
-                    double fraction = basePercent + value / paths.Count;
-                    work.Report(fraction);
-                    if (_loaded) ImportProgressBar.Value = Math.Max(ImportProgressBar.Value, fraction * 100);
-                });
-
-                try
-                {
-                    await VaultService.Instance.ImportFileAsync(path, shred, progress, token,
-                        reportOriginalRemoval: removed => { if (!removed) originalRetained++; });
-                    success++;
-                }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
-                catch (Exception ex)
+                if (!ReferenceEquals(_importLifetime, importLifetime) || token.IsCancellationRequested) return;
+                double fraction = (p.Index + p.Fraction) / paths.Count;
+                work.Report(fraction);
+                if (!_loaded) return;
+                StatusText.Text = $"正在加密导入 ({p.Index + 1}/{paths.Count}) · {Path.GetFileName(paths[p.Index])}";
+                ImportProgressBar.Value = Math.Max(ImportProgressBar.Value, fraction * 100);
+            });
+            try
+            {
+                var result = await VaultService.Instance.ImportBatchAsync(paths, shred, progress, token);
+                success = result.Imported;
+                originalRetained = result.OriginalsRetained;
+                foreach (var (path, error) in result.Failures)
                 {
                     failed++;
-                    string detail = DescribeImportFailure(ex);
+                    string detail = DescribeImportFailure(error);
                     firstFailure ??= detail;
                     if (_loaded) _failedImports.Add((path, detail));
-                    AppLog.Error($"导入媒体失败 (0x{ex.HResult:X8})", ex);
-                    if (SmokeTest.UiSmoke) SmokeTest.Report($"media import failure: {ex.GetType().Name}, 0x{ex.HResult:X8} | {detail}");
                 }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                failed = paths.Count;
+                firstFailure = DescribeImportFailure(ex);
+                if (_loaded) foreach (var path in paths) _failedImports.Add((path, firstFailure));
             }
 
             if (!_loaded) return (success, failed);
@@ -436,7 +513,7 @@ public sealed partial class VaultPage : Page
             if (!_loaded || !VaultService.Instance.IsUnlocked) _failedImports.Clear();
             if (_loaded)
             {
-                UiMotion.SetVisible(OperationProgress, false);
+                UiMotion.SetOverlayVisible(OperationProgress, false, MotionCue.FromBelow);
                 CancelImportButton.Visibility = Visibility.Collapsed;
                 UiMotion.SetVisible(FailureActions, _failedImports.Count > 0, MotionCue.FromBelow);
             }
@@ -501,18 +578,18 @@ public sealed partial class VaultPage : Page
             e.AcceptedOperation = DataPackageOperation.Copy;
             e.DragUIOverride.IsCaptionVisible = true;
             e.DragUIOverride.Caption = "松开以加密导入";
-            UiMotion.SetVisible(DragOverlay, true, MotionCue.Fade);
+            UiMotion.SetOverlayVisible(DragOverlay, true, MotionCue.FromBelow);
         }
     }
 
     private void VaultPage_DragLeave(object sender, DragEventArgs e)
     {
-        UiMotion.SetVisible(DragOverlay, false);
+        UiMotion.SetOverlayVisible(DragOverlay, false, MotionCue.FromBelow);
     }
 
     private async void VaultPage_Drop(object sender, DragEventArgs e)
     {
-        UiMotion.SetVisible(DragOverlay, false);
+        UiMotion.SetOverlayVisible(DragOverlay, false, MotionCue.FromBelow);
         if (_busy || VaultWork.IsBusy) return;
         if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
 
@@ -591,6 +668,17 @@ public sealed partial class VaultPage : Page
         MainWindow.Current?.NavigateToPlayer(item);
     }
 
+    private void MediaGrid_Loaded(object sender, RoutedEventArgs args) => SizeMediaCards();
+    private void MediaGrid_SizeChanged(object sender, SizeChangedEventArgs args) => SizeMediaCards();
+
+    private void SizeMediaCards()
+    {
+        if (MediaGridView.ItemsPanelRoot is not ItemsWrapGrid panel) return;
+        double available = Math.Max(1, MediaGridView.ActualWidth - 12);
+        int columns = Math.Max(1, (int)(available / 178));
+        panel.ItemWidth = Math.Floor(available / columns);
+    }
+
     private void MediaGridView_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
         if (!_loaded || !ReferenceEquals(Frame?.Content, this)) return;
@@ -643,7 +731,7 @@ public sealed partial class VaultPage : Page
         var current = MediaGridView.SelectedItem;
         MediaGridView.SelectionMode = multiple ? ListViewSelectionMode.Multiple : ListViewSelectionMode.Single;
         MediaGridView.SelectedItem = current;
-        BatchActions.Visibility = multiple ? Visibility.Visible : Visibility.Collapsed;
+        UiMotion.SetOverlayVisible(BatchActions, multiple, MotionCue.FromAbove);
         UpdateSelectionCommands();
     }
 
@@ -747,7 +835,7 @@ public sealed partial class VaultPage : Page
             using var work = VaultWork.TryBegin("正在解密导出");
             if (work == null) { StatusText.Text = "请等待当前保险箱任务完成，再重试导出。"; return; }
             ImportProgressBar.Value = 0;
-            UiMotion.SetVisible(OperationProgress, true, MotionCue.FromBelow);
+            UiMotion.SetOverlayVisible(OperationProgress, true, MotionCue.FromBelow);
             int success = 0;
             string? firstFailure = null;
             for (int i = 0; i < items.Count; i++)
@@ -779,7 +867,7 @@ public sealed partial class VaultPage : Page
         }
         finally
         {
-            if (_loaded) UiMotion.SetVisible(OperationProgress, false);
+            if (_loaded) UiMotion.SetOverlayVisible(OperationProgress, false, MotionCue.FromBelow);
             SetBusy(false);
         }
     }
@@ -793,7 +881,7 @@ public sealed partial class VaultPage : Page
             if (_loaded && _busy) ImportProgressBar.Value = Math.Max(ImportProgressBar.Value, fraction * 100);
         });
 
-    private async Task DoDeleteAsync(IReadOnlyList<VaultItem> items)
+    internal async Task DoDeleteAsync(IReadOnlyList<VaultItem> items)
     {
         if (_busy || VaultWork.IsBusy || XamlRoot == null) return;
 
@@ -817,9 +905,9 @@ public sealed partial class VaultPage : Page
             if (work == null) { StatusText.Text = "请等待当前保险箱任务完成，再重试删除。"; return; }
             StatusText.Text = "正在粉碎删除…";
             ImportProgressBar.Value = 0;
-            UiMotion.SetVisible(OperationProgress, true, MotionCue.FromBelow);
+            UiMotion.SetOverlayVisible(OperationProgress, true, MotionCue.FromBelow);
             var selected = items.ToHashSet();
-            var pending = _thumbnailLoads.Where(entry => entry.Key.Tag is VaultItem item && selected.Contains(item)).ToArray();
+            var pending = _thumbnailLoads.Where(entry => selected.Contains(entry.Value.Item)).ToArray();
             foreach (var entry in pending) entry.Value.Token.Cancel();
             await Task.WhenAll(pending.Select(entry => entry.Value.Done.Task));
             await VaultService.Instance.DeleteItemsAsync(items, GetProgress(work), work.Token);
@@ -835,7 +923,7 @@ public sealed partial class VaultPage : Page
             SetBusy(false);
             if (_loaded)
             {
-                UiMotion.SetVisible(OperationProgress, false);
+                UiMotion.SetOverlayVisible(OperationProgress, false, MotionCue.FromBelow);
                 ApplyFilterAndSearch();
                 UpdateUIState();
             }
@@ -863,6 +951,7 @@ public sealed partial class VaultPage : Page
         RenameButton.IsEnabled = canChange && count == 1;
         ExportButton.IsEnabled = DeleteButton.IsEnabled = BatchExportButton.IsEnabled = BatchDeleteButton.IsEnabled = canChange && count > 0;
         BatchMode.IsEnabled = !_busy;
+        UpdateCollectionCommands();
         SelectionCount.Text = $"已选 {count} 项";
     }
 
