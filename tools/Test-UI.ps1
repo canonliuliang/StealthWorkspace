@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][string]$AppDirectory,
-    [ValidateSet('Smoke','Render','Browser','Menu','Resources','Video','VideoPerformance','Motion','TabGroups','TabGroupsBaseline','Opening','DownloadCompatibility','Privacy','Experience','About','Soak','Web','Shield','ViewerClose')][string]$Mode = 'Smoke',
+    [ValidateSet('Smoke','Render','Browser','Menu','Resources','Video','VideoPerformance','Motion','ColdTabClose','ColdTabExit','TabGroups','TabGroupsBaseline','Opening','DownloadCompatibility','Privacy','Experience','About','Soak','Web','Shield','ViewerClose')][string]$Mode = 'Smoke',
     [string]$OutputDirectory,
     [ValidateSet('Dark','Light')][string]$Theme = 'Dark',
     [ValidateRange(480,2000)][int]$Width = 1100,
@@ -21,7 +21,7 @@ $app = Get-Item -LiteralPath $AppDirectory
 $appRoot = if ($app.PSIsContainer) { $app.FullName } else { $app.DirectoryName }
 $exe = if ($app.PSIsContainer) { Join-Path $appRoot 'StealthWorkspace.exe' } else { $app.FullName }
 if (!(Test-Path -LiteralPath $exe)) { throw 'Application executable is missing.' }
-if ($Mode -notin 'Motion','Shield','ViewerClose','About','Resources','Video','VideoPerformance','TabGroups','TabGroupsBaseline','Opening','Privacy','Web' -and (Get-Process StealthWorkspace -ErrorAction SilentlyContinue)) { throw 'Another Stealth window is active during a foreground-sensitive test.' }
+if ($Mode -notin 'Motion','ColdTabClose','ColdTabExit','Shield','ViewerClose','About','Resources','Video','VideoPerformance','TabGroups','TabGroupsBaseline','Opening','Privacy','Web' -and (Get-Process StealthWorkspace -ErrorAction SilentlyContinue)) { throw 'Another Stealth window is active during a foreground-sensitive test.' }
 $automaticOutput = !$OutputDirectory
 if ($automaticOutput) { $OutputDirectory = Join-Path $PSScriptRoot ('../artifacts/ui-tests/' + $Mode.ToLowerInvariant() + '-' + [Guid]::NewGuid().ToString('N')) }
 $output = [IO.Path]::GetFullPath($OutputDirectory)
@@ -42,6 +42,12 @@ switch ($Mode) {
     'Shield' { $info.ArgumentList.Add('--shield-visual-audit'); $marker = 'SHIELD VISUAL AUDIT: OK' }
     'Render' { $info.ArgumentList.Add('--browser-render-audit'); $marker = 'RENDER AUDIT: OK' }
     'Browser' { $info.ArgumentList.Add('--browser-audit'); $marker = 'AUDIT RESULT: OK' }
+    { $_ -in 'ColdTabClose','ColdTabExit' } {
+        $info.ArgumentList.Add('--workspace-visual-audit')
+        $info.ArgumentList.Add('--experience-test')
+        $info.ArgumentList.Add($(if ($Mode -eq 'ColdTabExit') { '--hold-close-lock' } else { '--hold-cold-tab' }))
+        $marker = 'cold tab: original controller released after shared native history completed'
+    }
     'Motion' { $info.ArgumentList.Add('--browser-audit'); $info.ArgumentList.Add('--motion-audit'); $marker = 'workspace motion audit complete' }
     'VideoPerformance' { $info.ArgumentList.Add('--browser-audit'); $info.ArgumentList.Add('--video-performance'); $marker = 'video performance audit complete' }
     'Video' { $info.ArgumentList.Add('--browser-audit'); $info.ArgumentList.Add('--video-download-audit'); $marker = 'video download audit complete' }
