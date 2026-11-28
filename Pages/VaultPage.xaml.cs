@@ -96,6 +96,7 @@ public sealed partial class VaultPage : Page
         if (_loaded) return;
         MediaSortDensity.SelectedIndex = Math.Clamp(SettingsService.Instance.Data.GalleryDensity, 0, 2);
         UpdateDensity();
+        SyncMediaKind();
         _loaded = true;
         _totalsDirty = true;
         _thumbnailLifetime = new CancellationTokenSource();
@@ -409,14 +410,17 @@ public sealed partial class VaultPage : Page
     }
 
     private int _mediaKind;
+    private bool _syncKind;
     private void SyncMediaKind()
     {
-        MediaKinds.SelectedItem = MediaKinds.Items.FirstOrDefault(option => option.Tag as string == _mediaKind.ToString());
+        _syncKind = true;
+        try { MediaKinds.SelectedItem = MediaKinds.Items.FirstOrDefault(option => option.Tag as string == _mediaKind.ToString()); }
+        finally { _syncKind = false; }
         MoreKinds.Content = _mediaKind switch { 4 => "音频", 5 => "文档", 6 => "其他文件", _ => "更多" };
     }
     private void MediaKinds_Changed(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
-        if (sender.SelectedItem?.Tag is string tag && int.TryParse(tag, out int kind)) SetKind(kind);
+        if (_loaded && !_syncKind && sender.SelectedItem?.Tag is string tag && int.TryParse(tag, out int kind)) SetKind(kind);
     }
     private void OtherKind_Click(object sender, RoutedEventArgs args) => SetKind(int.Parse((string)((MenuFlyoutItem)sender).Tag));
     private void SetKind(int kind)

@@ -51,7 +51,9 @@ public sealed partial class VaultPage
     private void CollectionSelector_SelectionChanged(object sender, SelectionChangedEventArgs args)
     {
         if (!_loaded || _settingCollectionSelector || _collectionOperation || !VaultService.Instance.IsUnlocked) return;
-        if (CollectionSelector.SelectedIndex >= 0) SwitchCollection(CollectionSelector.SelectedIndex == 0 ? null : CollectionSelector.SelectedItem as string);
+        if (CollectionSelector.SelectedIndex < 0) return;
+        string? name = CollectionSelector.SelectedIndex == 0 ? null : CollectionSelector.SelectedItem as string;
+        if (!string.Equals(_collectionName, name, StringComparison.OrdinalIgnoreCase)) SwitchCollection(name);
     }
 
     private void SwitchCollection(string? name)

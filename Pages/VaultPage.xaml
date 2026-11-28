@@ -146,7 +146,7 @@
             <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
                 <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpaceXS}">
                     <SelectorBar x:Name="MediaKinds" SelectionChanged="MediaKinds_Changed" AutomationProperties.Name="媒体类型">
-                        <SelectorBarItem Text="全部" Tag="0" IsSelected="True" /><SelectorBarItem Text="图片" Tag="2" /><SelectorBarItem Text="视频" Tag="1" /><SelectorBarItem Text="网页收藏" Tag="3" />
+                        <SelectorBarItem Text="全部" Tag="0" /><SelectorBarItem Text="图片" Tag="2" /><SelectorBarItem Text="视频" Tag="1" /><SelectorBarItem Text="网页收藏" Tag="3" />
                     </SelectorBar>
                     <DropDownButton x:Name="MoreKinds" Content="更多" Padding="8,2"><DropDownButton.Flyout><MenuFlyout>
                         <MenuFlyoutItem Text="音频" Tag="4" Click="OtherKind_Click"/><MenuFlyoutItem Text="文档" Tag="5" Click="OtherKind_Click"/><MenuFlyoutItem Text="其他文件" Tag="6" Click="OtherKind_Click"/>
@@ -257,6 +257,7 @@
                 <GridView.ItemContainerStyle>
                     <Style TargetType="GridViewItem" BasedOn="{StaticResource DefaultGridViewItemStyle}">
                         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="VerticalContentAlignment" Value="Stretch" />
                         <Setter Property="Margin" Value="0,0,8,8" />
                         <Setter Property="Padding" Value="2" />
                         <Setter Property="CornerRadius" Value="12" />

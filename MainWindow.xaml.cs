@@ -325,7 +325,7 @@ public sealed partial class MainWindow : Window
                 await Task.Delay(400);
                 await ImageExperienceAcceptance.RunAsync((VaultPage)NavFrame.Content, NavigateToPlayer,
                     () => NavFrame.Content as PlayerPage, () => NavFrame.Content as VaultPage,
-                    () => NavigateToPage(typeof(PlayerPage), null, "player", force: true));
+                    NavigateToVault);
                 SmokeTest.Report("experience complete");
                 return;
             }
