@@ -35,20 +35,10 @@ internal static class CleanerAccess
         }
     }
 
-    // Check delete access to a temporary file without a delete disposition or any writes.
-    internal static int GetTempFileDeleteError(string path)
-    {
-        using var handle = CreateFileW(path, 0x10000 /* DELETE */, 7, IntPtr.Zero, 3,
-            0x00200000 /* OPEN_REPARSE_POINT */, IntPtr.Zero);
-        return handle.IsInvalid ? Marshal.GetLastWin32Error() : 0;
-    }
-
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool OpenProcessToken(IntPtr process, int access, out SafeAccessTokenHandle token);
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool GetTokenInformation(SafeAccessTokenHandle token, int type, IntPtr buffer, int size, out int needed);
     [DllImport("advapi32.dll")] private static extern IntPtr GetSidSubAuthorityCount(IntPtr sid);
     [DllImport("advapi32.dll")] private static extern IntPtr GetSidSubAuthority(IntPtr sid, uint index);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
-    private static extern SafeFileHandle CreateFileW(string path, int access, int share, IntPtr security, int creation, int flags, IntPtr template);
 }

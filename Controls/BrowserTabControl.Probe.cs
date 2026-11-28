@@ -28,8 +28,7 @@ public sealed partial class BrowserTabControl
         }
         else
         {
-            await InitializeAsync(null);
-            core = _hookedCore ?? throw new InvalidOperationException("Probe core unavailable");
+            core = await GetCoreForProfileActionAsync() ?? throw new InvalidOperationException("Probe core unavailable");
         }
         SmokeTest.Report($"probe: reference={SmokeTest.ReferenceBrowserProbe}; kernel ready ms={watch.ElapsedMilliseconds}; profile on local appdata={BrowserProfileManager.ActiveSessionDirectory?.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), StringComparison.OrdinalIgnoreCase)}");
         SmokeTest.Report($"probe: awaiting foreground, pid={Environment.ProcessId}");

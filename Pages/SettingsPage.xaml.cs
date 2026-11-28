@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using StealthWorkspace.Controls;
 using StealthWorkspace.Services;
 
 namespace StealthWorkspace.Pages;
@@ -22,6 +23,8 @@ public sealed partial class SettingsPage : Page
     public SettingsPage()
     {
         InitializeComponent();
+        CategoryRail.ItemsSource = CategoryCompact.ItemsSource = Categories;
+        SelectCategory(_category);
         var find = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.F, Modifiers = Windows.System.VirtualKeyModifiers.Control };
         find.Invoked += (_, e) =>
         {
@@ -42,6 +45,7 @@ public sealed partial class SettingsPage : Page
     private void SettingsPage_Loaded(object sender, RoutedEventArgs e)
     {
         _isLoaded = false;
+        SettingsAboutVersion.Text = AboutInfo.VersionSummary;
         _pageSession = SettingsService.Instance.ActiveBookmarkSession;
         RuntimeArchitectureText.Text = $"运行架构：{System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture} · .NET {Environment.Version.Major}";
         var cfg = SettingsService.Instance.Data;
@@ -59,7 +63,7 @@ public sealed partial class SettingsPage : Page
         };
         LockOnMinimizeToggle.IsOn = cfg.LockOnMinimize;
         LockOnSystemToggle.IsOn = cfg.LockOnSystemSessionEnd;
-        StartPageCombo.SelectedIndex = cfg.DefaultStartPage switch { "vault" => 1, "player" => 2, "cleaner" => 3, _ => 0 };
+        StartPageCombo.SelectedIndex = cfg.DefaultStartPage switch { "vault" or "player" => 1, "cleaner" => 2, _ => 0 };
 
         ShredPassesCombo.SelectedIndex = cfg.ShredPasses switch
         {
@@ -69,6 +73,8 @@ public sealed partial class SettingsPage : Page
             _ => 1
         };
         ClearClipboardToggle.IsOn = cfg.ClearClipboardOnLock;
+        EncryptDownloadsToggle.IsOn = cfg.EncryptBrowserDownloads;
+        DownloadSiteToggle.IsOn = cfg.RememberDownloadSite;
 
         BossKeyToggle.IsOn = BossKeyService.Instance.IsBossKeyEnabled;
         BossKeyActionCombo.SelectedIndex = Math.Clamp(cfg.BossKeyAction, 0, 2);
@@ -110,6 +116,8 @@ public sealed partial class SettingsPage : Page
         UpdateActions();
     }
 
+    private async void OpenAbout_Click(object sender, RoutedEventArgs e) => await AboutDialog.OpenAsync(this);
+
     private void RefreshVaultSecuritySection()
     {
         // In the decoy space the password management UI is hidden: showing "诱饵已设置"
@@ -132,7 +140,7 @@ public sealed partial class SettingsPage : Page
     private void StartPageCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_isLoaded) return;
-        SettingsService.Instance.Data.DefaultStartPage = StartPageCombo.SelectedIndex switch { 1 => "vault", 2 => "player", 3 => "cleaner", _ => "browser" };
+        SettingsService.Instance.Data.DefaultStartPage = StartPageCombo.SelectedIndex switch { 1 => "vault", 2 => "cleaner", _ => "browser" };
         SavePreferences();
     }
 
@@ -214,13 +222,13 @@ public sealed partial class SettingsPage : Page
         SavePreferences();
     }
 
-    private void LockOnSystemToggle_Toggled(object sender, RoutedEventArgs e)
+    private async void LockOnSystemToggle_Toggled(object sender, RoutedEventArgs e)
     {
         if (!_isLoaded) return;
         var settings = SettingsService.Instance;
         bool previous = settings.Data.LockOnSystemSessionEnd;
         settings.Data.LockOnSystemSessionEnd = LockOnSystemToggle.IsOn;
-        if (!settings.SaveSettings())
+        if (!await settings.QueuePreferences())
         {
             settings.Data.LockOnSystemSessionEnd = previous;
             _isLoaded = false;
@@ -518,8 +526,8 @@ public sealed partial class SettingsPage : Page
         if (VaultWork.IsBusy) return;
 
         if (!await ShowDialogAsync("重置保险箱",
-                "此操作会永久销毁真实保险箱与诱饵空间的全部加密媒体和配置，无法恢复。建议先导出重要资料。",
-                "永久销毁")) return;
+                "此操作会永久删除真实保险箱与诱饵空间的全部加密媒体和配置，无法恢复。建议先导出重要资料。",
+                "永久删除")) return;
 
         if (!BeginWork("重置保险箱")) return;
         try
@@ -605,10 +613,19 @@ public sealed partial class SettingsPage : Page
         UiMotion.Open(SettingsInfoBar);
     }
 
-    private void SavePreferences()
+    private async void SavePreferences()
     {
-        if (!SettingsService.Instance.SaveSettings())
+        if (!await SettingsService.Instance.QueuePreferences())
             ShowInfo("此项更改未能保存到磁盘。请检查设置文件的可用性，重启后核对偏好。", InfoBarSeverity.Warning);
+    }
+
+    private void DownloadPreference_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (!_isLoaded) return;
+        var settings = SettingsService.Instance.Data;
+        settings.EncryptBrowserDownloads = EncryptDownloadsToggle.IsOn;
+        settings.RememberDownloadSite = DownloadSiteToggle.IsOn;
+        SavePreferences();
     }
 
     private void ShowActivity(string message, bool indeterminate = true)

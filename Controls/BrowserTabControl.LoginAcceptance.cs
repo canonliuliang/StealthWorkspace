@@ -38,7 +38,7 @@ public sealed partial class BrowserTabControl
         if (_hookedCore is not { } core || !Uri.TryCreate(core.Source, UriKind.Absolute, out var page) ||
             page.Host != "127.0.0.1" || !page.AbsolutePath.StartsWith("/" + LoginRetentionAcceptance.RunId + "/", StringComparison.Ordinal))
             throw new InvalidOperationException("Only the first synthetic site may be cleared.");
-        await ChooseAccountActionAsync(() => ForgetSiteButton, confirm: true);
+        await ChooseAccountActionAsync(false, true, confirm: true);
         for (int i = 0; i < 160; i++)
         {
             await Task.Delay(50);
@@ -54,13 +54,12 @@ public sealed partial class BrowserTabControl
     {
         foreach (bool allSites in new[] { false, true })
         {
-            Func<Button> button = () => allSites ? AllCookiesOnlyButton : SiteCookiesOnlyButton;
             await VerifyLoginFixtureAsync(false, "read", true, true);
-            await ChooseAccountActionAsync(button, confirm: false);
+            await ChooseAccountActionAsync(allSites, false, confirm: false);
             await VerifyLoginFixtureAsync(false, "read", true, true);
             await VerifyLoginFixtureAsync(true, "read", true, true);
             await VerifyLoginFixtureAsync(false, "read", true, true);
-            await ChooseAccountActionAsync(button, confirm: true);
+            await ChooseAccountActionAsync(allSites, false, confirm: true);
             string expectedStatus = allSites ? "已清除所有网站的 Cookie，网页本地存储已保留" : "已清除本站 Cookie，网页本地存储已保留";
             for (int i = 0; i < 160 && _hubStatus != expectedStatus; i++) await Task.Delay(50);
             if (_hubStatus != expectedStatus) throw new InvalidOperationException("The cookie-only action did not confirm its result.");
@@ -78,10 +77,10 @@ public sealed partial class BrowserTabControl
     {
         if (_hookedCore != null || BrowserProfileManager.ActiveSessionDirectory != null)
             throw new InvalidOperationException("The initial blank tab already acquired a browser profile.");
-        await ChooseAccountActionAsync(() => ClearAllAccountsBtn, confirm: false);
+        await ChooseAccountActionAsync(true, true, confirm: false);
         if (_hookedCore != null || BrowserProfileManager.ActiveSessionDirectory != null)
             throw new InvalidOperationException("Cancelling acquires an unnecessary WebView2 profile.");
-        await ChooseAccountActionAsync(() => ClearAllAccountsBtn, confirm: true);
+        await ChooseAccountActionAsync(true, true, confirm: true);
         for (int i = 0; i < 200; i++)
         {
             await Task.Delay(60);
@@ -94,22 +93,17 @@ public sealed partial class BrowserTabControl
         throw new InvalidOperationException("Clearing all accounts from the initial blank tab did not complete.");
     }
 
-    private async Task ChooseAccountActionAsync(Func<Button> getButton, bool confirm)
+    private async Task ChooseAccountActionAsync(bool allSites, bool full, bool confirm)
     {
         if (!PrivacyFlyout.IsOpen) MediaAcceptance.Invoke(SiteShieldBtn);
         await Task.Delay(200);
         PrivacySections.SelectedItem = CookiesSection;
         await Task.Delay(180);
-        Button action = getButton() ?? throw new InvalidOperationException("The Cookie panel was not materialized.");
-        if (!PrivacyFlyout.IsOpen || !action.IsLoaded || !action.IsEnabled || action.ActualHeight <= 0)
-            throw new InvalidOperationException($"Cookie panel {action.Name}: open={PrivacyFlyout.IsOpen}, loaded={action.IsLoaded}, enabled={action.IsEnabled}, height={action.ActualHeight}, " +
-                $"initializing={_isInitializing}, selected={IsForegroundTab}, hasEngine={_hookedCore != null}, " +
-                $"scope controls={SiteCookiesOnlyButton.IsEnabled}/{ForgetSiteButton.IsEnabled}/{AllCookiesOnlyButton.IsEnabled}/{ClearAllAccountsBtn.IsEnabled}.");
         bool hasWebsite = _hookedCore is { } current && TryCreateWebUri(current.Source, out _);
-        if (SiteCookiesOnlyButton.IsEnabled != hasWebsite || ForgetSiteButton.IsEnabled != hasWebsite ||
-            !AllCookiesOnlyButton.IsEnabled || !ClearAllAccountsBtn.IsEnabled)
-            throw new InvalidOperationException("The four account controls do not reflect the current website and workspace.");
-        MediaAcceptance.Invoke(action);
+        AccountScope.SelectedIndex = allSites ? 1 : 0;
+        if (ThisAccountSite.IsEnabled != hasWebsite || !ClearAccountDataButton.IsEnabled)
+            throw new InvalidOperationException("The selected account scope is unavailable.");
+        MediaAcceptance.Invoke(ClearAccountDataButton);
         string name = confirm ? "PrimaryButton" : "CloseButton";
         for (int i = 0; i < 120; i++)
         {
@@ -117,6 +111,8 @@ public sealed partial class BrowserTabControl
             foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot))
                 if (FindFixtureButton(popup.Child, name) is { } answer)
                 {
+                    if (full && FindAboutRadio(popup.Child) is { } storage) storage.IsChecked = true;
+                    else if (full) throw new InvalidOperationException("Account and storage option missing.");
                     MediaAcceptance.Invoke(answer);
                     for (int j = 0; j < 100 && VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Any(p => FindFixtureButton(p.Child, name) != null); j++)
                         await Task.Delay(50);
@@ -136,6 +132,14 @@ public sealed partial class BrowserTabControl
                 }
         }
         throw new InvalidOperationException("The native confirmation did not offer " + name + ".");
+    }
+
+    private static RadioButton? FindAboutRadio(Microsoft.UI.Xaml.DependencyObject node)
+    {
+        if (node is RadioButton { Name: "RemoveAccountStorage" } option) return option;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+            if (FindAboutRadio(VisualTreeHelper.GetChild(node, i)) is { } found) return found;
+        return null;
     }
 
     internal static Button? FindFixtureButton(Microsoft.UI.Xaml.DependencyObject? node, string name)

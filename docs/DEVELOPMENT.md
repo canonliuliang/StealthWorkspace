@@ -29,24 +29,26 @@ ARM64 构建使用 `-r win-arm64 -p:Platform=ARM64`，x64 使用 `-r win-x64 -p:
 `tools/Test-Core.ps1` 启动发布目录里的无界面自检，设超时，检查进程退出码以及报告中的失败计数。它覆盖加密、流式读取、密码轮换、备份恢复、地址解析、下载命名、站点数据边界和诊断日志。它不代表 XAML、网站兼容性或桌面启动已通过。
 
 ```powershell
-./tools/Build-Release.ps1 -Runtime win-arm64 -Version 2026.11.21-r16.1-preview
-./tools/Test-Core.ps1 -PublishDirectory artifacts/releases/2026.11.21-r16.1-preview/win-arm64/app
+$rid = 'win-' + [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+./tools/Build-Release.ps1 -Runtime $rid -ExpectedCommit (git rev-parse HEAD)
+./tools/Test-Core.ps1 -PublishDirectory "bin/CoreValidation/$rid/publish" -OutputPath "artifacts/core-$([guid]::NewGuid()).txt"
 ```
 
 交互烟测必须使用新建的独立测试数据目录；不要把真实保险箱传给 `--data-root`，不要在真实数据上运行诊断 fixture。普通 UI 验证可使用 WinApp CLI 的 inspect / invoke / set-value / screenshot。锁定、导入、下载、切图、休眠、崩溃恢复和关闭会话需要实际交互复核。系统安全提示不应被自动绕过。
 
 ## 可复现 UI 与性能检查
 
-`Test-UI.ps1` 总是创建独立数据目录，要求先关闭现有应用，并检查最终结果标记及进程退出码。支持 `Smoke`、`Render`、`Browser`、`Experience`、`Soak`；例如：
+`Test-UI.ps1` 新建独立数据目录，检查结果标记、清理状态及进程退出码。默认成功后保留报告并清理本次创建的合成数据。失败、显式指定输出路径或使用 `-KeepFixtureData` 时保留现场。前台交互测试应单独使用桌面。开发诊断使用 Debug 构建，用户收到的 Release 只开放隔离锁页启动检查。
 
 ```powershell
-./tools/Test-UI.ps1 -AppDirectory artifacts/releases/2026.11.21-r16.1-preview/win-arm64/app -Mode Smoke
-./tools/Test-UI.ps1 -AppDirectory artifacts/releases/2026.11.21-r16.1-preview/win-arm64/app -Mode Render
-./tools/Test-UI.ps1 -AppDirectory artifacts/releases/2026.11.21-r16.1-preview/win-arm64/app -Mode Soak -SoakMinutes 3
-./tools/Test-UI.ps1 -AppDirectory artifacts/releases/2026.11.21-r16.1-preview/win-arm64/app -Theme Light -Width 640
-# 本次收藏检索和保存基准使用公开 r16 源码，完整命令见 R161-PERFORMANCE.md。
-./tools/Measure-VaultContention.ps1 -AppDirectory artifacts/releases/2026.11.21-r16.1-preview/win-arm64/app -OutputPath artifacts/contention-new.json
-./tools/Test-DiagnosticIsolation.ps1 -AppDirectory artifacts/releases/2026.11.21-r16.1-preview/win-arm64/app -OutputDirectory artifacts/isolation-new
+$debug = (Join-Path (Get-Location) 'artifacts/ui-debug')
+dotnet build -c Debug -o "$debug/"
+./tools/Test-UI.ps1 -AppDirectory $debug -Mode About
+./tools/Test-UI.ps1 -AppDirectory $debug -Mode Resources
+./tools/Test-UI.ps1 -AppDirectory $debug -Mode Privacy
+./tools/Test-UI.ps1 -AppDirectory $debug -Mode Soak -SoakMinutes 3
+./tools/Measure-VaultContention.ps1 -AppDirectory $debug -OutputPath artifacts/contention-new.json
+./tools/Test-DiagnosticIsolation.ps1 -AppDirectory $debug -OutputDirectory artifacts/isolation-new
 ```
 
 渲染检查需要应用保持前台，使用本地合成网页。建议、锁争用及列表通知的测量不能等同于任意网页的帧率。`--ui-smoke` 还支持 `--ui-width`、`--ui-height` 和 `--ui-theme`；这些选项不会修改真实用户设置。
@@ -76,10 +78,10 @@ ARM64 构建使用 `-r win-arm64 -p:Platform=ARM64`，x64 使用 `-r win-x64 -p:
 
 提交前检查 `git diff --cached`，不要提交保险箱、会话目录、网络记录、日志转储或本机路径。自动构建在 Windows x64/ARM64 分别发布并运行核心自检。发布 ZIP 从全新的目录生成，不复用本机正在使用的 publish 文件夹；包含运行时、安装说明、快捷方式脚本、版本和 SHA-256 清单。
 
-标签 `v*` 触发 GitHub Release 工作流，只有两个架构的构建与核心自检都成功才上传预览包。没有可信发布者证书时，Release 必须保持预览状态，并说明未签名限制。CI 通过不代表所有第三方网站可用。
+普通 CI 仅编译和测试原生 x64 / ARM64。完成本地更新、部署、附注标签和经所有者核准的公开发行遵循[版本规约](../VERSIONING.md)。目前发布包未使用受信任的发布者证书签名。
 
 官网：运行 `node tools/site.mjs build`，产物位于 `website/dist`；运行 `node tools/site.mjs serve` 在 `http://127.0.0.1:4173` 预览。`node tools/site.mjs check` 校验页面引用与必需内容。GitHub Pages 使用独立最小权限工作流。
 
-官网部署前检查 Release 是否公开且 x64、ARM64 ZIP 与 SHA-256 清单都已上传。标签发布任务核对公开 ZIP 的 SHA-256、内部架构和程序集提交之后，再触发官网工作流。重跑会检查已经发布的资产。[校验脚本](../tools/Test-ReleaseAssets.ps1) · [错误包测试](../tools/Test-ReleaseAssetFixtures.ps1)
+官网只从已公开的版本台账生成下载入口。专用发布工作流在授权后核对公开双架构 ZIP 的实际字节、程序架构和源码提交，再更新各发布渠道。重跑保留已公开附件。[安装包验证](../tools/Test-ReleaseAssets.ps1) · [异常包用例](../tools/Test-ReleaseAssetFixtures.ps1)
 
 使用 `./tools/Test-UI.ps1 -AppDirectory <解压目录> -Mode Web -Url <公开测试网址>` 可检查真实 WebView2 访问。保持测试窗口在前台。脚本核对成功的 HTTP 导航、文档加载状态以及退出清理，把当前样本写到 `navigation.json`。建议仅使用可公开的页面，保留网站标题与资源计数的诊断报告应先审阅再分享。

@@ -1,4 +1,4 @@
-// node tools/Test-LoginRetention.mjs <app-directory> <new-output-directory> [--exercise-crash] [--exercise-clear-all] [--exercise-last-tab]
+// node tools/Test-LoginRetention.mjs <app-directory-or-debug-exe> <new-output-directory> [--exercise-crash] [--exercise-clear-all] [--exercise-last-tab]
 // Use --only-clear-all, --only-last-tab or --only-cookie-controls for a focused regression run.
 // Requires Node 22.13+ with node:sqlite and the Windows desktop WebView2 runtime.
 import http from 'node:http';
@@ -14,7 +14,8 @@ const [appDirectory, target, ...options] = process.argv.slice(2);
 if (options.some(option => !['--exercise-crash', '--exercise-clear-all', '--exercise-last-tab', '--only-clear-all', '--only-last-tab', '--only-cookie-controls'].includes(option))) throw new Error('Unknown login test option.');
 if (options.some(option => option.startsWith('--only-')) && options.length !== 1) throw new Error('Run a focused regression by itself.');
 if (!appDirectory || !target) throw new Error('Pass a built application directory and a new test output directory.');
-const executable = path.resolve(appDirectory, 'StealthWorkspace.exe');
+const targetApp = path.resolve(appDirectory);
+const executable = (await fs.stat(targetApp)).isDirectory() ? path.join(targetApp, 'StealthWorkspace.exe') : targetApp;
 await fs.access(executable);
 const output = path.resolve(target);
 await fs.mkdir(output); // Never reuse previous data or allow using an installed vault.
@@ -281,11 +282,11 @@ async function run(phase) {
     if (phase === 'forget' && (!result.includes('confirmed removing site A cookies; A signed out with stored data intact and B stayed signed in') ||
         !result.includes('confirmed removing all cookies; both sites signed out with their stored data intact')))
       throw new Error('The two Cookie-only controls were not validated: ' + evidence);
-    await requireHistory(evidence, phase + ' after process exit');
     if (code !== 0 || signal || !result.includes('LOGIN RETENTION: OK') ||
         !result.includes('closing: vault locked=True') || !result.includes('closing: browser session cleanup completed=True') ||
         (phase === 'seed' && !complete))
       throw new Error(phase + ' did not pass. Inspect ' + evidence);
+    await requireHistory(evidence, phase + ' after process exit');
     report('PASS ' + phase + ' (pid ' + child.pid + ')');
   } finally { if (!done) { child.kill(); await exited; } }
 }

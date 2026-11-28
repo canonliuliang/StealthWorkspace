@@ -1,0 +1,188 @@
+<UserControl
+    x:Class="StealthWorkspace.Controls.BrowserResourcePicker"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:StealthWorkspace.Controls"
+    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+    KeyDown="Panel_KeyDown">
+    <Grid x:Name="PickerLayout" Background="{ThemeResource LayerFillColorDefaultBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid x:Name="TopBar" Padding="12,8,8,4">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock Text="网页收藏" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2">
+                <Button x:Name="RefreshButton" Width="32" Height="32" Padding="0" Style="{ThemeResource SubtleButtonStyle}"
+                        Click="Refresh_Click" AutomationProperties.Name="刷新资源列表" ToolTipService.ToolTip="刷新网页资源（F5）">
+                    <FontIcon Glyph="&#xE72C;" FontSize="14"/>
+                </Button>
+                <Button x:Name="CloseButton" Width="32" Height="32" Padding="0" Style="{ThemeResource SubtleButtonStyle}"
+                        Click="Close_Click" AutomationProperties.Name="关闭网页收藏" ToolTipService.ToolTip="关闭网页收藏">
+                    <FontIcon Glyph="&#xE711;" FontSize="14"/>
+                </Button>
+            </StackPanel>
+            <Grid x:Name="SearchTools" Grid.Row="1" Grid.ColumnSpan="3" ColumnSpacing="{StaticResource SpaceS}" Margin="0,4,2,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBox x:Name="SearchField" MaxLength="120" MinWidth="0" PlaceholderText="搜索名称或格式"
+                         AutomationProperties.Name="搜索资源名称或格式" TextChanged="Search_Changed"/>
+                <Button x:Name="FilterButton" Grid.Column="1" MinWidth="0" Padding="9,4" AutomationProperties.Name="筛选和排序">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <FontIcon Glyph="&#xE71C;" FontSize="14"/><TextBlock x:Name="FilterLabel" Text="筛选"/>
+                    </StackPanel>
+                    <Button.Flyout>
+                        <Flyout x:Name="FilterFlyout" Placement="Bottom">
+                            <ScrollViewer MaxHeight="430" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                <StackPanel Width="242" Spacing="{StaticResource SpaceS}">
+                                    <Grid ColumnSpacing="{StaticResource SpaceS}">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <ComboBox x:Name="TypeFilter" Header="资源类型" HorizontalAlignment="Stretch" SelectedIndex="0"
+                                                  SelectionChanged="TypeFilter_Changed">
+                                            <ComboBoxItem Content="全部类型"/><ComboBoxItem Content="图片"/><ComboBoxItem Content="视频"/>
+                                            <ComboBoxItem Content="音频"/><ComboBoxItem Content="文档与文件"/>
+                                        </ComboBox>
+                                        <ComboBox x:Name="FormatFilter" Grid.Column="1" Header="文件格式" HorizontalAlignment="Stretch"
+                                                  ToolTipService.ToolTip="按建议保存文件名的后缀筛选。"
+                                                  SelectionChanged="FormatFilter_Changed"/>
+                                    </Grid>
+                                    <ComboBox x:Name="SortFilter" Header="排序" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="Sort_Changed">
+                                        <ComboBoxItem Content="网页顺序"/>
+                                        <ComboBoxItem Content="面积从大到小"/><ComboBoxItem Content="面积从小到大"/>
+                                        <ComboBoxItem Content="宽度从大到小"/><ComboBoxItem Content="宽度从小到大"/>
+                                        <ComboBoxItem Content="高度从大到小"/><ComboBoxItem Content="高度从小到大"/>
+                                        <ComboBoxItem Content="按资源类型"/><ComboBoxItem Content="按文件格式"/>
+                                    </ComboBox>
+                                    <StackPanel x:Name="DimensionFilters" Spacing="3">
+                                        <TextBlock Text="网页显示版本的尺寸" Style="{ThemeResource BodyStrongTextBlockStyle}"/>
+                                        <Grid ColumnSpacing="{StaticResource SpaceS}">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <NumberBox x:Name="MinWidthBox" Header="最小宽度（px）" Minimum="0" Maximum="1000000" SmallChange="100"
+                                                       PlaceholderText="不限" SpinButtonPlacementMode="Hidden" ValueChanged="Dimensions_Changed"/>
+                                            <NumberBox x:Name="MinHeightBox" Grid.Column="1" Header="最小高度（px）" Minimum="0" Maximum="1000000" SmallChange="100"
+                                                       PlaceholderText="不限" SpinButtonPlacementMode="Hidden" ValueChanged="Dimensions_Changed"/>
+                                        </Grid>
+                                        <CheckBox x:Name="IncludeUnknownSize" Content="同时保留尺寸未知的图片和视频" Click="Filter_Click"/>
+                                        <CheckBox x:Name="HideSmallImages" Content="隐藏小于 128 × 128 的小图" IsChecked="True" Click="Filter_Click"
+                                                  ToolTipService.ToolTip="保留尺寸未知及有原图线索的图片。"/>
+                                    </StackPanel>
+                                    <Button Content="重置筛选和排序" HorizontalAlignment="Right" Style="{ThemeResource SubtleButtonStyle}" Click="ResetFilters_Click"/>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
+            </Grid>
+        </Grid>
+        <Grid Grid.Row="1" Padding="10,1,8,3" ColumnSpacing="3">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <ToggleButton x:Name="OnlySelectedButton" Content="已选 0" HorizontalAlignment="Left" MinHeight="26" Padding="8,2"
+                          Click="OnlySelected_Click" ToolTipService.ToolTip="查看已勾选的资源，包括滚动后暂时离开网页列表的资源。"/>
+            <Button x:Name="SelectVisibleButton" Grid.Column="1" Content="全选当前" MinHeight="26" Padding="6,2" Style="{ThemeResource SubtleButtonStyle}"
+                    Click="SelectVisible_Click" AutomationProperties.Name="全选或取消当前结果"/>
+            <Button x:Name="SelectionMenuButton" Grid.Column="2" Width="30" MinHeight="26" Padding="0" Style="{ThemeResource SubtleButtonStyle}"
+                    AutomationProperties.Name="更多选择操作" ToolTipService.ToolTip="更多选择操作">
+                <FontIcon Glyph="&#xE712;" FontSize="14"/>
+                <Button.Flyout><MenuFlyout>
+                    <MenuFlyoutItem x:Name="InvertSelectionButton" Text="反选当前结果" Click="InvertSelection_Click"/>
+                    <MenuFlyoutItem x:Name="ClearSelectionButton" Text="清空全部选择" Click="ClearSelection_Click"/>
+                </MenuFlyout></Button.Flyout>
+            </Button>
+        </Grid>
+        <Grid Grid.Row="2" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1">
+            <GridView x:Name="ResourceGrid" SelectionMode="Multiple" IsMultiSelectCheckBoxEnabled="True"
+                      AutomationProperties.Name="网页资源预览" SelectionChanged="Resources_SelectionChanged" KeyDown="Grid_KeyDown"
+                      ContainerContentChanging="Tile_Changing" SizeChanged="Grid_SizeChanged" Padding="8,6,1,3"
+                      ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <GridView.ItemsPanel>
+                    <ItemsPanelTemplate><ItemsWrapGrid Orientation="Horizontal" ItemHeight="143" ItemWidth="150"/></ItemsPanelTemplate>
+                </GridView.ItemsPanel>
+                <GridView.ItemContainerTransitions><TransitionCollection/></GridView.ItemContainerTransitions>
+                <GridView.ItemContainerStyle>
+                    <Style TargetType="GridViewItem" BasedOn="{StaticResource DefaultGridViewItemStyle}">
+                        <Setter Property="Margin" Value="0,0,5,5"/><Setter Property="Padding" Value="2"/>
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Stretch"/>
+                        <Setter Property="CornerRadius" Value="8"/>
+                    </Style>
+                </GridView.ItemContainerStyle>
+                <GridView.ItemTemplate>
+                    <DataTemplate x:DataType="local:BrowserResourceTile">
+                        <Grid Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="6"
+                              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" ToolTipService.ToolTip="{x:Bind AccessibleName, Mode=OneWay}">
+                            <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <Grid Background="{ThemeResource LayerFillColorDefaultBrush}">
+                                <FontIcon x:Name="PlaceholderGlyph" Glyph="{x:Bind Glyph, Mode=OneWay}" FontSize="24"
+                                          Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw"/>
+                                <Image x:Name="PreviewImage" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw"/>
+                                <Border Margin="4" Padding="4,1" CornerRadius="3" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                        Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Visibility="{x:Bind OriginalHintVisibility, Mode=OneWay}">
+                                    <TextBlock Text="{x:Bind OriginalLabel, Mode=OneWay}" FontSize="10" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                </Border>
+                                <Button x:Name="PreviewButton" Tag="{x:Bind}" Width="26" Height="25" MinWidth="0" MinHeight="0" Padding="0" Margin="4"
+                                        HorizontalAlignment="Right" VerticalAlignment="Bottom" Visibility="{x:Bind ImageVisibility, Mode=OneWay}"
+                                        Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" ToolTipService.ToolTip="放大查看网页显示的图片"
+                                        AutomationProperties.Name="{x:Bind PreviewName, Mode=OneWay}" Click="OpenPreview_Click">
+                                    <FontIcon Glyph="&#xE71E;" FontSize="12"/>
+                                </Button>
+                            </Grid>
+                            <StackPanel Grid.Row="1" Padding="6,4,6,5">
+                                <TextBlock Text="{x:Bind Name, Mode=OneWay}" FontWeight="SemiBold" FontSize="{StaticResource TypeCaption}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{x:Bind Detail, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </Grid>
+                    </DataTemplate>
+                </GridView.ItemTemplate>
+            </GridView>
+            <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="300" Margin="10" Spacing="{StaticResource SpaceS}" Visibility="Collapsed">
+                <TextBlock x:Name="EmptyText" TextWrapping="Wrap" TextAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                <Button x:Name="ResetFiltersButton" Content="清除筛选" HorizontalAlignment="Center" Click="EmptyAction_Click"/>
+            </StackPanel>
+            <ProgressBar x:Name="ScanProgress" Margin="0,0,0,0" VerticalAlignment="Top" Visibility="Collapsed"
+                         IsHitTestVisible="False" AutomationProperties.Name="正在查找本页资源"/>
+        </Grid>
+        <Grid Grid.Row="3" Padding="10,0" ColumnSpacing="{StaticResource SpaceXS}">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock x:Name="ScanNotice" Margin="0,4" FontSize="{StaticResource TypeCaption}" TextWrapping="Wrap" VerticalAlignment="Center"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
+            <Button x:Name="LoadMoreButton" Grid.Column="1" Content="加载更多" MinHeight="26" Margin="0,2" Padding="5,1"
+                    Style="{ThemeResource SubtleButtonStyle}" Visibility="Collapsed" Click="LoadMore_Click"/>
+        </Grid>
+        <Grid Grid.Row="4" Padding="12,6,10,8" ColumnSpacing="5">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock x:Name="SelectionSummary" VerticalAlignment="Center" FontSize="{StaticResource TypeCaption}" TextWrapping="Wrap"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite"/>
+            <TextBlock x:Name="SaveHint" Grid.Column="1" Text="选择后保存" VerticalAlignment="Center" Style="{StaticResource StealthCaptionStyle}" />
+            <Button Visibility="Collapsed" x:Name="SaveButton" Grid.Column="1" Content="加密保存" Style="{ThemeResource AccentButtonStyle}" IsEnabled="False"
+                    Click="Save_Click" AutomationProperties.Name="将所选资源加密保存到媒体库" ToolTipService.ToolTip="将所选资源加密保存到媒体库（Ctrl+Enter）"/>
+        </Grid>
+        <FlyoutBase.AttachedFlyout>
+            <Flyout x:Name="PreviewFlyout" Placement="Auto" Closed="Preview_Closed">
+                <Flyout.FlyoutPresenterStyle><Style TargetType="FlyoutPresenter"><Setter Property="Padding" Value="12"/><Setter Property="MaxWidth" Value="800"/><Setter Property="MaxHeight" Value="720"/></Style></Flyout.FlyoutPresenterStyle>
+                <Grid x:Name="PreviewSurface" RowSpacing="{StaticResource SpaceS}">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Grid ColumnSpacing="{StaticResource SpaceS}">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="PreviewTitle" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="PreviewCaption" FontSize="{StaticResource TypeCaption}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <Button x:Name="PreviewBackButton" Grid.Column="1" Width="30" Height="30" Padding="0" Style="{ThemeResource SubtleButtonStyle}"
+                                AutomationProperties.Name="关闭大图预览" ToolTipService.ToolTip="关闭预览（Esc）" Click="ClosePreview_Click"><FontIcon Glyph="&#xE711;" FontSize="14"/></Button>
+                    </Grid>
+                    <Grid Grid.Row="1" Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="5">
+                        <Image x:Name="LargePreviewImage" Stretch="Uniform" AutomationProperties.Name="网页显示图预览"/>
+                        <ProgressRing x:Name="PreviewProgress" IsActive="False" Width="28" Height="28" Visibility="Collapsed"/>
+                        <TextBlock x:Name="PreviewUnavailable" Text="这张图片暂时无法预览" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed"/>
+                    </Grid>
+                    <Grid Grid.Row="2" ColumnSpacing="{StaticResource SpaceS}">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="PreviewDetail" FontSize="{StaticResource TypeCaption}" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <Button x:Name="PreviewSelectButton" Grid.Column="1" Content="选择这张" Click="PreviewSelect_Click"/>
+                    </Grid>
+                </Grid>
+            </Flyout>
+        </FlyoutBase.AttachedFlyout>
+    </Grid>
+</UserControl>

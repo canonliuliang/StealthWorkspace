@@ -12,6 +12,7 @@ public sealed partial class BrowserTabControl
     private XamlRoot? _faviconRoot;
     private double _faviconScale;
     private bool _faviconLoading, _faviconPending;
+    private byte[]? _nativeSiteIcon;
     private int _faviconSourcePixels;
     private string? _faviconOrigin;
     private string? _faviconSourceUri;
@@ -25,6 +26,7 @@ public sealed partial class BrowserTabControl
         // for a different origin so the old site's identity is never displayed.
         if (_faviconOrigin == null || !string.Equals(_faviconOrigin, IconOrigin(address), StringComparison.OrdinalIgnoreCase))
         {
+            _nativeSiteIcon = null;
             _favicon = null;
             _faviconSourcePixels = 0;
             _faviconOrigin = null;
@@ -117,6 +119,17 @@ public sealed partial class BrowserTabControl
                 if (!Current()) return;
                 if (_favicon == null || _faviconSourceUri != sourceUri || fallback.PixelWidth >= FaviconPixels)
                 {
+                    _nativeSiteIcon = null;
+                    if (native.Size <= 4096 && fallback.PixelWidth <= 64 && fallback.PixelHeight <= 64)
+                    {
+                        using var input = native.GetInputStreamAt(0);
+                        using var reader = new DataReader(input);
+                        uint count = await reader.LoadAsync((uint)native.Size);
+                        if (!Current()) return;
+                        var iconBytes = new byte[count];
+                        reader.ReadBytes(iconBytes);
+                        if (count == native.Size) _nativeSiteIcon = iconBytes;
+                    }
                     _favicon = fallback;
                     _faviconSourcePixels = fallback.PixelWidth;
                     _faviconOrigin = IconOrigin(core.Source);
@@ -138,7 +151,9 @@ public sealed partial class BrowserTabControl
             // disk cache, request interception, or page DOM modification.
             string expression = FaviconScript.Replace("__PIXELS__", FaviconPixels.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 .Replace("__FAVICON_URL__", JsonSerializer.Serialize(core.FaviconUri));
-            string response = await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new { expression, awaitPromise = true, returnByValue = true }))
+            int contextId = await IsolatedContextAsync(core, "StealthWorkspace.Icon");
+            if (!Current()) return;
+            string response = await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new { contextId, expression, awaitPromise = true, returnByValue = true }))
                 .AsTask().WaitAsync(TimeSpan.FromSeconds(3));
             if (!Current()) return;
             using var json = JsonDocument.Parse(response);
@@ -230,7 +245,9 @@ public sealed partial class BrowserTabControl
               const ratio=Math.min(size/source.naturalWidth,size/source.naturalHeight),w=source.naturalWidth*ratio,h=source.naturalHeight*ratio;
               ctx.drawImage(source,(size-w)/2,(size-h)/2,w,h);
               const png=await canvas.convertToBlob({type:'image/png'}),bytes=new Uint8Array(await png.arrayBuffer());
-              const item={sourcePixels:pixels,png:btoa(String.fromCharCode(...bytes))};
+              let binary='';
+              for(let i=0;i<bytes.length;i+=4096)binary+=String.fromCharCode(...bytes.subarray(i,i+4096));
+              const item={sourcePixels:pixels,png:btoa(binary)};
               if(!best||pixels>best.sourcePixels)best=item;
               if(pixels>=size)return best;
             } finally {if(source){source.onload=source.onerror=null;source.removeAttribute('src');}if(objectUrl)URL.revokeObjectURL(objectUrl);}

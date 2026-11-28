@@ -23,20 +23,19 @@ public static class AppLog
     private static readonly Channel<Entry> Queue = Channel.CreateUnbounded<Entry>(new UnboundedChannelOptions { SingleReader = true, AllowSynchronousContinuations = false });
     private static readonly Task Writer = Task.Run(WriteLoopAsync);
     private static int _queuedRecords, _droppedRecords;
-    private static bool _initialized;
+    private static volatile string? _logPath;
 
-    public static string LogFilePath => AppPaths.LogPath;
+    public static string LogFilePath => _logPath ?? AppPaths.LogPath;
 
     public static void Initialize()
     {
-        if (_initialized) return;
+        if (_logPath != null) return;
         lock (Gate)
         {
-            if (_initialized) return;
+            if (_logPath != null) return;
             try
             {
-                AppPaths.EnsureDataRoot();
-                _initialized = true;
+                _logPath = Path.Combine(AppPaths.EnsureDataRoot(), "app.log");
             }
             catch
             {
@@ -122,7 +121,7 @@ public static class AppLog
                 System.Threading.Interlocked.Increment(ref _droppedRecords);
                 return;
             }
-            var entry = new Entry(DateTime.Now, AppPaths.LogPath, level, Sanitize(message));
+            var entry = new Entry(DateTime.Now, LogFilePath, level, Sanitize(message));
             if (!Queue.Writer.TryWrite(entry)) System.Threading.Interlocked.Decrement(ref _queuedRecords);
         }
         catch { System.Threading.Interlocked.Decrement(ref _queuedRecords); }

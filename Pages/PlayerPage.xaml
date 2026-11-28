@@ -5,9 +5,9 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    KeyboardAcceleratorPlacementMode="Hidden"
     KeyDown="Page_KeyDown"
     PreviewKeyDown="Page_PreviewKeyDown"
-    RequestedTheme="Dark"
     mc:Ignorable="d">
 
     <Page.KeyboardAccelerators>
@@ -22,10 +22,12 @@
         <KeyboardAccelerator Key="PageDown" Invoked="Navigation_Invoked" />
         <KeyboardAccelerator Key="F" Invoked="Navigation_Invoked" />
         <KeyboardAccelerator Key="W" Invoked="ImageLayout_Invoked" />
+        <KeyboardAccelerator Key="R" Invoked="ImageLayout_Invoked" />
+        <KeyboardAccelerator Key="Number1" Invoked="ImageLayout_Invoked" />
         <KeyboardAccelerator Key="Number0" Invoked="ImageLayout_Invoked" />
     </Page.KeyboardAccelerators>
 
-    <Grid Background="Black">
+    <Grid Background="{ThemeResource StealthCanvasBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -42,22 +44,22 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Back to Vault Button -->
-                <Button Grid.Column="0" Click="BackBtn_Click" AutomationProperties.Name="返回媒体库" Style="{ThemeResource SubtleButtonStyle}">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon Glyph="&#xE72B;" FontSize="13" Foreground="White" />
-                        <TextBlock Text="返回" Foreground="White" FontWeight="Medium" />
+                <Button Grid.Column="0" Click="BackBtn_Click" AutomationProperties.Name="返回媒体库" Style="{ThemeResource SubtleButtonStyle}" MinHeight="32" MinWidth="32">
+                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpaceS}">
+                        <FontIcon Glyph="&#xE72B;" FontSize="{StaticResource ToolbarIconSize}" />
+                        <TextBlock Text="返回" FontWeight="Medium" />
                     </StackPanel>
                 </Button>
 
                 <!-- Media Title & Info Badge -->
-                <Grid Grid.Column="1" ColumnSpacing="8" VerticalAlignment="Center" Margin="10,0">
+                <Grid Grid.Column="1" ColumnSpacing="{StaticResource SpaceS}" VerticalAlignment="Center" Margin="10,0">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                    <TextBlock x:Name="MediaTitleText" Text="未选择媒体" FontWeight="SemiBold" FontSize="13" Foreground="White" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                    <TextBlock x:Name="MediaFormatBadge" Grid.Column="1" Text="MP4" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="MediaTitleText" Text="未选择媒体" FontWeight="SemiBold" FontSize="{StaticResource TypeCaption}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <TextBlock x:Name="MediaFormatBadge" Grid.Column="1" Text="MP4" FontSize="{StaticResource TypeCaption}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                 </Grid>
 
                 <!-- Action Controls (Speed, Stretch, Boss Key) -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource SpaceS}" VerticalAlignment="Center">
                     <DropDownButton x:Name="SpeedButton" IsEnabled="False" Content="1.0x" AutomationProperties.Name="播放速度" Style="{ThemeResource SubtleButtonStyle}">
                         <DropDownButton.Flyout>
                             <MenuFlyout>
@@ -70,31 +72,39 @@
                         </DropDownButton.Flyout>
                     </DropDownButton>
 
-                    <ToggleButton AutomationProperties.Name="裁切并填满画面" x:Name="StretchButton" Click="StretchToggle_Click" ToolTipService.ToolTip="裁切并填满画面">
-                        <FontIcon Glyph="&#xE799;" FontSize="13" />
+                    <ToggleButton AutomationProperties.Name="裁切并填满画面" x:Name="StretchButton" Background="Transparent" BorderThickness="0" MinWidth="32" MinHeight="32" Click="StretchToggle_Click" ToolTipService.ToolTip="裁切并填满画面">
+                        <FontIcon Glyph="&#xE799;" FontSize="{StaticResource ToolbarIconSize}" />
                     </ToggleButton>
 
-                    <Button AutomationProperties.Name="按窗口宽度阅读长图 (W)" x:Name="ImageFitButton" Content="适应宽度" Visibility="Collapsed" Click="ImageWidthFit_Click" Foreground="White" ToolTipService.ToolTip="按窗口宽度阅读长图 (W)" Style="{ThemeResource SubtleButtonStyle}" />
+                    <DropDownButton x:Name="ImageFitButton" Content="图片尺寸" Visibility="Collapsed" AutomationProperties.Name="图片显示尺寸" Style="{ThemeResource SubtleButtonStyle}">
+                        <DropDownButton.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem Text="适应窗口" KeyboardAcceleratorTextOverride="0" Click="ImageFit_Click" />
+                                <MenuFlyoutItem Text="适应宽度" KeyboardAcceleratorTextOverride="W" Click="ImageWidthFit_Click" />
+                                <MenuFlyoutItem Text="原始尺寸" KeyboardAcceleratorTextOverride="1" Click="ImageOriginal_Click" />
+                            </MenuFlyout>
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
 
-                    <Button x:Name="RotateButton" Visibility="Collapsed" IsEnabled="False" Click="RotateImage_Click" AutomationProperties.Name="顺时针旋转图片 90°" ToolTipService.ToolTip="顺时针旋转 90°" Style="{ThemeResource SubtleButtonStyle}">
-                        <FontIcon Glyph="&#xE7AD;" FontSize="15" />
+                    <Button x:Name="RotateButton" Visibility="Collapsed" IsEnabled="False" Click="RotateImage_Click" AutomationProperties.Name="顺时针旋转图片 90°" ToolTipService.ToolTip="顺时针旋转 90°（R）" Style="{ThemeResource SubtleButtonStyle}" MinHeight="32" MinWidth="32">
+                        <FontIcon Glyph="&#xE7AD;" FontSize="{StaticResource ToolbarIconSize}" />
                     </Button>
-                    <Button x:Name="FullScreenButton" Visibility="Collapsed" Click="FullScreen_Click" AutomationProperties.Name="全屏播放" ToolTipService.ToolTip="全屏播放（F）" Style="{ThemeResource SubtleButtonStyle}">
-                        <FontIcon Glyph="&#xE740;" FontSize="15" />
+                    <Button x:Name="FullScreenButton" Visibility="Collapsed" Click="FullScreen_Click" AutomationProperties.Name="切换全屏" ToolTipService.ToolTip="切换全屏（F）" Style="{ThemeResource SubtleButtonStyle}" MinHeight="32" MinWidth="32">
+                        <FontIcon Glyph="&#xE740;" FontSize="{StaticResource ToolbarIconSize}" />
                     </Button>
-                    <Button x:Name="DeleteButton" Visibility="Collapsed" Click="DeleteCurrent_Click" AutomationProperties.Name="删除当前项" ToolTipService.ToolTip="删除当前项" Style="{ThemeResource SubtleButtonStyle}">
-                        <FontIcon Glyph="&#xE74D;" FontSize="15" />
+                    <Button x:Name="DeleteButton" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Visibility="Collapsed" Click="DeleteCurrent_Click" AutomationProperties.Name="删除当前项" ToolTipService.ToolTip="删除当前项" Style="{ThemeResource SubtleButtonStyle}" MinHeight="32" MinWidth="32">
+                        <FontIcon Glyph="&#xE74D;" FontSize="{StaticResource ToolbarIconSize}" />
                     </Button>
                     <!-- Instant Boss Key -->
-                    <Button AutomationProperties.Name="快速最小化 (Ctrl + Alt + B)" Click="PlayerBossKey_Click" Style="{ThemeResource SubtleButtonStyle}" Padding="8,4" ToolTipService.ToolTip="快速最小化 (Ctrl + Alt + B)">
-                        <FontIcon Glyph="&#xE7BA;" FontSize="13" Foreground="White" />
+                    <Button AutomationProperties.Name="快速最小化 (Ctrl + Alt + B)" Click="PlayerBossKey_Click" Style="{ThemeResource SubtleButtonStyle}" Padding="8,4" ToolTipService.ToolTip="快速最小化 (Ctrl + Alt + B)" MinHeight="32" MinWidth="32">
+                        <FontIcon Glyph="&#xED1A;" FontSize="{StaticResource ToolbarIconSize}" />
                     </Button>
                 </StackPanel>
             </Grid>
         </Border>
 
         <!-- Media Stage Area -->
-        <Grid Grid.Row="1">
+        <Grid x:Name="ViewerSurface" Grid.Row="1">
             <!-- WinUI Video Player -->
             <MediaPlayerElement x:Name="PlayerElement" x:Load="False"
                                 AreTransportControlsEnabled="True"
@@ -102,14 +112,14 @@
                                 Stretch="Uniform"
                                 HorizontalAlignment="Stretch"
                                 VerticalAlignment="Stretch" />
-            <Button x:Name="ExitFullScreenButton" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12"
+            <Button x:Name="ExitFullScreenButton" MinWidth="32" MinHeight="32" Canvas.ZIndex="10" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12"
                     Click="FullScreen_Click" AutomationProperties.Name="退出全屏" ToolTipService.ToolTip="退出全屏（Esc）">
-                <FontIcon Glyph="&#xE73F;" FontSize="15" />
+                <FontIcon Glyph="&#xE73F;" FontSize="{StaticResource ToolbarIconSize}" />
             </Button>
 
             <Grid x:Name="PlayerEmptyNotice" Background="{ThemeResource StealthCanvasBrush}">
-                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="380" Margin="24" Spacing="16">
-                    <Border Background="{ThemeResource StealthBrandSubtleBrush}" Width="64" Height="64" CornerRadius="18" HorizontalAlignment="Center">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="380" Margin="24" Spacing="{StaticResource SpaceL}">
+                    <Border Background="{ThemeResource StealthBrandSubtleBrush}" Width="64" Height="64" CornerRadius="{StaticResource OverlayCornerRadius}" HorizontalAlignment="Center">
                         <FontIcon Glyph="&#xE768;" FontSize="28" Foreground="{ThemeResource StealthBrandBrush}" />
                     </Border>
                     <TextBlock Text="选择一份媒体开始" FontSize="24" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
@@ -140,7 +150,7 @@
             </ScrollViewer>
 
             <!-- Loading Spinner -->
-            <StackPanel x:Name="LoadingFeedback" Visibility="Collapsed" Spacing="8" IsHitTestVisible="False"
+            <StackPanel x:Name="LoadingFeedback" Visibility="Collapsed" Spacing="{StaticResource SpaceS}" IsHitTestVisible="False"
                         HorizontalAlignment="Center" VerticalAlignment="Center">
                 <ProgressRing x:Name="LoadingRing" IsActive="False" Width="32" Height="32"
                               HorizontalAlignment="Center" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
@@ -156,19 +166,19 @@
                      HorizontalAlignment="Stretch"
                      Margin="16,16,16,0" />
         </Grid>
-        <Border x:Name="NavigationBar" Grid.Row="2" Visibility="Collapsed" Background="{ThemeResource StealthSurfaceBrush}" Padding="12,10" RequestedTheme="Dark">
-            <Grid ColumnSpacing="16">
+        <Border x:Name="NavigationBar" Grid.Row="2" Visibility="Collapsed" Background="{ThemeResource StealthSurfaceBrush}" Padding="12,10">
+            <Grid ColumnSpacing="{StaticResource SpaceL}">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" MinWidth="140" /></Grid.ColumnDefinitions>
-                <TextBlock x:Name="NavigationHint" VerticalAlignment="Center" Foreground="#AAAAAA" FontSize="12" TextTrimming="CharacterEllipsis" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                    <Button x:Name="PreviousButton" Click="Previous_Click" AutomationProperties.Name="上一项" ToolTipService.ToolTip="上一项（Page Up）" Style="{ThemeResource SubtleButtonStyle}" Width="44" Height="40"><FontIcon Glyph="&#xE76B;" FontSize="16" /></Button>
+                <TextBlock x:Name="NavigationHint" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="{StaticResource TypeCaption}" TextTrimming="CharacterEllipsis" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource SpaceM}" VerticalAlignment="Center">
+                    <Button x:Name="PreviousButton" Click="Previous_Click" AutomationProperties.Name="上一项" ToolTipService.ToolTip="上一项（Page Up）" Style="{ThemeResource SubtleButtonStyle}" Width="44" Height="40"><FontIcon Glyph="&#xE76B;" FontSize="{StaticResource ToolbarIconSize}" /></Button>
                     <TextBlock x:Name="PositionText" MinWidth="72" TextAlignment="Center" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
-                    <Button x:Name="NextButton" Click="Next_Click" AutomationProperties.Name="下一项" ToolTipService.ToolTip="下一项（Page Down）" Style="{ThemeResource SubtleButtonStyle}" Width="44" Height="40"><FontIcon Glyph="&#xE76C;" FontSize="16" /></Button>
+                    <Button x:Name="NextButton" Click="Next_Click" AutomationProperties.Name="下一项" ToolTipService.ToolTip="下一项（Page Down）" Style="{ThemeResource SubtleButtonStyle}" Width="44" Height="40"><FontIcon Glyph="&#xE76C;" FontSize="{StaticResource ToolbarIconSize}" /></Button>
                 </StackPanel>
-                <StackPanel x:Name="ImageZoomControls" Grid.Column="2" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Button Click="ImageZoomOut_Click" AutomationProperties.Name="缩小图片" ToolTipService.ToolTip="缩小" Style="{ThemeResource SubtleButtonStyle}" Width="36"><FontIcon Glyph="&#xE738;" FontSize="14" /></Button>
-                    <Button AutomationProperties.Name="显示整张图片 (0)" x:Name="ImageZoomResetButton" Content="适应" Click="ImageFit_Click" ToolTipService.ToolTip="显示整张图片 (0)" Style="{ThemeResource SubtleButtonStyle}" MinWidth="60" />
-                    <Button Click="ImageZoomIn_Click" AutomationProperties.Name="放大图片" ToolTipService.ToolTip="放大" Style="{ThemeResource SubtleButtonStyle}" Width="36"><FontIcon Glyph="&#xE710;" FontSize="14" /></Button>
+                <StackPanel x:Name="ImageZoomControls" Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource SpaceXS}" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button Click="ImageZoomOut_Click" AutomationProperties.Name="缩小图片" ToolTipService.ToolTip="缩小" Style="{ThemeResource SubtleButtonStyle}" Width="36" MinHeight="32"><FontIcon Glyph="&#xE738;" FontSize="{StaticResource ToolbarIconSize}" /></Button>
+                    <Button AutomationProperties.Name="原始尺寸（1）" x:Name="ImageZoomResetButton" Content="100%" Click="ImageOriginal_Click" ToolTipService.ToolTip="原始尺寸（1）" Style="{ThemeResource SubtleButtonStyle}" MinWidth="60" MinHeight="32" />
+                    <Button Click="ImageZoomIn_Click" AutomationProperties.Name="放大图片" ToolTipService.ToolTip="放大" Style="{ThemeResource SubtleButtonStyle}" Width="36" MinHeight="32"><FontIcon Glyph="&#xE710;" FontSize="{StaticResource ToolbarIconSize}" /></Button>
                 </StackPanel>
             </Grid>
         </Border>

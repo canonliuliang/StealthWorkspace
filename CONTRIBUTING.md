@@ -1,6 +1,6 @@
 # 参与开发
 
-先阅读 [开发说明](docs/DEVELOPMENT.md) 和 [隐私边界](docs/PRIVACY.md)。Bug 报告请使用 Issue 模板，提供非私密的最小复现案例。
+先阅读 [协作规则](AGENTS.md)、[版本规约](VERSIONING.md)、[开发说明](docs/DEVELOPMENT.md) 和 [隐私边界](docs/PRIVACY.md)。Bug 报告请使用 Issue 模板，提供非私密的最小复现案例。
 
 改动应聚焦一个可验证的问题，说明触发条件、修改后的行为与验证结果。涉及加密、数据迁移、删除、媒体流或浏览器生命周期时补充有意义的回归检查。不要在公开 PR 中附带真实保险箱、网络抓包或个人路径。
 

@@ -15,18 +15,25 @@ internal static class BrowserSiteData
         await core.CallDevToolsProtocolMethodAsync("Storage.clearDataForOrigin",
             System.Text.Json.JsonSerializer.Serialize(new { origin, storageTypes = "local_storage,indexeddb,cache_storage,service_workers,file_systems,websql" }));
         if (!canContinue()) throw new OperationCanceledException();
+        await ClearSessionStorageAsync(core, origin);
+        if (!canContinue()) throw new OperationCanceledException();
         await DeleteCookiesForHostAsync(core, page.IdnHost, canContinue);
         if (!canContinue()) throw new OperationCanceledException();
     }
 
-    internal static Task ClearOfflineDataForOriginAsync(CoreWebView2 core, Uri page)
+    internal static async Task ClearOfflineDataForOriginAsync(CoreWebView2 core, Uri page)
     {
         if (page.Scheme is not ("http" or "https") || string.IsNullOrEmpty(page.Host))
             throw new ArgumentException("A web origin is required.", nameof(page));
         string origin = page.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped);
-        return core.CallDevToolsProtocolMethodAsync("Storage.clearDataForOrigin",
+        await ClearSessionStorageAsync(core, origin);
+        await core.CallDevToolsProtocolMethodAsync("Storage.clearDataForOrigin",
             System.Text.Json.JsonSerializer.Serialize(new { origin, storageTypes = "local_storage,indexeddb,cache_storage" })).AsTask();
     }
+
+    private static Task ClearSessionStorageAsync(CoreWebView2 core, string origin) =>
+        core.CallDevToolsProtocolMethodAsync("DOMStorage.clear", System.Text.Json.JsonSerializer.Serialize(new
+        { storageId = new { securityOrigin = origin, isLocalStorage = false } })).AsTask();
 
     // CacheStorage belongs to web apps and can contain the only offline copy.
     internal static Task ClearHttpCacheAsync(CoreWebView2 core) =>

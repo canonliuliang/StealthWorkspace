@@ -15,7 +15,6 @@ namespace StealthWorkspace.Services;
 /// </summary>
 public sealed class VaultMediaStream : Stream
 {
-    private const int MaxCachedChunks = 4;
 
     private readonly FileStream _file;
     private readonly VaultFileHeader _header;
@@ -23,8 +22,14 @@ public sealed class VaultMediaStream : Stream
     private readonly AesGcm _aes;
     private readonly object _gate = new();
 
-    private readonly Dictionary<int, byte[]> _cache = new();
-    private readonly Queue<int> _cacheOrder = new();
+    private sealed class ChunkSlot
+    {
+        internal int Index = -1;
+        internal long LastUse;
+        internal byte[]? Buffer;
+    }
+    private readonly ChunkSlot[] _slots = [new(), new(), new(), new()];
+    private long _clock;
     private byte[]? _cipherScratch;
     private long _position;
     private bool _disposed;
@@ -102,7 +107,7 @@ public sealed class VaultMediaStream : Stream
             while (count > 0 && _position < _header.PlainLength)
             {
                 byte[] chunk = GetChunk(chunkIndex);
-                int available = chunk.Length - offsetInChunk;
+                int available = GetChunkPlainLength(chunkIndex) - offsetInChunk;
                 if (available <= 0) break;
 
                 int toCopy = Math.Min(available, count);
@@ -167,27 +172,25 @@ public sealed class VaultMediaStream : Stream
 
     private byte[] GetChunk(int index)
     {
-        if (_cache.TryGetValue(index, out byte[]? cached)) return cached;
-
-        int plainLength = GetChunkPlainLength(index);
-        if (plainLength <= 0) throw new InvalidDataException("保险箱文件块长度无效。");
-
-        _cipherScratch ??= new byte[_header.ChunkSize];
-        var plain = new byte[plainLength];
-        CryptoService.DecryptChunkInto(_file, _aes, _header, index, plain, _cipherScratch);
-
-        _cache[index] = plain;
-        _cacheOrder.Enqueue(index);
-        while (_cacheOrder.Count > MaxCachedChunks)
+        ChunkSlot slot = _slots[0];
+        foreach (var candidate in _slots)
         {
-            int evicted = _cacheOrder.Dequeue();
-            if (_cache.Remove(evicted, out byte[]? old))
+            if (candidate.Index == index)
             {
-                CryptographicOperations.ZeroMemory(old);
+                candidate.LastUse = ++_clock;
+                return candidate.Buffer!;
             }
+            if (candidate.LastUse < slot.LastUse) slot = candidate;
         }
-
-        return plain;
+        slot.Index = -1;
+        slot.Buffer ??= new byte[(int)Math.Min(_header.ChunkSize, _header.PlainLength)];
+        CryptographicOperations.ZeroMemory(slot.Buffer);
+        _cipherScratch ??= new byte[slot.Buffer.Length];
+        try { CryptoService.DecryptChunkInto(_file, _aes, _header, index, slot.Buffer, _cipherScratch); }
+        catch { CryptographicOperations.ZeroMemory(slot.Buffer); throw; }
+        slot.Index = index;
+        slot.LastUse = ++_clock;
+        return slot.Buffer;
     }
 
     private int GetChunkPlainLength(int index)
@@ -207,11 +210,8 @@ public sealed class VaultMediaStream : Stream
 
             if (disposing)
             {
-                foreach (byte[] chunk in _cache.Values)
-                {
-                    CryptographicOperations.ZeroMemory(chunk);
-                }
-                _cache.Clear();
+                foreach (var slot in _slots)
+                    if (slot.Buffer != null) { CryptographicOperations.ZeroMemory(slot.Buffer); slot.Buffer = null; }
 
                 if (_cipherScratch != null)
                 {

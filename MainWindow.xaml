@@ -13,7 +13,7 @@
         <MicaBackdrop Kind="BaseAlt" />
     </Window.SystemBackdrop>
 
-    <Grid x:Name="RootGrid" Background="{ThemeResource StealthCanvasBrush}">
+    <Grid x:Name="RootGrid">
       <Grid x:Name="WorkspaceContent">
         <Grid.RowDefinitions>
             <RowDefinition x:Name="TitleBarRow" Height="44" />
@@ -21,7 +21,7 @@
         </Grid.RowDefinitions>
 
         <!-- Custom Fluent TitleBar Row (Calm & Elegant) -->
-        <Grid x:Name="TitleBarHost" Grid.Row="0">
+        <Grid x:Name="TitleBarHost" Grid.Row="0" Canvas.ZIndex="1" VerticalAlignment="Top" Height="44">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -41,44 +41,37 @@
             </TitleBar>
 
             <!-- Quiet TitleBar Quick Actions -->
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="0,0,142,0" VerticalAlignment="Center">
+            <StackPanel x:Name="TitleActions" Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource SpaceS}" VerticalAlignment="Center">
                 <!-- Calm Ready Indicator (click = open trace cleaner when residue found) -->
-                <Button x:Name="StatusBadge"
+                <Button x:Name="StatusBadge" MinHeight="32"
                         Style="{ThemeResource SubtleButtonStyle}"
                         Background="Transparent"
                         BorderBrush="Transparent"
                         BorderThickness="1"
-                        CornerRadius="10"
+                        CornerRadius="{StaticResource ControlCornerRadius}"
                         Padding="8,3"
                         Click="StatusBadge_Tapped"
-                        AutomationProperties.Name="工作区状态，打开痕迹清理"
-                        ToolTipService.ToolTip="查看工作区状态与痕迹清理">
-                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        AutomationProperties.Name="工作区状态，打开清理痕迹"
+                        ToolTipService.ToolTip="查看工作区状态与清理痕迹">
+                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpaceS}" VerticalAlignment="Center">
                         <Grid Width="16" Height="16">
-                            <controls:PrivacyShield x:Name="StatusShield" Compact="True" />
+                            <Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="{ThemeResource TextFillColorSecondaryBrush}" />
                             <ProgressRing x:Name="StatusProgress" Width="15" Height="15" IsActive="False" Visibility="Collapsed" />
                         </Grid>
-                        <TextBlock x:Name="StatusBadgeText" Text="隐私清理" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontWeight="Medium" />
+                        <TextBlock x:Name="StatusBadgeText" Text="工作区已锁定" FontSize="{StaticResource TypeCaption}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontWeight="Medium" />
                     </StackPanel>
                 </Button>
 
-                <!-- Quick Boss Key (Subtle & Quiet) -->
-                <Button Click="QuickBossKey_Click"
-                        AutomationProperties.Name="隐藏工作区"
-                        Style="{ThemeResource SubtleButtonStyle}"
-                        ToolTipService.ToolTip="老板键避险 (Ctrl + Alt + B)"
-                        Width="32" Height="32" Padding="0">
-                    <FontIcon Glyph="&#xE7BA;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </Button>
-
-                <!-- Quick Lock -->
-                <Button Click="QuickLockBtn_Click"
-                        AutomationProperties.Name="锁定工作区"
-                        Style="{ThemeResource SubtleButtonStyle}"
-                        ToolTipService.ToolTip="锁定工作区"
-                        Width="32" Height="32" Padding="0">
-                    <FontIcon Glyph="&#xE72E;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </Button>
+                <SplitButton x:Name="LockActions" Click="LockActions_Click" Padding="8,3"
+                             AutomationProperties.Name="锁定工作区" ToolTipService.ToolTip="锁定工作区或管理会话">
+                    <FontIcon Glyph="&#xE72E;" FontSize="{StaticResource ToolbarIconSize}" />
+                    <SplitButton.Flyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem x:Name="EndSessionMenu" Text="结束会话…" Click="EndSession_Click" />
+                            <MenuFlyoutItem Text="老板键" KeyboardAcceleratorTextOverride="Ctrl+Alt+B" Click="QuickBossKey_Click" />
+                        </MenuFlyout>
+                    </SplitButton.Flyout>
+                </SplitButton>
             </StackPanel>
         </Grid>
 
@@ -99,37 +92,32 @@
                 </NavigationViewItem>
                 <NavigationViewItem Content="媒体库" Tag="vault">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE8B7;" />
+                        <FontIcon Glyph="&#xE91B;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
-                <NavigationViewItem Content="播放器" Tag="player">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE768;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
 
-                <NavigationViewItem Content="痕迹清理" Tag="cleaner">
+                <NavigationViewItem Content="清理痕迹" Tag="cleaner">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE74D;" />
+                        <PathIcon Data="M3,16 L6,9 L12,11 L9,18 Z M8,8 L10,5 L13,6 L16,1 L18,2 L15,8 L14,10 Z" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.MenuItems>
 
-            <Frame x:Name="NavFrame" Navigated="NavFrame_Navigated" />
+            <Frame Background="{ThemeResource StealthCanvasBrush}" x:Name="NavFrame" Navigated="NavFrame_Navigated" />
         </NavigationView>
       </Grid>
 
         <!-- Camouflage Windows Update Screen (BossKeyAction == 2) -->
         <Grid x:Name="CamouflageOverlay"
-              Background="#001830"
+              Background="Black"
               Visibility="Collapsed"
               KeyDown="CamouflageOverlay_KeyDown"
               Canvas.ZIndex="100"
               IsTabStop="True">
-            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="20">
-                <ProgressRing x:Name="CamouflageProgress" IsActive="False" Width="50" Height="50" Foreground="White" />
-                <TextBlock Text="正在配置 Windows 更新&#x0a;请勿关闭计算机，这需要一些时间..."
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="{StaticResource SpaceL}">
+                <ProgressRing x:Name="CamouflageProgress" IsActive="False" Width="36" Height="36" Foreground="White" />
+                <TextBlock Text="正在进行更新&#x0a;请保持计算机开启。"
                            FontSize="18"
                            FontWeight="Normal"
                            Foreground="White"

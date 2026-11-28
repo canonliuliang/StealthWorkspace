@@ -5,7 +5,7 @@ using StealthWorkspace.Services;
 
 namespace StealthWorkspace.Models;
 
-public sealed class BrowserDownloadItem : INotifyPropertyChanged
+public sealed partial class BrowserDownloadItem : INotifyPropertyChanged
 {
     public override string ToString() => FileName + " · " + Status;
     private CoreWebView2DownloadOperation? _operation;
@@ -13,31 +13,38 @@ public sealed class BrowserDownloadItem : INotifyPropertyChanged
     private long _lastProgressNotification;
     private SafeShred.FileIdentity? _completedIdentity;
     private readonly SettingsService.BookmarkSession? _workspace = SettingsService.Instance.ActiveBookmarkSession;
+    internal string? AttachmentSite { get; set; }
     private bool _storing;
     private bool _stored;
     private bool _originalRemoved;
-    public string FilePath { get; }
-    public string FileName => Path.GetFileName(FilePath);
+    public string FilePath { get; } = "";
+    public string FileName { get; private set; }
     public string Status { get; private set; } = "正在开始下载";
     public double Percent { get; private set; }
     public bool IsIndeterminate { get; private set; }
     public bool IsRunning { get; private set; }
     public bool CanResume { get; private set; }
     public bool IsCompleted { get; private set; }
-    public bool IsPending => IsRunning || CanResume;
-    public string ActionLabel => IsRunning ? "暂停" : "继续";
+    public bool IsPending => IsVaultPending || IsRunning || CanResume;
+    internal bool CanClearRecord => !IsPending && !_storing;
+    public string ActionLabel => _phase is VaultPhase.Failed ? "重试" :
+        _phase is VaultPhase.Queued or VaultPhase.Writing || IsRunning ? "暂停" : "继续";
     public string ActionName => ActionLabel + "下载 " + FileName;
     public Visibility ActionVisibility => IsPending ? Visibility.Visible : Visibility.Collapsed;
-    public bool CanStore => IsCompleted && !_storing && !_stored && _completedIdentity.HasValue;
-    public Visibility StoreVisibility => IsCompleted && !_stored ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility CompletedVisibility => IsCompleted && !_originalRemoved ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility ToggleVisibility => (_phase is VaultPhase.Failed || IsPending) && _phase is not VaultPhase.Stopping ? Visibility.Visible : Visibility.Collapsed;
+    public bool CanStore => _staging == null && !_phase.HasValue && IsCompleted && !_storing && !_stored && _completedIdentity.HasValue;
+    public Visibility StoreVisibility => _staging == null && !_phase.HasValue && IsCompleted && !_stored ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility CompletedVisibility => _staging == null && !_phase.HasValue && IsCompleted && !_originalRemoved ? Visibility.Visible : Visibility.Collapsed;
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    internal BrowserDownloadItem(CoreWebView2DownloadOperation operation, string path, Action wakeOwner)
+    internal BrowserDownloadItem(CoreWebView2DownloadOperation operation, string path, Action wakeOwner,
+        string displayName, BrowserDownloadStaging? staging)
     {
         _operation = operation;
         _wakeOwner = wakeOwner;
         FilePath = path;
+        FileName = displayName;
+        _staging = staging;
         Update(operation, true);
     }
 
@@ -90,8 +97,9 @@ public sealed class BrowserDownloadItem : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new(string.Empty));
         try
         {
-            await VaultService.Instance.ImportDownloadAsync(FilePath, identity, _workspace, true, new Progress<double>(work.Report),
+            var saved = await VaultService.Instance.ImportDownloadAsync(FilePath, identity, _workspace, true, new Progress<double>(work.Report),
                 work.Token, removed => _originalRemoved = removed);
+            _vaultId = saved.Id;
             _stored = true;
             Status = _originalRemoved ? "已存入媒体库 · 原下载文件已粉碎" : "已存入媒体库 · 原件未能粉碎";
         }
@@ -109,6 +117,7 @@ public sealed class BrowserDownloadItem : INotifyPropertyChanged
 
     public void TogglePauseResume()
     {
+        if (_phase.HasValue) { ToggleVaultTransfer(); return; }
         if (_operation is not { } operation) return;
         if (IsRunning) operation.Pause();
         else if (CanResume) { _wakeOwner?.Invoke(); operation.Resume(); }
@@ -116,6 +125,7 @@ public sealed class BrowserDownloadItem : INotifyPropertyChanged
 
     public void Cancel()
     {
+        if (_phase.HasValue) { StopVaultTransfer("已取消"); return; }
         if (_operation is not { } operation) return;
         _wakeOwner?.Invoke();
         operation.Cancel();
@@ -125,6 +135,8 @@ public sealed class BrowserDownloadItem : INotifyPropertyChanged
     {
         _operation = null;
         _wakeOwner = null;
+        if (_phase.HasValue) return;
+        if (_staging != null && !_storing) _ = _staging.ReleaseAsync();
         if (!IsPending) return;
         IsRunning = CanResume = false;
         BrowserDownloads.RefreshPendingCount();

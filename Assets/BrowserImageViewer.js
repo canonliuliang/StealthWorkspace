@@ -1,6 +1,7 @@
 (function openImageViewer(startSource, animateEnabled, saveTicket) {
     'use strict';
     const rootId = 'stealth-image-viewer-7b54c4';
+    globalThis.__stealthFinishReaderClose?.();
     const existing = document.getElementById(rootId);
     if (existing) { existing.focus(); return { status: 'already-open' }; }
     if (!document.body || typeof HTMLDialogElement === 'undefined') return { status: 'unavailable' };
@@ -77,11 +78,11 @@
         window.scrollTo(scrollPosition.x, scrollPosition.y);
     };
     const lifetime = new AbortController();
-    const motion = animateEnabled !== false && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const animate = (node, frames, duration) => {
-        if (!motion || typeof node.animate !== 'function') return;
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    const animate = (node, frames, duration, exiting = false) => {
+        if (animateEnabled === false || reducedMotion.matches || typeof node.animate !== 'function') return;
         node.getAnimations().forEach(animation => animation.cancel());
-        node.animate(frames, { duration, easing: 'cubic-bezier(.16,1,.3,1)' });
+        return node.animate(frames, { duration, easing: exiting ? 'cubic-bezier(.7,0,1,.5)' : 'cubic-bezier(.1,.9,.2,1)' });
     };
     const listen = (element, name, action, options = {}) => element.addEventListener(name, action, { ...options, signal: lifetime.signal });
     const create = (tag, css, parent) => {
@@ -90,51 +91,91 @@
         if (parent) parent.append(node);
         return node;
     };
-    const dialog = create('dialog', 'all:initial;display:block;position:fixed;inset:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;box-sizing:border-box;border:0;padding:0;color:#f3f3f3;background:#181818;font:14px "Segoe UI",system-ui,sans-serif;color-scheme:dark;overflow:hidden;');
+    const dialog = create('dialog', 'all:initial;display:block;position:fixed;inset:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;box-sizing:border-box;border:0;padding:0;color:CanvasText;background:Canvas;font:14px "Segoe UI",system-ui,sans-serif;color-scheme:light dark;overflow:hidden;');
     dialog.id = rootId;
     dialog.tabIndex = -1;
     dialog.setAttribute('aria-label', '网页图片阅读器');
     const shadowHost = create('div', 'display:block;width:100%;height:100%;', dialog);
-    const shadow = shadowHost.attachShadow({ mode: 'open' });
-    const shell = create('div', 'height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;box-sizing:border-box;', shadow);
-    const bar = create('div', 'display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px 12px;border-bottom:1px solid #383838;background:#202020;box-sizing:border-box;', shell);
+    const shadow = shadowHost.attachShadow({ mode: 'closed' });
+    globalThis.__stealthReaderShadow = shadow;
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(`
+        :host {
+            --canvas: light-dark(#f3f6f5, #111918);
+            --surface: light-dark(#fafcfb, #17211f);
+            --text: light-dark(#18231f, #edf5f0);
+            --muted: light-dark(#4e6159, #b7c8c0);
+            --line: light-dark(#dee6e2, #34443e);
+            --brand: light-dark(#096f59, #78dcc5);
+            --hover: light-dark(#e1f2ec, #233f36);
+        }
+        button { font: inherit; line-height: 20px; color: inherit; background: transparent; border: 1px solid transparent;
+            border-radius: 8px; min-width: 36px; min-height: 36px; padding: 6px 10px; cursor: pointer; flex: none; box-sizing: border-box; }
+        button:hover:enabled { background: var(--hover); }
+        button[aria-pressed="true"] { color: var(--brand); border-color: var(--brand); }
+        :focus-visible { outline: 2px solid var(--brand); outline-offset: -3px; }
+        @media (forced-colors: active) {
+            :host { --canvas: Canvas; --surface: ButtonFace; --text: CanvasText; --muted: CanvasText; --line: ButtonText; --brand: Highlight; --hover: ButtonFace; }
+            button { border-color: ButtonText; }
+            button:disabled { color: GrayText; }
+            button[aria-pressed="true"] { border-color: Highlight; }
+        }
+    `);
+    shadow.adoptedStyleSheets = [sheet];
+    const shell = create('div', 'height:100%;color:var(--text);background:var(--canvas);display:grid;grid-template-rows:auto minmax(0,1fr) auto;box-sizing:border-box;', shadow);
+    const bar = create('div', 'display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--surface);box-sizing:border-box;', shell);
     const title = create('div', 'flex:1 1 130px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;padding:0 8px;', bar);
     title.textContent = '图片阅读';
     const button = (text, label, action, parent = bar) => {
-        const node = create('button', 'font:inherit;line-height:20px;color:inherit;background:transparent;border:1px solid transparent;border-radius:6px;min-width:36px;height:36px;padding:6px 10px;cursor:pointer;flex-shrink:0;box-sizing:border-box;outline:none;', parent);
+        const node = create('button', '', parent);
         node.type = 'button'; node.textContent = text; node.title = label; node.setAttribute('aria-label', label);
         listen(node, 'click', action);
-        listen(node, 'pointerenter', () => { if (!node.disabled) node.style.background = '#353535'; });
-        listen(node, 'pointerleave', () => node.style.background = 'transparent');
-        listen(node, 'focus', () => node.style.borderColor = '#8dc9ff');
-        listen(node, 'blur', () => node.style.borderColor = 'transparent');
         return node;
     };
-    const viewport = create('div', 'position:relative;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable both-edges;outline:none;', shell);
+    const viewport = create('div', 'position:relative;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable both-edges;', shell);
     viewport.tabIndex = 0;
     viewport.setAttribute('aria-label', '图片内容；左右键切换，滚动查看长图');
     const canvas = create('div', 'display:flex;min-height:100%;min-width:100%;width:max-content;align-items:flex-start;justify-content:center;box-sizing:border-box;padding:16px;', viewport);
-    const footer = create('div', 'display:flex;align-items:center;justify-content:center;gap:12px;padding:6px 12px;min-height:34px;border-top:1px solid #383838;background:#202020;box-sizing:border-box;', shell);
+    const frame = create('div', 'position:relative;flex:none;');
+    const footer = create('div', 'display:flex;align-items:center;justify-content:center;gap:12px;padding:6px 12px;min-height:34px;border-top:1px solid var(--line);background:var(--surface);box-sizing:border-box;', shell);
     const previous = button('‹', '上一张（左方向键）', () => move(-1), footer);
     previous.style.fontSize = '26px';
     const counter = create('span', 'min-width:75px;text-align:center;font-variant-numeric:tabular-nums;', footer);
     counter.setAttribute('aria-live', 'polite');
     const next = button('›', '下一张（右方向键）', () => move(1), footer);
     next.style.fontSize = '26px';
-    const status = create('span', 'max-width:45vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#b8b8b8;font-size:12px;', footer);
+    const status = create('span', 'max-width:45vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px;', footer);
     status.setAttribute('role', 'status');
 
     let index = pictures.findIndex(picture => picture.requested);
     if (index < 0) index = pictures.reduce((best, picture, at) => picture.visibleArea > pictures[best].visibleArea ? at : best, 0);
     let mode = 'fit', chosenMode = null, scale = 1, currentImage = null, displayedImage = null, disposed = false, drag = null;
+    let angle = 0, ownsFullScreen = false;
     const fit = button('适合窗口', '适合窗口（0）', () => setMode('fit'));
     const width = button('按宽度', '按窗口宽度阅读长图（W）', () => setMode('width'));
     button('−', '缩小（−）', () => zoom(1 / 1.25));
-    const zoomLabel = button('100%', '原始尺寸（1）', () => { chosenMode = mode = 'manual'; scale = 1; layout(); });
+    const zoomLabel = button('100%', '原始尺寸（1）', () => setMode('original'));
     zoomLabel.style.minWidth = '64px';
     button('+', '放大（+）', () => zoom(1.25));
+    button('旋转', '顺时针旋转 90°（R）', rotate);
+    const fullScreen = button('全屏', '切换全屏（F）', toggleFullScreen);
+    fullScreen.disabled = !document.fullscreenEnabled;
+    listen(document, 'fullscreenchange', () => {
+        if (!document.fullscreenElement) ownsFullScreen = false;
+        fullScreen.setAttribute('aria-pressed', String(!!document.fullscreenElement));
+    });
     const save = button('加密保存', '加密保存到媒体库', event => {
-        if (event.isTrusted && displayedImage === currentImage && saveTicket) window.chrome.webview.postMessage(saveTicket);
+        if (!event.isTrusted || !displayedImage || displayedImage !== currentImage || !saveTicket) return;
+        let preview = '';
+        try {
+            const canvas = document.createElement('canvas');
+            const scale = Math.min(1, 200 / Math.max(currentImage.naturalWidth, currentImage.naturalHeight));
+            canvas.width = Math.max(1, Math.round(currentImage.naturalWidth * scale));
+            canvas.height = Math.max(1, Math.round(currentImage.naturalHeight * scale));
+            canvas.getContext('2d').drawImage(currentImage, 0, 0, canvas.width, canvas.height);
+            preview = canvas.toDataURL('image/jpeg', .7).split(',')[1];
+        } catch { /* Cross-origin images still show their source in the native dialog. */ }
+        globalThis.stealthSaveImage(JSON.stringify({ ticket: saveTicket, url: pictures[index].source, preview }));
     });
     const close = button('×', '关闭阅读器（Esc）', closeViewer);
     close.style.fontSize = '24px';
@@ -143,16 +184,38 @@
     function layout() {
         if (!currentImage || !currentImage.naturalWidth || disposed) return;
         const availableWidth = Math.max(1, viewport.clientWidth - 32), availableHeight = Math.max(1, viewport.clientHeight - 32);
-        if (mode === 'fit') scale = Math.min(1, availableWidth / currentImage.naturalWidth, availableHeight / currentImage.naturalHeight);
-        else if (mode === 'width') scale = availableWidth / currentImage.naturalWidth;
-        if (mode === 'manual') scale = Math.max(.05, Math.min(8, scale));
+        const sideways = angle % 180 !== 0;
+        const pixelWidth = sideways ? currentImage.naturalHeight : currentImage.naturalWidth;
+        const pixelHeight = sideways ? currentImage.naturalWidth : currentImage.naturalHeight;
+        if (mode === 'fit') scale = Math.min(1, availableWidth / pixelWidth, availableHeight / pixelHeight);
+        else if (mode === 'width') scale = availableWidth / pixelWidth;
+        else if (mode === 'original') scale = 1;
+        frame.style.width = Math.round(pixelWidth * scale) + 'px';
+        frame.style.height = Math.round(pixelHeight * scale) + 'px';
         currentImage.style.width = Math.round(currentImage.naturalWidth * scale) + 'px';
         currentImage.style.height = Math.round(currentImage.naturalHeight * scale) + 'px';
-        canvas.style.alignItems = currentImage.naturalHeight * scale <= availableHeight ? 'center' : 'flex-start';
-        currentImage.style.cursor = currentImage.naturalWidth * scale > availableWidth || currentImage.naturalHeight * scale > availableHeight ? 'grab' : 'default';
+        currentImage.style.transform = 'translate(-50%, -50%) rotate(' + angle + 'deg)';
+        canvas.style.alignItems = pixelHeight * scale <= availableHeight ? 'center' : 'flex-start';
+        currentImage.style.cursor = pixelWidth * scale > availableWidth || pixelHeight * scale > availableHeight ? 'grab' : 'default';
         zoomLabel.textContent = Math.round(scale * 100) + '%';
         fit.setAttribute('aria-pressed', String(mode === 'fit')); width.setAttribute('aria-pressed', String(mode === 'width'));
-        fit.style.color = mode === 'fit' ? '#8dc9ff' : '#f3f3f3'; width.style.color = mode === 'width' ? '#8dc9ff' : '#f3f3f3';
+        zoomLabel.setAttribute('aria-pressed', String(mode === 'original'));
+    }
+    function rotate() {
+        if (!displayedImage || displayedImage !== currentImage) return;
+        angle = (angle + 90) % 360;
+        layout(); viewport.scrollTo(0, 0);
+    }
+    async function toggleFullScreen() {
+        if (!document.fullscreenEnabled) return;
+        try {
+            if (document.fullscreenElement) await document.exitFullscreen();
+            else {
+                await document.documentElement.requestFullscreen();
+                ownsFullScreen = true;
+                if (disposed && document.fullscreenElement) await document.exitFullscreen();
+            }
+        } catch { if (!disposed) status.textContent = '当前网页无法切换全屏'; }
     }
     function setMode(value) { chosenMode = mode = value; layout(); viewport.scrollTo(0, 0); }
     function zoom(multiplier) {
@@ -162,14 +225,14 @@
         chosenMode = mode = 'manual'; scale = Math.max(.05, Math.min(8, scale * multiplier)); layout();
         viewport.scrollTo(centerX * scale / oldScale - viewport.clientWidth / 2, centerY * scale / oldScale - viewport.clientHeight / 2);
     }
-    function render() {
+    function render(direction = 0) {
+        angle = 0;
         if (currentImage && currentImage !== displayedImage) releaseImage(currentImage);
         // Keep the previous decoded frame until the new one is ready. There are
         // at most two reader images, and no speculative network prefetching.
-        if (displayedImage) displayedImage.style.opacity = '.35';
-        else canvas.replaceChildren();
+        if (!displayedImage) canvas.replaceChildren();
         const picture = pictures[index];
-        const image = create('img', 'display:block;flex:none;max-width:none;max-height:none;object-fit:contain;user-select:none;');
+        const image = create('img', 'display:block;position:absolute;left:50%;top:50%;max-width:none;max-height:none;object-fit:contain;user-select:none;');
         currentImage = image; image.alt = picture.title || ('图片 ' + (index + 1)); image.draggable = false;
         image.decoding = 'async'; image.loading = 'eager'; image.referrerPolicy = picture.element?.referrerPolicy ?? 'no-referrer';
         if (picture.element?.crossOrigin != null) image.crossOrigin = picture.element.crossOrigin;
@@ -180,14 +243,15 @@
             try { await image.decode(); } catch { /* A loaded image may still be drawn. */ }
             if (image !== currentImage || disposed) return;
             if (displayedImage && displayedImage !== image) releaseImage(displayedImage);
-            displayedImage = image; canvas.replaceChildren(image);
+            displayedImage = image; frame.replaceChildren(image); canvas.replaceChildren(frame);
             enable(save, true);
             status.textContent = image.naturalWidth + ' × ' + image.naturalHeight;
             // Long strips should be readable on first open, not a miniature
             // column. An explicit user choice remains in force while switching.
             if (!chosenMode) mode = image.naturalHeight / image.naturalWidth >= 2 ? 'width' : 'fit';
             layout(); viewport.scrollTo(0, 0);
-            animate(image, [{ opacity: .75 }, { opacity: 1 }], 100);
+            animate(frame, [{ opacity: 0, transform: 'translateX(' + Math.sign(direction) * 12 + 'px)' },
+                { opacity: 1, transform: 'none' }], 167);
         };
         image.onerror = () => {
             if (image !== currentImage || disposed) return;
@@ -195,9 +259,9 @@
             displayedImage = null; canvas.replaceChildren();
             canvas.style.alignItems = 'center';
             const message = create('div', 'display:flex;flex-direction:column;align-items:center;gap:14px;padding:32px;text-align:center;', canvas);
-            create('span', 'color:#b8b8b8;', message).textContent = '此图片暂时无法显示';
-            const retry = button('重试', '重新加载此图片', render, message);
-            retry.style.borderColor = '#555';
+            create('span', 'color:var(--muted);', message).textContent = '此图片暂时无法显示';
+            const retry = button('重试', '重新加载此图片', () => render(), message);
+            retry.style.borderColor = 'var(--line)';
             status.textContent = '图片加载失败，可重试或切换其他图片';
         };
         status.textContent = '正在加载第 ' + (index + 1) + ' 张图片…';
@@ -205,48 +269,64 @@
         counter.textContent = (index + 1) + ' / ' + pictures.length;
         title.textContent = picture.title || '图片阅读'; title.title = picture.title;
         enable(previous, index > 0); enable(next, index < pictures.length - 1);
-        image.src = (picture.element && resolveImageSource(picture.element)) || picture.source;
+        image.src = picture.source;
         viewport.scrollTo(0, 0);
         if (image.complete && image.naturalWidth) image.onload();
     }
     function releaseImage(image) { image.onload = image.onerror = null; image.getAnimations().forEach(animation => animation.cancel()); image.removeAttribute('src'); }
-    function move(offset) { const target = Math.max(0, Math.min(pictures.length - 1, index + offset)); if (target !== index) { index = target; render(); } }
+    function move(offset) { const target = Math.max(0, Math.min(pictures.length - 1, index + offset)); if (target !== index) { index = target; render(offset); } }
     function closeViewer() {
         if (disposed) return; disposed = true;
         lifetime.abort(); resize.disconnect();
-        if (currentImage) releaseImage(currentImage);
-        if (displayedImage && displayedImage !== currentImage) releaseImage(displayedImage);
-        dialog.close(); dialog.remove(); restorePageScroll();
-        if (previousFocus?.isConnected && typeof previousFocus.focus === 'function') previousFocus.focus({ preventScroll: true });
+        if (ownsFullScreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        const finish = () => {
+            if (!dialog.isConnected) return;
+            if (currentImage) releaseImage(currentImage);
+            if (displayedImage && displayedImage !== currentImage) releaseImage(displayedImage);
+            delete globalThis.__stealthReaderShadow;
+            delete globalThis.__stealthFinishReaderClose;
+            dialog.close(); dialog.remove(); restorePageScroll();
+            if (previousFocus?.isConnected) previousFocus.focus?.({ preventScroll: true });
+        };
+        globalThis.__stealthFinishReaderClose = finish;
+        const exit = animate(shadowHost, [{ opacity: getComputedStyle(shadowHost).opacity, transform: getComputedStyle(shadowHost).transform },
+            { opacity: 0, transform: 'translateY(6px)' }], 100, true);
+        if (exit) exit.finished.then(finish, finish);
+        else finish();
     }
     listen(dialog, 'cancel', event => { event.preventDefault(); closeViewer(); });
     listen(dialog, 'keydown', event => {
         if (event.ctrlKey || event.altKey || event.metaKey) return;
         let handled = true;
         switch (event.key) {
-            case 'ArrowLeft': move(-1); break;
-            case 'ArrowRight': move(1); break;
-            case 'Home': index = 0; render(); break;
-            case 'End': index = pictures.length - 1; render(); break;
+            case 'PageUp': case 'ArrowLeft': move(-1); break;
+            case 'PageDown': case 'ArrowRight': move(1); break;
+            case 'Home': move(-index); break;
+            case 'End': move(pictures.length - 1 - index); break;
             case '+': case '=': zoom(1.25); break;
             case '-': zoom(1 / 1.25); break;
             case '0': setMode('fit'); break;
-            case '1': chosenMode = mode = 'manual'; scale = 1; layout(); break;
+            case '1': setMode('original'); break;
             case 'w': case 'W': setMode('width'); break;
-            case 'Escape': closeViewer(); break;
+            case 'r': case 'R': rotate(); break;
+            case 'f': case 'F': toggleFullScreen(); break;
+            case 'Escape':
+                if (ownsFullScreen && document.fullscreenElement) toggleFullScreen();
+                else closeViewer();
+                break;
             case 'ArrowDown': viewport.scrollBy(0, 48); break;
             case 'ArrowUp': viewport.scrollBy(0, -48); break;
-            case 'PageDown': viewport.scrollBy(0, viewport.clientHeight * .9); break;
-            case 'PageUp': viewport.scrollBy(0, -viewport.clientHeight * .9); break;
             case ' ':
-                if (event.composedPath()[0] instanceof HTMLButtonElement) handled = false;
+                // From the dialog, a key pressed inside the closed shadow root
+                // is retargeted to its host. Let the focused toolbar button activate.
+                if (shadow.activeElement instanceof HTMLButtonElement) handled = false;
                 else viewport.scrollBy(0, viewport.clientHeight * .9 * (event.shiftKey ? -1 : 1));
                 break;
             default: handled = false;
         }
         if (handled) { event.preventDefault(); event.stopImmediatePropagation(); }
     }, { capture: true });
-    listen(viewport, 'dblclick', () => { if (mode === 'fit') { chosenMode = mode = 'manual'; scale = 1; layout(); } else setMode('fit'); });
+    listen(viewport, 'dblclick', () => setMode(mode === 'original' ? 'fit' : 'original'));
     listen(viewport, 'wheel', event => { if (!event.ctrlKey) return; event.preventDefault(); zoom(event.deltaY < 0 ? 1.1 : 1 / 1.1); }, { passive: false });
     listen(viewport, 'pointerdown', event => {
         if (event.button !== 0 || event.pointerType !== 'mouse' || event.target !== displayedImage ||
@@ -268,6 +348,6 @@
     document.body.append(dialog);
     try { dialog.showModal(); } catch { lifetime.abort(); dialog.remove(); restorePageScroll(); return { status: 'unavailable' }; }
     resize.observe(viewport); render(); viewport.focus({ preventScroll: true });
-    animate(shadowHost, [{ opacity: .7, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], 140);
+    animate(shadowHost, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], 167);
     return { status: 'opened', count: pictures.length, index };
 })

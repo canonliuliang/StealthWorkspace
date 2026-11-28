@@ -14,7 +14,7 @@ internal static class BrowserAddressSelfTest
         File.WriteAllBytes(path, ProtectedData.Protect(Encoding.UTF8.GetBytes("""
             {"BrowserFirstExperience":true,"Bookmarks":[{"Title":"Personal title","Url":"https://example.test/Case"}]}
             """), null, DataProtectionScope.CurrentUser));
-        var settings = new SettingsService(root, null);
+        var settings = SelfTest.OpenFixtureSettings(root, null);
         const string shared = "https://example.test/Case";
         var personal = settings.PersonalBookmarkSession;
         report(settings.CurrentBookmarks.Single().Title == "Personal title" && settings.IsBookmarked(shared),
@@ -51,11 +51,11 @@ internal static class BrowserAddressSelfTest
         };
         bool imported = settings.ImportBookmarks(incoming, out int count) && count == 2;
         report(imported && settings.ImportBookmarks(incoming, out int again) && again == 0 &&
-            new SettingsService(root, null).CurrentBookmarks.Select(b => b.Title).SequenceEqual(["Path case", "IDN", "Personal title"]),
+            SelfTest.OpenFixtureSettings(root, null).CurrentBookmarks.Select(b => b.Title).SequenceEqual(["Path case", "IDN", "Personal title"]),
             "Bookmark import preserves order and URL identity, skips credentials, and is idempotent on disk", "");
 
         var pending = new[] { new BookmarkItem { Url = "https://pending.invalid/" } };
-        using (var held = new FileStream(path + ".tmp", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        using (var held = new FileStream(Path.Combine(root, "system_catalog.dat.tmp"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
             report(!settings.ImportBookmarks(pending, out int saved) && saved == 0 && !settings.IsBookmarked(pending[0].Url),
                 "Failed batch import rolls back both settings and membership", "");
         try
@@ -70,7 +70,7 @@ internal static class BrowserAddressSelfTest
         Parallel.Invoke(
             () => settings.ImportBookmarks([new BookmarkItem { Url = "https://race-a.invalid/" }], out _),
             () => settings.ImportBookmarks([new BookmarkItem { Url = "https://race-b.invalid/" }], out _));
-        var persisted = new SettingsService(root, null);
+        var persisted = SelfTest.OpenFixtureSettings(root, null);
         report(persisted.IsBookmarked("https://race-a.invalid/") && persisted.IsBookmarked("https://race-b.invalid/"),
             "Concurrent bookmark imports retain both committed batches", "");
 

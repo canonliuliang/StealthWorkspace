@@ -10,14 +10,17 @@ public sealed partial class PlayerPage
 {
     private int _imagePixelWidth;
     private int _imagePixelHeight;
-    private bool _imageWidthMode;
-    private bool? _preferredWidthMode;
+    private enum ImageLayoutMode { Window, Width, Original }
+    private ImageLayoutMode _imageLayout;
+    private ImageLayoutMode? _preferredImageLayout;
+    private uint _originalPixelWidth;
+    private double _displayScale;
     private bool _updatingImageLayout;
     private uint? _imageDragPointer;
     private Point _imageDragStart;
     private double _imageDragHorizontal;
     private double _imageDragVertical;
-    internal bool IsWidthReading => _imageWidthMode && ImageContainer.ScrollableHeight > 0;
+    internal bool IsWidthReading => _imageLayout == ImageLayoutMode.Width && ImageContainer.ScrollableHeight > 0;
     internal double ImageDisplayedWidth => ImageBounds.ActualWidth;
     internal double ImageViewportWidth => ImageContainer.ViewportWidth;
     internal (int Width, int Height) ImageDecodedSize => (_imagePixelWidth, _imagePixelHeight);
@@ -31,11 +34,14 @@ public sealed partial class PlayerPage
         ApplyImageLayout(resetViewport: true);
     }
 
-    internal void FitImageToWindow()
+    internal void FitImageToWindow() => SetImageLayout(ImageLayoutMode.Window);
+    internal void FitImageToWidth() => SetImageLayout(ImageLayoutMode.Width);
+    private void ImageOriginal_Click(object sender, RoutedEventArgs e) => SetImageLayout(ImageLayoutMode.Original);
+
+    private void SetImageLayout(ImageLayoutMode mode)
     {
-        if (!IsImageReady) return;
-        _imageWidthMode = false;
-        _preferredWidthMode = false;
+        if (!CanUseControls || !IsImageReady) return;
+        _preferredImageLayout = _imageLayout = mode;
         ApplyImageLayout(resetViewport: true);
     }
 
@@ -54,14 +60,18 @@ public sealed partial class PlayerPage
             int pixelWidth = sideways ? _imagePixelHeight : _imagePixelWidth;
             int pixelHeight = sideways ? _imagePixelWidth : _imagePixelHeight;
             double scale = (viewportWidth - 24) / pixelWidth;
-            if (!_imageWidthMode) scale = Math.Min(scale, (viewportHeight - 24) / pixelHeight);
+            double originalScale = (double)_originalPixelWidth / _imagePixelWidth;
+            if (_imageLayout == ImageLayoutMode.Window)
+                scale = Math.Min(originalScale, Math.Min(scale, (viewportHeight - 24) / pixelHeight));
+            else if (_imageLayout == ImageLayoutMode.Original) scale = originalScale;
+            _displayScale = scale / originalScale;
             double width = pixelWidth * scale;
             double height = pixelHeight * scale;
-            ImageStage.Width = viewportWidth;
+            ImageStage.Width = Math.Max(viewportWidth, width + 24);
             ImageStage.Height = Math.Max(viewportHeight, height + 24);
             ImageBounds.Width = width;
             ImageBounds.Height = height;
-            ImageBounds.VerticalAlignment = _imageWidthMode ? VerticalAlignment.Top : VerticalAlignment.Center;
+            ImageBounds.VerticalAlignment = height + 24 > viewportHeight ? VerticalAlignment.Top : VerticalAlignment.Center;
             ImageViewer.Width = _imagePixelWidth * scale;
             ImageViewer.Height = _imagePixelHeight * scale;
             Canvas.SetLeft(ImageViewer, (width - ImageViewer.Width) / 2);
@@ -84,15 +94,21 @@ public sealed partial class PlayerPage
     private void UpdateImageZoomLabel()
     {
         if (ImageZoomResetButton == null) return;
-        string label = ImageContainer.ZoomFactor < 1.01f ? (_imageWidthMode ? "宽度" : "适应") : $"{ImageContainer.ZoomFactor:0.##}×";
+        string label = $"{_displayScale * ImageContainer.ZoomFactor:P0}";
         if (!Equals(ImageZoomResetButton.Content, label)) ImageZoomResetButton.Content = label;
     }
 
     private void ImageLayout_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (!IsImageReady) return;
+        if (!CanUseControls || !IsImageReady) return;
         args.Handled = true;
-        if (sender.Key == VirtualKey.W) FitImageToWidth(); else FitImageToWindow();
+        switch (sender.Key)
+        {
+            case VirtualKey.W: FitImageToWidth(); break;
+            case VirtualKey.Number1: SetImageLayout(ImageLayoutMode.Original); break;
+            case VirtualKey.R: RotateImage(); break;
+            default: FitImageToWindow(); break;
+        }
     }
 
     private void ImageViewer_PointerPressed(object sender, PointerRoutedEventArgs args)

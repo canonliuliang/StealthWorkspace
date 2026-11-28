@@ -1,5 +1,33 @@
 # 验证范围
 
+## 网页加密收藏 · 本机开发版
+
+单张图片可以从网页右键菜单收藏。地址栏右侧的「选择网页资源」会在网页旁打开收藏栏，窄窗口会把它放在网页下方。浏览时可以继续滚动、看大图、筛选和勾选。保存后可查看整批文件，也可以为这批文件命名，日后从加密媒体库重新打开。
+
+### 产品与技术取舍
+
+- IDM 的浏览器菜单适合已经指向具体文件的人。Ghost Downloader 按标签汇总资源事件。用户在项目中还提出了先预览再提交、减少手动选目录的需求。这里保留单图捷径和批量选择两个入口，只有打开面板或点保存时才分析页面。[IDM 下载入口](https://www.internetdownloadmanager.com/support/starting_base.html) · [Ghost 浏览器扩展实现](https://github.com/XiaoYouChR/Ghost-Downloader-3/blob/main/browser_extension/app/src/background/resource-bridge.ts) · [批量预览反馈](https://github.com/XiaoYouChR/Ghost-Downloader-3/issues/964) · [自动整理反馈](https://github.com/XiaoYouChR/Ghost-Downloader-3/issues/1183)
+- Ghost 的媒体嗅探和批量图片工具提供了两种实际用法。本应用将图片、直链音视频和文档放入同一选择面板，沿用浏览器的权限和保险库的文件分类。[Ghost 媒体嗅探文档](https://gd.xychr.com/docs/features/media-sniffing/) · [Ghost 批量图片文档](https://gd.xychr.com/docs/features/batch-images/)
+- 资源选择在已有 WebView2 会话内读取。页面声明的原图、响应式候选、已显示图片有明确的尝试顺序。文件说明页只读取可验证的原始文件链接。应用自行实现了资源选择与队列，沿用项目已有的 HTML 解析器与保险库，未引入 Ghost 的 GPL-3.0 实现或扩展运行时。[Ghost 扩展术语与组件](https://github.com/XiaoYouChR/Ghost-Downloader-3/blob/main/browser_extension/GLOSSARY.md) · [项目许可证](https://github.com/XiaoYouChR/Ghost-Downloader-3/blob/main/LICENSE)
+- 网页收藏把内容送入分块加密写入器。网站发起的原生附件沿用 WebView2 下载操作，以保留网站的提交与登录语义。该接口需要一个本机路径，暂存文件在接收期间含明文。详情包括异常退出后的清理、来源记录偏好和普通下载文件夹模式。[微软下载事件接口](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/winrt/microsoft_web_webview2_core/corewebview2downloadstartingeventargs?view=webview2-winrt-1.0.4078.44) · [下载隐私说明](PRIVACY.md)
+
+### 实机覆盖
+
+| 场景 | 检查内容 |
+| --- | --- |
+| 边浏览边挑选 | 在原生窗口按格式和尺寸筛选、按面积排序，打开大图并核对服务器收到的请求。加载下一批内容、移除已勾选的页面节点、刷新或切换「只看已选」后，逐一核对实际保存的文件。 |
+| 批次和收藏集 | 同一批 12 项首次得到新存 8、已有 3、失败 1。点击「仅重试失败项」后新存增至 9，只有临时失败的请求重新发出。通过「查看这批收藏」打开去重后的文件，从媒体库保存为命名收藏集。核心检查覆盖收藏集合并、空间隔离及重新解锁、备份恢复。 |
+| 下载权限动态变化 | 真实 WebView2 内，网页自行读取无后缀 WAV 后可识别并收藏。给播放器加上禁止下载声明后，先前选中的资源会在再次发送请求前停止。Edge 测试另外验证了接收过程中新增限制会终止导入，以及关闭侧栏后的回调数为零。 |
+| 公开网页 | W3C 的 PNG 可收藏。Wikimedia Commons 山景分类实际发现 195 项，从文件说明页取得 4032 × 2636 的原图，在加密媒体库打开约 9.2 MB 的 JPEG。[公开样本文件页](https://commons.wikimedia.org/wiki/File:01_Calanche_Piana.jpg) |
+| 选择与大批量 | 实际鼠标逐张勾选与取消，跨筛选、刷新后核对选中项。320 个不同文件全部入库，对比全部内容指纹，并解密抽查首、中、末三份文件。长页面从 4,300 个链接中按设定上限列出 4,096 项，扫描期间没有下载这些文件。 |
+| 内容与故障 | PNG、JPEG、GIF、WebP、SVG、内嵌图片、CSS 背景、多块文档和以通用二进制类型发送的 PCM WAV。验证原图拒绝后的回退、返回登录页、跨域拒绝、临时服务错误、暂停、重试、取消、重复内容和单页应用路由切换。 |
+| 原生附件 | 从带 HttpOnly 登录的表单提交后成功取得附件。页面连续生成第二个下载时，按浏览器实际显示的提示允许本次请求，核对空文件的内容、长度、来源和暂存清理。 |
+| 后续管理 | 逐字节验证加密收藏，核对下载目录和来源偏好，从完成记录打开文件，经媒体库确认删除整批测试项。打开 4032 × 2636 的 Commons 原图及一张 6000 × 4000 测试图后，通过 Windows 关闭窗口，检查解密流释放、锁库和浏览器清理。跨进程重开、退出账号、单站清除和空间隔离另有独立验证。 |
+
+本机 Windows ARM64 本轮 Debug 和独立优化构建的核心检查均为 352 项通过、0 项失败。两项旧版兼容用例验证了未设置第二空间的历史索引可以正常显示密码页，并能用原密码读取相同的媒体内容。另有两项盘符别名测试因系统无法提供 `SUBST` 映射而跳过。本轮原生验收中，320 份不同内容在约 11 秒内写入加密库，所有内容指纹匹配。Edge 长页用例在 186 毫秒内从 4,300 项中列出设定上限 4,096 项，服务器未收到这些文件的下载请求。此前的完整浏览器回归覆盖了标签休眠、弹窗、图片阅读器、下载快捷键、普通下载暂停与继续、关标签后的文件完整性及进程恢复。
+
+在项目目录运行 `dotnet build`，将生成的 Debug 应用目录传给 `tools/Test-UI.ps1 -Mode Resources -AppDirectory <Debug 应用目录>`，即可用隔离数据重跑原生验收。`DownloadCompatibility` 模式检查右键收藏、阅读器确认和可选下载文件夹，`ViewerClose` 模式检查在查看大图时关窗。使用 `node tools/Test-BrowserResources.mjs` 重跑 Edge 页面用例，附加 `--live-commons` 检查公开样本。[核心测试入口](../tools/Test-Core.ps1) · [登录保留测试入口](../tools/Test-LoginRetention.mjs)
+
 ## R16.1 第二次预览维护更新
 
 **2026-11-21 08:40:13 UTC** 公开 Windows ARM64 和 x64 未签名便携预览包。维护标签指向合并提交 `f079ca2dc9dd64fc292350c5876688fe1a16230f`。官网、个人站软件下载页、更新公告和 RSS 均已核对为本次版本。[GitHub Release](https://github.com/canonliuliang/StealthWorkspace/releases/tag/v2026.11.21-r16.1-preview.2.1) · [维护 PR #10](https://github.com/canonliuliang/StealthWorkspace/pull/10) · [官网](https://canonliuliang.github.io/StealthWorkspace/) · [软件页](https://liu-digital-space.pages.dev/work/stealthworkspace/) · [公告](https://liu-digital-space.pages.dev/updates/#stealth-r16-1-preview-2-1) · [RSS](https://liu-digital-space.pages.dev/feed.xml)

@@ -65,6 +65,7 @@ public static partial class BrowserProfileManager
         internal readonly CancellationTokenSource Lifetime = new();
         internal readonly TaskCompletionSource<bool> ControllerReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource<bool> UserTabsClosed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource<bool> HistoryCleared = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly Task<bool> Completion;
 
         internal HistoryFinalizer(CoreWebView2Environment environment) =>
@@ -97,7 +98,12 @@ public static partial class BrowserProfileManager
         PendingAccountCleanup[directory] = work;
         try
         {
-            return await work.WaitAsync(TimeSpan.FromSeconds(12)).ConfigureAwait(false);
+            // Disk cache removal is a second native operation. Grant it its own
+            // bounded wait only when the browser actually finished clearing visits.
+            var first = await Task.WhenAny(work, finalizer.HistoryCleared.Task)
+                .WaitAsync(TimeSpan.FromSeconds(12)).ConfigureAwait(false);
+            return first == work ? await work.ConfigureAwait(false) :
+                await work.WaitAsync(TimeSpan.FromSeconds(12)).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -173,6 +179,7 @@ public static partial class BrowserProfileManager
                 var clear = profile.ClearBrowsingDataAsync(VisitAndDownloadHistory);
                 nativeWork = clear;
                 await clear;
+                finalizer.HistoryCleared.TrySetResult(true);
                 if (SmokeTest.Enabled) SmokeTest.Report("history cleanup: native visit and download records cleared");
                 token.ThrowIfCancellationRequested();
                 clear = profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache);

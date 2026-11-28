@@ -23,7 +23,7 @@ public static partial class BrowserProfileManager
     private const int ShutdownWaitRounds = 20;
     private const int ShutdownWaitRoundMs = 100;
 
-    private static readonly TimeSpan StaleProfileAge = TimeSpan.FromHours(24);
+    private static readonly TimeSpan StaleProfileAge = TimeSpan.FromMinutes(2);
     private static readonly SemaphoreSlim EnvironmentCreationLock = new(1, 1);
     private static readonly SemaphoreSlim ShutdownLock = new(1, 1);
     private static readonly object PendingDeletionGate = new();
@@ -332,12 +332,15 @@ public static partial class BrowserProfileManager
     }
 
     /// <summary>
-    /// Startup cleanup: removes only stale (older than 24 hours)
+    /// Startup cleanup: removes only stale (older than two minutes)
     /// <c>Stealth_WebProfile_*</c> directories. Never touches the current process
     /// directory, the temp root, or any live/young directory.
     /// </summary>
-    public static void SweepStaleProfiles()
+    public static void SweepStaleProfiles() => SweepStaleProfiles(recheckRecent: true);
+
+    private static void SweepStaleProfiles(bool recheckRecent)
     {
+        bool recent = false;
         try
         {
             string? currentDirectory = _sharedUserDataDirectory;
@@ -362,6 +365,7 @@ public static partial class BrowserProfileManager
 
                         if (DateTime.UtcNow - info.LastWriteTimeUtc < StaleProfileAge)
                         {
+                            if (recheckRecent && File.Exists(Path.Combine(candidate, OwnerMarkerName))) recent = true;
                             kept++;
                             continue;
                         }
@@ -383,13 +387,20 @@ public static partial class BrowserProfileManager
 
             if (removed > 0 || kept > 0)
             {
-                AppLog.Info($"SweepStaleProfiles: 清理 {removed} 个超过 24 小时的陈旧目录，保留 {kept} 个");
+                AppLog.Info($"SweepStaleProfiles: 清理 {removed} 个超过 2 分钟的陈旧目录，保留 {kept} 个");
             }
         }
         catch (Exception ex)
         {
             AppLog.Error("SweepStaleProfiles failed", ex);
         }
+        if (recent) _ = RecheckRecentProfilesAsync();
+    }
+
+    private static async Task RecheckRecentProfilesAsync()
+    {
+        await Task.Delay(StaleProfileAge).ConfigureAwait(false);
+        SweepStaleProfiles(recheckRecent: false);
     }
 
     internal static bool TryDeleteAbandonedProfile(string candidate, string expectedRoot)

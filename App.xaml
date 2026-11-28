@@ -69,15 +69,34 @@
             <Color x:Key="SystemAccentColorDark2">#075B49</Color>
             <Color x:Key="SystemAccentColorDark3">#064536</Color>
 
+            <x:Double x:Key="SpaceXS">4</x:Double>
+            <x:Double x:Key="SpaceS">8</x:Double>
+            <x:Double x:Key="SpaceM">12</x:Double>
+            <x:Double x:Key="SpaceL">16</x:Double>
+            <x:Double x:Key="SpaceXL">24</x:Double>
+            <x:Double x:Key="SpaceXXL">32</x:Double>
+            <x:Double x:Key="TypeCaption">12</x:Double>
+            <x:Double x:Key="TypeBody">14</x:Double>
+            <x:Double x:Key="TypeSubtitle">20</x:Double>
+            <x:Double x:Key="TypeTitle">28</x:Double>
             <CornerRadius x:Key="ControlCornerRadius">8</CornerRadius>
             <CornerRadius x:Key="OverlayCornerRadius">12</CornerRadius>
+            <CornerRadius x:Key="BadgeCornerRadius">4</CornerRadius>
+            <Thickness x:Key="WorkspacePagePadding">24</Thickness>
+            <Thickness x:Key="WorkspaceNarrowPadding">16</Thickness>
+            <x:Double x:Key="WorkspaceContentMaxWidth">960</x:Double>
+            <x:Double x:Key="ToolbarIconSize">14</x:Double>
+            <x:Double x:Key="AuxiliaryIconSize">12</x:Double>
+            <Style x:Key="DestructiveButtonStyle" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+            </Style>
             <Style x:Key="StealthPageTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}">
-                <Setter Property="FontSize" Value="28" />
+                <Setter Property="FontSize" Value="{StaticResource TypeTitle}" />
                 <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
             <Style x:Key="StealthCaptionStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
-                <Setter Property="FontSize" Value="13" />
+                <Setter Property="FontSize" Value="{StaticResource TypeCaption}" />
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
                 <Setter Property="TextWrapping" Value="Wrap" />
             </Style>

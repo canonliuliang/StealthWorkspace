@@ -11,10 +11,13 @@ if (!$PublishDirectory) {
 }
 $runRoot = Join-Path $projectRoot ('artifacts\local-update-' + [guid]::NewGuid().ToString('N'))
 if (!$CandidateDirectory) {
-    $package = Join-Path $runRoot 'package'
-    $project = [xml][IO.File]::ReadAllText((Join-Path $projectRoot 'StealthWorkspace.csproj'))
-    $version = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
-    & (Join-Path $PSScriptRoot 'Build-Release.ps1') -Runtime "win-$architecture" -Version $version -OutputDirectory $package
+    $policy = Get-Content -LiteralPath (Join-Path $projectRoot 'version.json') -Raw | ConvertFrom-Json
+    if ($policy.releaseStatus -eq 'published') {
+        & (Join-Path $PSScriptRoot 'Sync-PublicVersion.ps1') -Version $policy.productVersion -Commit $policy.latestPublicRelease.baselineCommit -RepairVerified
+        return
+    }
+    $package = Join-Path $projectRoot "artifacts/local-builds/$($policy.productVersion)/win-$architecture"
+    & (Join-Path $PSScriptRoot 'Build-Release.ps1') -Runtime "win-$architecture" -OutputDirectory $package
     $CandidateDirectory = Join-Path $package 'app'
 }
 $candidateRoot = (Resolve-Path -LiteralPath $CandidateDirectory).Path.TrimEnd('\')
@@ -34,7 +37,18 @@ if ($candidateRoot.Equals($publishRoot, [StringComparison]::OrdinalIgnoreCase) -
 # copy must not load a mixture of old and new DLLs. Diagnostic instances have
 # distinct leases, as defined in Services/SingleInstance.cs.
 $createdLease = $false
-$updateLease = [Threading.Mutex]::new($true, 'Local\StealthWorkspace.Instance.v1', [ref]$createdLease)
+if ('System.Threading.NamedWaitHandleOptions' -as [type]) {
+    $scope = [Threading.NamedWaitHandleOptions]::new()
+    $scope.CurrentUserOnly = $scope.CurrentSessionOnly = $true
+    $updateLease = [Threading.Mutex]::new($true, 'Local\StealthWorkspace.Instance.v1', $scope, [ref]$createdLease)
+} else {
+    $userSid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl = [Security.AccessControl.MutexSecurity]::new()
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.SetOwner($userSid)
+    $acl.AddAccessRule([Security.AccessControl.MutexAccessRule]::new($userSid, 'FullControl', 'Allow'))
+    $updateLease = [Threading.Mutex]::new($true, 'Local\StealthWorkspace.Instance.v1', [ref]$createdLease, $acl)
+}
 if (!$createdLease) {
     $updateLease.Dispose()
     throw 'The app is running or another update owns its lease. Close the installed window normally before updating.'

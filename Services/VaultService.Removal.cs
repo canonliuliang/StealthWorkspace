@@ -19,13 +19,56 @@ public partial class VaultService
         public List<string> Files { get; set; } = new();
     }
 
+    private static readonly byte[] JournalMagic = "SWJ3"u8.ToArray();
+    private static bool JournalIsSealed(string path)
+    {
+        using var stream = File.OpenRead(path);
+        Span<byte> magic = stackalloc byte[4];
+        return stream.Read(magic) == 4 && magic.SequenceEqual(JournalMagic);
+    }
+
+    private byte[] ProtectJournal(byte[] plain, bool reset = false, VaultConfig? owner = null)
+    {
+        try
+        {
+            owner ??= _config;
+            if (reset || owner?.Envelope == null) return ProtectedData.Protect(plain, null, DataProtectionScope.CurrentUser);
+            byte[] key = Convert.FromHexString(owner.RecoveryKey ?? throw new InvalidOperationException("保险箱已锁定。"));
+            try
+            {
+                byte[] frame = new byte[32 + plain.Length];
+                JournalMagic.CopyTo(frame, 0);
+                RandomNumberGenerator.Fill(frame.AsSpan(4, 12));
+                using var aes = new AesGcm(key, 16);
+                aes.Encrypt(frame.AsSpan(4, 12), plain, frame.AsSpan(32), frame.AsSpan(16, 16), JournalMagic);
+                return frame;
+            }
+            finally { CryptographicOperations.ZeroMemory(key); }
+        }
+        finally { CryptographicOperations.ZeroMemory(plain); }
+    }
+
+    private byte[] OpenJournal(byte[] frame)
+    {
+        if (!frame.AsSpan().StartsWith(JournalMagic)) return ProtectedData.Unprotect(frame, null, DataProtectionScope.CurrentUser);
+        byte[] key = Convert.FromHexString(_config?.RecoveryKey ?? throw new InvalidOperationException("请解锁后恢复操作。"));
+        try
+        {
+            using var aes = new AesGcm(key, 16);
+            byte[] plain = new byte[frame.Length - 32];
+            aes.Decrypt(frame.AsSpan(4, 12), frame.AsSpan(32), frame.AsSpan(16, 16), plain, JournalMagic);
+            return plain;
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
     private RemovalJournal ReadRemovalJournal()
     {
-        byte[] plain = ProtectedData.Unprotect(File.ReadAllBytes(RemovalJournalPath), null, DataProtectionScope.CurrentUser);
+        byte[] plain = OpenJournal(File.ReadAllBytes(RemovalJournalPath));
         try
         {
             var journal = JsonSerializer.Deserialize<RemovalJournal>(plain);
-            if (journal == null || journal.Version != 1 || journal.Operation is not ("real-item" or "decoy-item" or "clear-decoy" or "reset")
+            if (journal == null || journal.Version is not (1 or 2) || journal.Operation is not ("real-item" or "decoy-item" or "clear-decoy" or "reset")
                 || journal.Files == null || journal.Files.Any(name => !IsSafeFileName(name))
                 || journal.Files.Distinct(StringComparer.OrdinalIgnoreCase).Count() != journal.Files.Count)
                 throw new InvalidDataException("删除恢复记录无效，现有文件已保留。");
@@ -39,7 +82,7 @@ public partial class VaultService
         byte[] plain = JsonSerializer.SerializeToUtf8Bytes(journal);
         try
         {
-            byte[] cipher = ProtectedData.Protect(plain, null, DataProtectionScope.CurrentUser);
+            byte[] cipher = ProtectJournal(plain, journal.Operation == "reset");
             string temporary = RemovalJournalPath + ".tmp";
             using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
             {
@@ -91,8 +134,8 @@ public partial class VaultService
         }
         RemovalJournal journal;
         lock (_sync)
-            journal = new RemovalJournal { Operation = operation, Files = files,
-                RealHashHex = _config!.RealHashHex, DecoyHashHex = _config.DecoyHashHex };
+            journal = new RemovalJournal { Version = 2, Operation = operation, Files = files,
+                RealHashHex = _config!.RealSaltHex, DecoyHashHex = _config.DecoySaltHex };
         ValidateRemovalJournal(journal);
         WriteRemovalJournal(journal);
         return journal;
@@ -103,14 +146,15 @@ public partial class VaultService
         lock (_sync)
         {
             if (_corrupted || _config == null || journal.Operation == "reset"
-                || !IsHexHash(journal.RealHashHex) || journal.RealHashHex != _config.RealHashHex)
+                || journal.RealHashHex != (journal.Version == 2 ? _config.RealSaltHex : _config.RealHashHex))
                 throw new InvalidDataException("删除记录与当前保险箱状态不一致，原文件已保留。");
             bool decoy = journal.Operation != "real-item";
+            if (_config.Envelope != null && (!_isUnlocked || _isDecoyMode && !decoy)) throw new InvalidDataException("请在原空间中恢复删除操作。");
             var references = new HashSet<string>((decoy ? _config.DecoyItems : _config.Items).Select(item => item.StoredFileName), StringComparer.OrdinalIgnoreCase);
             if ((decoy ? _config.Items : _config.DecoyItems).Any(item => journal.Files.Contains(item.StoredFileName, StringComparer.OrdinalIgnoreCase)))
                 throw new InvalidDataException("删除记录与另一个保险箱空间的媒体冲突。");
             bool allGone = journal.Files.All(name => IsDefinitelyMissing(Path.Combine(_mediaFolder, name)));
-            if (decoy && journal.DecoyHashHex != _config.DecoyHashHex
+            if (decoy && journal.DecoyHashHex != (journal.Version == 2 ? _config.DecoySaltHex : _config.DecoyHashHex)
                 && !(journal.Operation == "clear-decoy" && allGone && _config.DecoyItems.Count == 0 && _config.DecoyHashHex.Length == 0))
                 throw new InvalidDataException("诱饵空间已改变，删除记录未执行。");
             if (journal.Files.Any(name => !IsSafeFileName(name) || (!references.Contains(name) && !IsDefinitelyMissing(Path.Combine(_mediaFolder, name)))))
@@ -147,32 +191,47 @@ public partial class VaultService
         ValidateRemovalJournal(journal);
         var missing = new HashSet<string>(journal.Files.Where(name => IsDefinitelyMissing(Path.Combine(_mediaFolder, name))), StringComparer.OrdinalIgnoreCase);
         bool complete = missing.Count == journal.Files.Count;
+        bool closeJournal = complete;
         lock (_sync)
         {
+            ValidateRemovalJournal(journal);
             var config = _config!;
-            var oldItems = config.Items;
-            var oldDecoy = config.DecoyItems;
-            string oldSalt = config.DecoySaltHex, oldHash = config.DecoyHashHex;
-            int oldIterations = config.DecoyIterations;
-            if (journal.Operation == "real-item") config.Items = oldItems.Where(item => !missing.Contains(item.StoredFileName)).ToList();
-            else config.DecoyItems = oldDecoy.Where(item => !missing.Contains(item.StoredFileName)).ToList();
-            if (journal.Operation == "clear-decoy" && complete)
+            bool realItems = journal.Operation == "real-item";
+            var oldItems = realItems ? config.Items : config.DecoyItems;
+            var remaining = oldItems.Where(item => !missing.Contains(item.StoredFileName)).ToList();
+            bool clearSlot = journal.Operation == "clear-decoy" && complete && config.DecoyHashHex.Length != 0;
+            // The primary slot authenticates the secondary slot it manages. The
+            // secondary password can reconcile its own rows, but only a primary
+            // session can durably retire both credentials together after a crash.
+            if (clearSlot && _isDecoyMode) { clearSlot = false; closeJournal = false; }
+            if (clearSlot || remaining.Count != oldItems.Count || _loadedFromBackup)
             {
-                config.DecoySaltHex = config.DecoyHashHex = "";
-                config.DecoyIterations = 0;
-            }
-            try { SaveConfigOrThrow(); }
-            catch
-            {
-                config.Items = oldItems; config.DecoyItems = oldDecoy;
-                config.DecoySaltHex = oldSalt; config.DecoyHashHex = oldHash; config.DecoyIterations = oldIterations;
-                throw new IOException("删除索引尚未保存，恢复记录已保留。请重新打开保险箱完成恢复。");
+                var candidate = config.Snapshot();
+                if (realItems) candidate.Items = remaining; else candidate.DecoyItems = remaining;
+                if (clearSlot)
+                {
+                    candidate.DecoySaltHex = candidate.DecoyHashHex = "";
+                    candidate.DecoyIterations = 0;
+                }
+                try { SaveConfigOrThrow(candidate); }
+                catch (Exception ex) { throw new IOException("删除索引尚未保存，恢复记录已保留。请重新打开保险箱完成恢复。", ex); }
+                _config = candidate;
             }
         }
-        // An old fallback index must not resurrect references to deleted payloads.
-        File.Copy(_configPath, _configBackupPath, overwrite: true);
-        if (complete) File.Delete(RemovalJournalPath);
-        return complete;
+        if (missing.Count > 0 || complete)
+        {
+            // A crash while mirroring the committed index must leave the previous
+            // fallback intact. Retry the mirror even when recovery already removed the rows.
+            string temp = _configBackupPath + ".tmp";
+            try
+            {
+                WriteCatalogTemp(temp, File.ReadAllBytes(_configPath));
+                File.Move(temp, _configBackupPath, true);
+            }
+            finally { TryDelete(temp); }
+        }
+        if (closeJournal) File.Delete(RemovalJournalPath);
+        return closeJournal;
     }
 
     private void RecoverPendingRemoval()
@@ -193,7 +252,7 @@ public partial class VaultService
             AppLog.Warn("删除恢复尚未完成，索引、媒体和恢复记录均已保留", ex);
             lock (_sync)
             {
-                if (_config == null || !IsHexHash(_config.RealHashHex))
+                if (!HasVaultCore)
                 {
                     _corrupted = true;
                     _loadError = "删除或重置记录尚未恢复，不能初始化覆盖。现有文件已保留，可检查后再次重置。";
@@ -248,13 +307,15 @@ public partial class VaultService
                 if (Directory.EnumerateFileSystemEntries(_mediaFolder).Any())
                     throw new IOException("重置未完成：媒体目录仍非空。");
                 foreach (string path in new[] { _configBackupPath, _configPath, _rotationJournalPath,
-                    _configPath + ".tmp", _rotationJournalPath + ".tmp", RemovalJournalPath + ".tmp" })
+                    ThrottlePath, ThrottlePath + ".tmp", _configBackupPath + ".tmp", _configPath + ".tmp", _rotationJournalPath + ".tmp", RemovalJournalPath + ".tmp" })
                     if (!IsDefinitelyMissing(path) && !CryptoService.ShredWorkspaceFile(path, 1))
                         throw new IOException("重置未完成：保险箱配置仍被占用或无法移除。请稍后重试。");
                 File.Delete(RemovalJournalPath); // Last: until this succeeds, reset is visibly incomplete.
             });
             lock (_sync)
             {
+                _failedAttempts = 0;
+                _lockoutUntilUtc = DateTime.MinValue;
                 _config = new VaultConfig();
                 _corrupted = _loadedFromBackup = _primaryReadDeferred = false;
                 _loadError = "";

@@ -96,8 +96,17 @@ public sealed partial class BrowserTabControl
             Click(AudioMuteBtn);
             await WaitAsync(() => _hookedCore.IsMuted == initialMute, "unmute restored the active engine state");
             int requests = fixture.CountRequests("/page");
-            Click(HardReloadMenuButton);
-            await WaitAsync(() => _documentReady && fixture.CountRequests("/page") > requests, "bypass-cache menu reloaded the document");
+            var dismissed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnDismissed(object? sender, object args) => dismissed.TrySetResult();
+            MoreActionsFlyout.Closed += OnDismissed;
+            var beforeReload = _imageDocumentId;
+            try
+            {
+                Click(HardReloadMenuButton);
+                await dismissed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            finally { MoreActionsFlyout.Closed -= OnDismissed; }
+            await WaitAsync(() => _imageDocumentId != beforeReload && _activeNavigationId == null && _documentReady && fixture.CountRequests("/page") > requests, "bypass-cache menu reloaded the document");
             await MenuAsync();
             Click(SessionHistoryMenuButton);
             await WaitAsync(() => PrivacyFlyout.IsOpen && PrivacySections.SelectedItem == HistorySection, "history menu opened its list");

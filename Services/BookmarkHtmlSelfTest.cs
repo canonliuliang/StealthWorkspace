@@ -20,6 +20,21 @@ internal static class BookmarkHtmlSelfTest
     internal static async Task RunAsync(string root, Action<bool, string, string> report)
     {
         string html = Path.Combine(root, "bookmarks.html");
+        async Task<bool> ExceedsLimit(string markup)
+        {
+            await File.WriteAllTextAsync(html, markup);
+            try { await BookmarkHtml.ReadAsync(html, default); return false; }
+            catch (InvalidDataException) { return true; }
+        }
+        report(await ExceedsLimit(string.Concat(Enumerable.Repeat("<dl>", 33))) &&
+            await ExceedsLimit(string.Concat(Enumerable.Repeat("<a></a>", 50_001))) &&
+            await ExceedsLimit(string.Concat(Enumerable.Repeat("<dt><h3>f</h3><dl></dl>", 10_001))),
+            "Bookmark HTML enforces depth, link and folder limits before publishing any rows", "");
+        await File.WriteAllTextAsync(html, "<a href='https://fixture.invalid/'>" + new string('t', 800) +
+            "</a><a href='https://fixture.invalid/" + new string('s', 8192) + "'>too long</a>");
+        var bounded = await BookmarkHtml.ReadAsync(html, default);
+        report(bounded.Items.Count == 1 && bounded.Items[0].Title.Length == 512 && bounded.Skipped == 1,
+            "Bookmark HTML bounds imported titles and normalized URL length", "");
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         string local = $"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}";
@@ -124,7 +139,7 @@ internal static class BookmarkHtmlSelfTest
             </DL><p>
             """);
         string settingsRoot = Path.Combine(root, "chrome-bookmark-data");
-        var settings = new SettingsService(settingsRoot, null);
+        var settings = SelfTest.OpenFixtureSettings(settingsRoot, null);
         var session = settings.PersonalBookmarkSession!;
         settings.AddBookmark("旧收藏", "https://legacy.example/");
         var parsed = await BookmarkHtml.ReadAsync(source, default);
@@ -141,7 +156,7 @@ internal static class BookmarkHtmlSelfTest
         report(library.Items.Count(b => b.Url == "https://video.example/watch?v=7") == 2 && settings.ImportBookmarkLibrary(parsed, session, default, out added, out foldersAdded)
             && added == 0 && foldersAdded == 0 && library.Items.Single(b => b.Title == "旧收藏").FolderId == "",
             "Reimport skips duplicates within each folder while preserving the same URL in distinct folders and legacy root bookmarks", "");
-        var fresh = new SettingsService(settingsRoot, null).GetBookmarkLibrary();
+        var fresh = SelfTest.OpenFixtureSettings(settingsRoot, null).GetBookmarkLibrary();
         var large = library with { Items = library.Items.AddRange(Enumerable.Range(0, 300).Select(i =>
             new BookmarkItem { Title = "large-" + i, Url = $"https://example.test/watch/{i}", FolderId = nested.Id, Position = i })) };
         var otherTab = new BookmarkLibrary(large.Items, large.Folders);
@@ -165,7 +180,7 @@ internal static class BookmarkHtmlSelfTest
         string html = Path.Combine(root, "chrome-round-trip-folders.html");
         BookmarkHtml.Write(html, library.Items, default, (tmp,dest) => File.Move(tmp,dest,true), library.Folders);
         var again = await BookmarkHtml.ReadAsync(html, default);
-        var clone = new SettingsService(Path.Combine(root,"chrome-reimport"), null);
+        var clone = SelfTest.OpenFixtureSettings(Path.Combine(root,"chrome-reimport"), null);
         clone.ImportBookmarkLibrary(again,clone.PersonalBookmarkSession!,default,out _,out _);
         var importedAgain = clone.GetBookmarkLibrary();
         report(importedAgain.Items.Select(b => (b.Title,b.Url,Path:importedAgain.PathName(b.FolderId))).OrderBy(b=>b.Title)
@@ -188,6 +203,10 @@ internal static class BookmarkHtmlSelfTest
         bool isolated = settings.GetBookmarkLibrary().Folders.Count == 0 && settings.EditBookmarkFolder(decoy,null,"","临时") &&
             !settings.EditBookmarkFolder(session,null,"","过期") && !settings.ImportBookmarkLibrary(parsed,decoy,default,out _,out _);
         settings.SetBookmarkWorkspace(null);
+        report(!settings.ImportBookmarkLibrary(parsed, settings.PersonalBookmarkSession, default, out added, out foldersAdded) &&
+            added == 0 && foldersAdded == 0 && !settings.EditBookmarkFolder(null, null, "", "Locked") &&
+            !settings.EditBookmark(null, null, "Locked", "https://locked.example/", "") && !settings.RemoveBookmarkEntry(null, folder),
+            "A locked bookmark library rejects absent sessions on import, save and removal", "");
         settings.SetBookmarkWorkspace(true);
         isolated &= settings.GetBookmarkLibrary().Folders.Count == 0;
         settings.SetBookmarkWorkspace(false);

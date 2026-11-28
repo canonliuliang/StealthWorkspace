@@ -18,9 +18,12 @@ namespace StealthWorkspace.Pages;
 
 public sealed partial class VaultPage : Page
 {
+    internal const int WebCollectionFilter = 3;
     private readonly ObservableRangeCollection<VaultItem> _displayedItems = new();
     private readonly DispatcherTimer _searchDebounce = new() { Interval = TimeSpan.FromMilliseconds(120) };
     private bool _totalsDirty = true;
+    private readonly Dictionary<string, byte[]> _siteIcons = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Microsoft.UI.Xaml.Media.Imaging.BitmapImage> _decodedIcons = new(StringComparer.OrdinalIgnoreCase);
     private long _totalBytes;
     private bool _loaded;
     private bool _busy;
@@ -29,9 +32,11 @@ public sealed partial class VaultPage : Page
     private readonly List<(string Path, string Reason)> _failedImports = new();
     private CancellationTokenSource? _thumbnailLifetime;
     private readonly SemaphoreSlim _thumbnailSlots = new(2, 2);
-    private readonly Dictionary<Image, (CancellationTokenSource Token, TaskCompletionSource Done)> _thumbnailLoads = new();
+    private readonly Dictionary<Image, (VaultItem Item, CancellationTokenSource Token, TaskCompletionSource Done)> _thumbnailLoads = new();
     private readonly HashSet<Image> _thumbnailImages = new();
     private VaultViewState? _restoreState;
+    private string? _batchId;
+    private BrowserDownloadBatch? _batch;
     internal IEnumerable<VaultItem> DisplayedItems => _displayedItems;
     internal void FlushPendingSearch()
     {
@@ -40,13 +45,16 @@ public sealed partial class VaultPage : Page
         ApplyFilterAndSearch();
         if (_loaded) UpdateUIState();
     }
-    internal VaultViewState CaptureViewState() => new(SearchBox.Text ?? "", MediaFilter.SelectedIndex,
-        (MediaGridView.SelectedItem as VaultItem)?.Id, MediaSort.SelectedIndex);
+    internal VaultViewState CaptureViewState() => new(SearchBox.Text ?? "", _mediaKind,
+        (MediaGridView.SelectedItem as VaultItem)?.Id, MediaSort.SelectedIndex, _batchId)
+        { CollectionName = _collectionName, CollectionEpoch = _collectionEpoch, ScrollOffset = GalleryScroller()?.VerticalOffset ?? 0 };
     internal void SetSmokeFilter(string query, int filter, int? sort = null)
     {
         if (!SmokeTest.Enabled) throw new InvalidOperationException("Test-only filter");
         SearchBox.Text = query;
-        MediaFilter.SelectedIndex = filter;
+        _mediaKind = filter;
+        SyncMediaKind();
+        ApplyFilterAndSearch();
         if (sort.HasValue) MediaSort.SelectedIndex = sort.Value;
     }
 
@@ -54,17 +62,23 @@ public sealed partial class VaultPage : Page
     {
         base.OnNavigatedTo(e);
         _restoreState = e.Parameter as VaultViewState;
+        _batchId = _restoreState?.BatchId;
+        _collectionName = _restoreState?.CollectionName;
+        _collectionEpoch = _restoreState?.CollectionEpoch ?? 0;
         if (_restoreState is { } state)
         {
             SearchBox.Text = state.Search;
-            MediaFilter.SelectedIndex = Math.Clamp(state.FilterIndex, 0, 2);
+            _mediaKind = Math.Clamp(state.FilterIndex, 0, 6);
             MediaSort.SelectedIndex = Math.Clamp(state.SortIndex, 0, 2);
+            SyncMediaKind();
         }
     }
 
     public VaultPage()
     {
         InitializeComponent();
+        StatusText.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
+            StatusText.Visibility = string.IsNullOrEmpty(StatusText.Text) ? Visibility.Collapsed : Visibility.Visible);
         _searchDebounce.Tick += (_, _) =>
         {
             _searchDebounce.Stop();
@@ -80,10 +94,18 @@ public sealed partial class VaultPage : Page
     {
         if (!ReferenceEquals(Frame?.Content, this)) return;
         if (_loaded) return;
+        MediaSortDensity.SelectedIndex = Math.Clamp(SettingsService.Instance.Data.GalleryDensity, 0, 2);
+        UpdateDensity();
+        SyncMediaKind();
         _loaded = true;
         _totalsDirty = true;
         _thumbnailLifetime = new CancellationTokenSource();
 
+        _batch = _batchId == null ? null : BrowserDownloads.FindBatch(_batchId);
+        if (_batch != null) _batch.Changed += BatchChanged;
+        VaultService.Instance.CollectionsChanged += CollectionsChanged;
+        RefreshCollectionChoices();
+        IndexSiteIcons(VaultService.Instance.VisibleItems);
         MediaGridView.ItemsSource = _displayedItems;
         VaultService.Instance.VisibleItems.CollectionChanged += VisibleItems_CollectionChanged;
         VaultWork.Changed += UpdateSelectionCommands;
@@ -99,6 +121,8 @@ public sealed partial class VaultPage : Page
                 MediaGridView.ScrollIntoView(selected);
             }
         }
+        if (_restoreState?.ScrollOffset is { } offset)
+            DispatcherQueue.TryEnqueue(() => { if (_loaded) GalleryScroller()?.ChangeView(null, offset, null, true); });
         _restoreState = null;
     }
 
@@ -116,12 +140,18 @@ public sealed partial class VaultPage : Page
         if (!_loaded) return;
         _loaded = false;
         _searchDebounce.Stop();
+        if (_batch != null) _batch.Changed -= BatchChanged;
+        _batch = null;
+        VaultService.Instance.CollectionsChanged -= CollectionsChanged;
+        ClearCollectionChoices();
         VaultService.Instance.VisibleItems.CollectionChanged -= VisibleItems_CollectionChanged;
         VaultWork.Changed -= UpdateSelectionCommands;
         _failedImports.Clear();
         _thumbnailLifetime?.Cancel();
         foreach (Image image in _thumbnailImages.ToArray()) ReleaseThumbnail(image);
         _thumbnailImages.Clear();
+        _siteIcons.Clear();
+        _decodedIcons.Clear();
         _thumbnailLifetime?.Dispose();
         _thumbnailLifetime = null;
     }
@@ -129,9 +159,9 @@ public sealed partial class VaultPage : Page
     private void ReleaseThumbnail(Image image)
     {
         // The async operation disposes its token after cancellation has unwound.
-        if (_thumbnailLoads.Remove(image, out var pending)) pending.Token.Cancel();
+        if (_thumbnailLoads.TryGetValue(image, out var pending)) pending.Token.Cancel();
         // A recycled card can still have a native composition frame in flight.
-        image.Source = null;
+        _ = VaultImageDecoder.ReleaseAsync(image);
         image.Tag = null;
     }
 
@@ -162,11 +192,21 @@ public sealed partial class VaultPage : Page
     private async Task LoadThumbnailAsync(Image image)
     {
         if (image.Tag is not VaultItem { MediaType: "Image" or "Video" } item ||
-            _thumbnailLifetime is not { } lifetime || image.Source != null || _thumbnailLoads.ContainsKey(image)) return;
+            _thumbnailLifetime is not { } lifetime || image.Source != null) return;
+        if (_thumbnailLoads.TryGetValue(image, out var previous))
+        {
+            if (previous.Token.IsCancellationRequested)
+            {
+                await previous.Done.Task;
+                if (_loaded && ReferenceEquals(image.Tag, item)) await LoadThumbnailAsync(image);
+            }
+            return;
+        }
 
-        using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        using var read = new MediaPreviewReads(item.Id, lifetime.Token);
+        var request = read.Lifetime;
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _thumbnailLoads[image] = (request, done);
+        _thumbnailLoads[image] = (item, request, done);
         CancellationToken token = request.Token;
         try
         {
@@ -215,9 +255,34 @@ public sealed partial class VaultPage : Page
     private void VisibleItems_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         _totalsDirty = true;
+        if (e.Action == NotifyCollectionChangedAction.Reset) { _siteIcons.Clear(); _decodedIcons.Clear(); IndexSiteIcons(VaultService.Instance.VisibleItems); }
+        else if (e.NewItems != null) IndexSiteIcons(e.NewItems.OfType<VaultItem>());
+        if (_loaded && (e.Action == NotifyCollectionChangedAction.Reset ||
+            e.OldItems?.OfType<VaultItem>().Any(item => item.CollectionNames is { Count: > 0 }) == true ||
+            e.NewItems?.OfType<VaultItem>().Any(item => item.CollectionNames is { Count: > 0 }) == true)) RefreshCollectionChoices();
         if (!_loaded || _busy) return;
+        if (_batchId != null) { BatchChanged(); return; }
         ApplyFilterAndSearch();
         UpdateUIState();
+    }
+
+    private void BatchChanged()
+    {
+        if (!_loaded) return;
+        if (_batch?.IsCurrent == true)
+        {
+            // Vault commits and receipt updates can arrive separately. Refresh the
+            // filtered gallery together, including when a duplicate reuses an old item.
+            if (!_busy && !_searchDebounce.IsEnabled) _searchDebounce.Start();
+            return;
+        }
+        ApplyFilterAndSearch();
+        UpdateUIState(animate: false);
+    }
+
+    private void LeaveBatch_Click(object sender, RoutedEventArgs e)
+    {
+        SwitchCollection(null);
     }
 
     private void UpdateUIState(bool animate = true)
@@ -229,9 +294,43 @@ public sealed partial class VaultPage : Page
             _totalsDirty = false;
         }
 
-        StatsSummaryText.Text = $"共 {totalCount} 项 · 原始大小 {FormatBytes(_totalBytes)} · 显示 {_displayedItems.Count} 项";
-        EmptyTitleText.Text = totalCount == 0 ? "你的媒体，留在这里" : "没有匹配的媒体";
-        EmptyDescriptionText.Text = totalCount == 0 ? "拖入图片或视频，或点击「导入文件」开始。" : "尝试其他文件名，或将媒体类型切换为「全部媒体」。";
+        BatchScope.Visibility = _batchId == null && _collectionName == null ? Visibility.Collapsed : Visibility.Visible;
+        _availableBatchFiles = 0;
+        if (_collectionName != null)
+        {
+            bool current = IsCollectionCurrent;
+            BatchScopeTitle.Text = current ? "收藏集 · " + _collectionName : "收藏集";
+            int members = current ? VaultService.Instance.VisibleItems.Count(item => item.IsInCollection(_collectionName)) : 0;
+            StatsSummaryText.Text = current && members > 0 ? $"收藏集共 {members} 个文件 · 当前显示 {_displayedItems.Count} 个" : "此收藏集已不可用";
+            EmptyTitleText.Text = members > 0 ? "收藏集中没有匹配的媒体" : "此收藏集已不可用";
+            EmptyDescriptionText.Text = members > 0 ? "试试其他搜索词或媒体类型。" : "选择「查看全部媒体」可浏览当前空间中的文件。";
+        }
+        else if (_batchId == null)
+        {
+            StatsSummaryText.Text = $"共 {totalCount} 项 · 原始大小 {FormatBytes(_totalBytes)} · 显示 {_displayedItems.Count} 项";
+            EmptyTitleText.Text = totalCount == 0 ? "你的媒体，留在这里" : "没有匹配的媒体";
+            EmptyDescriptionText.Text = totalCount == 0 ? "拖入文件，或从浏览器收藏网页资源。" : "试试其他文件名或来源网站，或切换为「全部媒体」。";
+        }
+        else if (_batch is { IsCurrent: true } batch)
+        {
+            BatchScopeTitle.Text = "本批收藏 · " + batch.Title;
+            int available = VaultService.Instance.VisibleItems.Count(item => batch.SavedIds.Contains(item.Id));
+            _availableBatchFiles = available;
+            int removed = batch.SavedIds.Count - available;
+            StatsSummaryText.Text = $"本批有 {available} 个文件可查看 · 当前显示 {_displayedItems.Count} 个" +
+                (removed > 0 ? $" · {removed} 个已从媒体库移除" : "");
+            EmptyTitleText.Text = available > 0 ? "本批没有匹配的媒体" : removed > 0 ? "本批已保存的文件已移除" : "本批还没有可查看的文件";
+            EmptyDescriptionText.Text = available > 0 ? "试试其他搜索词或媒体类型。" :
+                batch.PendingCount > 0 ? "新收藏的文件会在这里出现。" : "可在下载列表查看本批的结果。";
+        }
+        else
+        {
+            BatchScopeTitle.Text = "收藏批次";
+            StatsSummaryText.Text = "本次批次记录已清除";
+            EmptyTitleText.Text = "这批收藏的记录已清除";
+            EmptyDescriptionText.Text = "选择「查看全部媒体」可浏览当前空间中的文件。";
+        }
+        UpdateCollectionCommands();
         if (animate)
             UiMotion.SetVisible(EmptyNotice, _displayedItems.Count == 0, MotionCue.Fade);
         else
@@ -251,20 +350,24 @@ public sealed partial class VaultPage : Page
         if (!_loaded) return false;
 
         string query = SearchBox?.Text?.Trim() ?? string.Empty;
-        bool filterVideo = MediaFilter?.SelectedIndex == 1;
-        bool filterImage = MediaFilter?.SelectedIndex == 2;
-
+        int filter = _mediaKind;
+        var batchIds = _batch?.IsCurrent == true ? _batch.SavedIds : null;
+        bool collectionCurrent = IsCollectionCurrent;
         var filtered = VaultService.Instance.VisibleItems.Where(item =>
-        {
-            if (item == null) return false;
-            if (query.Length > 0 && !(item.OriginalFileName ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase))
+            (_batchId == null || batchIds?.Contains(item.Id) == true) &&
+            (_collectionName == null || collectionCurrent && item.IsInCollection(_collectionName)) &&
+            (query.Length == 0 || item.OriginalFileName.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || item.SourceHost?.Contains(query, StringComparison.OrdinalIgnoreCase) == true) &&
+            (filter switch
             {
-                return false;
-            }
-            if (filterVideo && item.MediaType != "Video") return false;
-            if (filterImage && item.MediaType != "Image") return false;
-            return true;
-        });
+                1 => item.MediaType == "Video",
+                2 => item.MediaType is "Image" or "Vector",
+                WebCollectionFilter => item.IsWebCollection,
+                4 => item.MediaType == "Audio",
+                5 => item.MediaType == "Document",
+                6 => item.MediaType == "Other",
+                _ => true
+            }));
 
         var sorted = (MediaSort.SelectedIndex switch
         {
@@ -302,12 +405,86 @@ public sealed partial class VaultPage : Page
     private void MediaFilter_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         _searchDebounce.Stop();
-        bool changed = ApplyFilterAndSearch();
+        ApplyFilterAndSearch();
         if (_loaded) UpdateUIState();
-        if (changed && _displayedItems.Count > 0) UiMotion.Reveal(MediaGridView, MotionCue.Fade);
+    }
+
+    private int _mediaKind;
+    private bool _syncKind;
+    private void SyncMediaKind()
+    {
+        _syncKind = true;
+        try { MediaKinds.SelectedItem = MediaKinds.Items.FirstOrDefault(option => option.Tag as string == _mediaKind.ToString()); }
+        finally { _syncKind = false; }
+        MoreKinds.Content = _mediaKind switch { 4 => "音频", 5 => "文档", 6 => "其他文件", _ => "更多" };
+    }
+    private void MediaKinds_Changed(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        if (_loaded && !_syncKind && sender.SelectedItem?.Tag is string tag && int.TryParse(tag, out int kind)) SetKind(kind);
+    }
+    private void OtherKind_Click(object sender, RoutedEventArgs args) => SetKind(int.Parse((string)((MenuFlyoutItem)sender).Tag));
+    private void SetKind(int kind)
+    {
+        if (_mediaKind == kind) return;
+        _mediaKind = kind;
+        SyncMediaKind();
+        ApplyFilterAndSearch();
+        if (_loaded) UpdateUIState();
+    }
+    private void Density_Changed(object sender, SelectionChangedEventArgs args)
+    {
+        if (MediaGridView == null) return;
+        UpdateDensity();
+        if (_loaded)
+        {
+            SettingsService.Instance.Data.GalleryDensity = MediaSortDensity.SelectedIndex;
+            SettingsService.Instance.SaveSettings();
+        }
+    }
+    private void UpdateDensity()
+    {
+        MediaGridView.ItemTemplate = (DataTemplate)Resources[MediaSortDensity.SelectedIndex == 2 ? "GalleryRow" : "GalleryTile"];
+        SizeMediaCards();
+    }
+    private ScrollViewer? GalleryScroller() => FindScroller(MediaGridView);
+    private static ScrollViewer? FindScroller(DependencyObject parent)
+    {
+        if (parent is ScrollViewer viewer) return viewer;
+        for (int i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
+            if (FindScroller(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, i)) is { } found) return found;
+        return null;
+    }
+    internal void PrepareViewerTransition(VaultItem item)
+    {
+        if (UiMotion.AnimationsEnabled && MediaGridView.ContainerFromItem(item) is GridViewItem { ContentTemplateRoot: FrameworkElement root }
+            && root.FindName("MediaThumbnail") is Image { Source: not null } image)
+            Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService.GetForCurrentView().PrepareToAnimate("VaultMedia", image);
+    }
+    private void CancelSelection_Click(object sender, RoutedEventArgs args)
+    {
+        BatchMode.IsChecked = false;
+        MediaGridView.SelectionMode = ListViewSelectionMode.Extended;
+        MediaGridView.SelectedItems.Clear();
+        UpdateSelectionCommands();
     }
 
     #region Import
+    private async Task ConfirmImportAsync(IReadOnlyList<string> paths)
+    {
+        var session = SettingsService.Instance.ActiveBookmarkSession;
+        var settings = SettingsService.Instance;
+        var overwrite = new CheckBox { Content = "加密导入成功后覆写原文件", IsChecked = settings.Data.OverwriteAfterImport };
+        var panel = new StackPanel { Spacing = 8 };
+        panel.Children.Add(overwrite);
+        panel.Children.Add(new TextBlock { Text = "覆写会移除原位置的文件，无法撤销。此选择将用于下次导入。", TextWrapping = TextWrapping.Wrap });
+        var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = $"导入 {paths.Count} 个文件", Content = panel,
+            PrimaryButtonText = "加密导入", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close };
+        bool current() => _loaded && VaultService.Instance.IsUnlocked && ReferenceEquals(session, settings.ActiveBookmarkSession);
+        if (await WorkspaceDialogs.ShowAsync(dialog, current) != ContentDialogResult.Primary || !current()) return;
+        bool shred = overwrite.IsChecked == true;
+        if (settings.Data.OverwriteAfterImport != shred) { settings.Data.OverwriteAfterImport = shred; settings.SaveSettings(); }
+        await ImportFilesAsync(paths, shred);
+    }
 
     private async void ImportFile_Click(object sender, RoutedEventArgs e)
     {
@@ -332,7 +509,7 @@ public sealed partial class VaultPage : Page
             }
 
             if (selectedPaths.Count == 0 || !_loaded || !VaultService.Instance.IsUnlocked) return;
-            await ImportFilesAsync(selectedPaths);
+            await ConfirmImportAsync(selectedPaths);
         }
         catch (Exception ex)
         {
@@ -342,7 +519,7 @@ public sealed partial class VaultPage : Page
         finally { _picking = false; }
     }
 
-    internal async Task<(int Imported, int Failed)> ImportFilesAsync(IReadOnlyList<string> paths)
+    internal async Task<(int Imported, int Failed)> ImportFilesAsync(IReadOnlyList<string> paths, bool shred = false)
     {
         if (paths.Count == 0 || _busy || !_loaded || !VaultService.Instance.IsUnlocked) return (0, 0);
         using var work = VaultWork.TryBegin("正在加密导入");
@@ -361,61 +538,37 @@ public sealed partial class VaultPage : Page
         string? firstFailure = null;
         try
         {
-            bool shred = ShredOriginalCheckBox.IsChecked;
-            if (shred)
-            {
-                ShredOriginalCheckBox.IsChecked = false;
-                var confirm = new ContentDialog
-                {
-                    XamlRoot = XamlRoot,
-                    Title = "导入后删除原文件？",
-                    Content = "仅在加密导入成功后处理原件。此操作不可撤销。",
-                    PrimaryButtonText = "导入并删除原件",
-                    CloseButtonText = "取消",
-                    DefaultButton = ContentDialogButton.Close
-                };
-                if (await WorkspaceDialogs.ShowAsync(confirm) != ContentDialogResult.Primary || !_loaded || token.IsCancellationRequested)
-                    return (0, 0);
-            }
             CancelImportButton.Visibility = Visibility.Visible;
             ImportProgressBar.Value = 0;
-            UiMotion.SetVisible(OperationProgress, true, MotionCue.FromBelow);
-            for (int i = 0; i < paths.Count; i++)
+            UiMotion.SetOverlayVisible(OperationProgress, true, MotionCue.FromBelow);
+            var progress = new Progress<(int Index, double Fraction)>(p =>
             {
-                if (token.IsCancellationRequested || !VaultService.Instance.IsUnlocked) break;
-                string path = paths[i];
-                string name = Path.GetFileName(path);
-                if (_loaded)
-                {
-                    StatusText.Text = $"正在加密导入 ({i + 1}/{paths.Count}) · {name}";
-                    ImportProgressBar.Value = (double)i / paths.Count * 100;
-                }
-
-                double basePercent = (double)i / paths.Count;
-                var progress = new Progress<double>(value =>
-                {
-                    if (!ReferenceEquals(_importLifetime, importLifetime) || token.IsCancellationRequested) return;
-                    double fraction = basePercent + value / paths.Count;
-                    work.Report(fraction);
-                    if (_loaded) ImportProgressBar.Value = Math.Max(ImportProgressBar.Value, fraction * 100);
-                });
-
-                try
-                {
-                    await VaultService.Instance.ImportFileAsync(path, shred, progress, token,
-                        reportOriginalRemoval: removed => { if (!removed) originalRetained++; });
-                    success++;
-                }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
-                catch (Exception ex)
+                if (!ReferenceEquals(_importLifetime, importLifetime) || token.IsCancellationRequested) return;
+                double fraction = (p.Index + p.Fraction) / paths.Count;
+                work.Report(fraction);
+                if (!_loaded) return;
+                StatusText.Text = $"正在加密导入 ({p.Index + 1}/{paths.Count}) · {Path.GetFileName(paths[p.Index])}";
+                ImportProgressBar.Value = Math.Max(ImportProgressBar.Value, fraction * 100);
+            });
+            try
+            {
+                var result = await VaultService.Instance.ImportBatchAsync(paths, shred, progress, token);
+                success = result.Imported;
+                originalRetained = result.OriginalsRetained;
+                foreach (var (path, error) in result.Failures)
                 {
                     failed++;
-                    string detail = DescribeImportFailure(ex);
+                    string detail = DescribeImportFailure(error);
                     firstFailure ??= detail;
                     if (_loaded) _failedImports.Add((path, detail));
-                    AppLog.Error($"导入媒体失败 (0x{ex.HResult:X8})", ex);
-                    if (SmokeTest.UiSmoke) SmokeTest.Report($"media import failure: {ex.GetType().Name}, 0x{ex.HResult:X8} | {detail}");
                 }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                failed = paths.Count;
+                firstFailure = DescribeImportFailure(ex);
+                if (_loaded) foreach (var path in paths) _failedImports.Add((path, firstFailure));
             }
 
             if (!_loaded) return (success, failed);
@@ -436,7 +589,7 @@ public sealed partial class VaultPage : Page
             if (!_loaded || !VaultService.Instance.IsUnlocked) _failedImports.Clear();
             if (_loaded)
             {
-                UiMotion.SetVisible(OperationProgress, false);
+                UiMotion.SetOverlayVisible(OperationProgress, false, MotionCue.FromBelow);
                 CancelImportButton.Visibility = Visibility.Collapsed;
                 UiMotion.SetVisible(FailureActions, _failedImports.Count > 0, MotionCue.FromBelow);
             }
@@ -459,7 +612,6 @@ public sealed partial class VaultPage : Page
     internal async Task<(int Imported, int Failed)> RetryFailedImportsAsync()
     {
         // A retry never inherits the destructive original-removal option.
-        ShredOriginalCheckBox.IsChecked = false;
         return await ImportFilesAsync(_failedImports.Select(f => f.Path).ToArray());
     }
     private async void ImportDetails_Click(object sender, RoutedEventArgs e)
@@ -501,18 +653,18 @@ public sealed partial class VaultPage : Page
             e.AcceptedOperation = DataPackageOperation.Copy;
             e.DragUIOverride.IsCaptionVisible = true;
             e.DragUIOverride.Caption = "松开以加密导入";
-            UiMotion.SetVisible(DragOverlay, true, MotionCue.Fade);
+            UiMotion.SetOverlayVisible(DragOverlay, true, MotionCue.FromBelow);
         }
     }
 
     private void VaultPage_DragLeave(object sender, DragEventArgs e)
     {
-        UiMotion.SetVisible(DragOverlay, false);
+        UiMotion.SetOverlayVisible(DragOverlay, false, MotionCue.FromBelow);
     }
 
     private async void VaultPage_Drop(object sender, DragEventArgs e)
     {
-        UiMotion.SetVisible(DragOverlay, false);
+        UiMotion.SetOverlayVisible(DragOverlay, false, MotionCue.FromBelow);
         if (_busy || VaultWork.IsBusy) return;
         if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
 
@@ -541,7 +693,7 @@ public sealed partial class VaultPage : Page
         {
             if (paths.Count > 0 && IsLoaded && session != null && ReferenceEquals(session, SettingsService.Instance.ActiveBookmarkSession))
             {
-                await ImportFilesAsync(paths);
+                await ConfirmImportAsync(paths);
             }
             else StatusText.Text = "请拖入文件；文件夹和尚未下载的虚拟文件暂不支持。";
         }
@@ -562,9 +714,31 @@ public sealed partial class VaultPage : Page
         return VaultService.Instance.VisibleItems.FirstOrDefault(i => i.Id == id);
     }
 
+    private void CardEntered(object sender, PointerRoutedEventArgs args)
+    {
+        if (sender is FrameworkElement root && root.FindName("CardCheck") is CheckBox check)
+        {
+            check.IsChecked = MediaGridView.SelectedItems.Contains(check.Tag);
+            check.Visibility = Visibility.Visible;
+        }
+    }
+    private void CardExited(object sender, PointerRoutedEventArgs args)
+    {
+        if (sender is FrameworkElement root && root.FindName("CardCheck") is CheckBox check) check.Visibility = Visibility.Collapsed;
+    }
+    private void CardCheck_Click(object sender, RoutedEventArgs args)
+    {
+        if (sender is not CheckBox { Tag: VaultItem item } check) return;
+        if (check.IsChecked == true)
+        {
+            if (!MediaGridView.SelectedItems.Contains(item)) MediaGridView.SelectedItems.Add(item);
+        }
+        else MediaGridView.SelectedItems.Remove(item);
+    }
+
     private void MediaGridView_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        if (_busy || BatchMode.IsChecked == true) return;
+        if (_busy || BatchMode.IsChecked == true || MediaGridView.SelectedItems.Count > 1) return;
         // A double-click on empty space must not reopen a previously selected file.
         if (MediaItemFromSource(e.OriginalSource) is VaultItem item)
         {
@@ -591,6 +765,44 @@ public sealed partial class VaultPage : Page
         MainWindow.Current?.NavigateToPlayer(item);
     }
 
+    private void MediaGrid_Loaded(object sender, RoutedEventArgs args) => SizeMediaCards();
+    private void MediaGrid_SizeChanged(object sender, SizeChangedEventArgs args) => SizeMediaCards();
+
+    private void SizeMediaCards()
+    {
+        if (MediaGridView.ItemsPanelRoot is not ItemsWrapGrid panel) return;
+        double available = Math.Max(1, MediaGridView.ActualWidth - 12);
+        int density = MediaSortDensity.SelectedIndex;
+        int columns = density == 2 ? 1 : Math.Max(1, (int)(available / (density == 1 ? 138 : 210)));
+        panel.ItemHeight = density switch { 1 => 146, 2 => 58, _ => 208 };
+        panel.ItemWidth = Math.Floor(available / columns);
+    }
+
+    private void IndexSiteIcons(IEnumerable<VaultItem> items)
+    {
+        foreach (var item in items)
+            if (item.SourceHost is { } host && item.SourceIconPng is { } icon) _siteIcons[host] = icon;
+    }
+
+    private async Task ShowSiteIconAsync(Image target, VaultItem? item)
+    {
+        target.Source = null;
+        target.Tag = item;
+        if (item?.SourceHost is not { } host || !_siteIcons.TryGetValue(host, out var data)) return;
+        if (_decodedIcons.TryGetValue(host, out var cached)) { target.Source = cached; return; }
+        try
+        {
+            using var memory = new MemoryStream(data, writable: false);
+            using var stream = memory.AsRandomAccessStream();
+            var icon = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage { DecodePixelWidth = 24 };
+            await icon.SetSourceAsync(stream);
+            if (!_loaded || !ReferenceEquals(target.Tag, item) || !VaultService.Instance.IsUnlocked) return;
+            _decodedIcons[host] = icon;
+            target.Source = icon;
+        }
+        catch (Exception ex) { AppLog.Warn($"来源图标读取失败（0x{ex.HResult:X8}）"); }
+    }
+
     private void MediaGridView_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
         if (!_loaded || !ReferenceEquals(Frame?.Content, this)) return;
@@ -605,6 +817,7 @@ public sealed partial class VaultPage : Page
         // Recycled templates can remain loaded while the GridView assigns a new item.
         // The container notification pairs the new thumbnail with that exact assignment.
         var item = args.InRecycleQueue ? null : args.Item as VaultItem;
+        if (root.FindName("SourceIcon") is Image siteIcon && !ReferenceEquals(siteIcon.Tag, item)) _ = ShowSiteIconAsync(siteIcon, item);
         if (ReferenceEquals(image.Tag, item)) return;
         ReleaseThumbnail(image);
         if (!_loaded || item == null) { _thumbnailImages.Remove(image); return; }
@@ -628,7 +841,7 @@ public sealed partial class VaultPage : Page
     private async void ExportSelected_Click(object sender, RoutedEventArgs e)
     {
         var items = MediaGridView.SelectedItems.OfType<VaultItem>().ToArray();
-        if (items.Length != 0) await DoExportAsync(items, BatchMode.IsChecked == true);
+        if (items.Length != 0) await DoExportAsync(items, BatchMode.IsChecked == true || items.Length > 1);
     }
 
     private async void DeleteSelected_Click(object sender, RoutedEventArgs e)
@@ -641,9 +854,9 @@ public sealed partial class VaultPage : Page
     {
         bool multiple = BatchMode.IsChecked == true;
         var current = MediaGridView.SelectedItem;
-        MediaGridView.SelectionMode = multiple ? ListViewSelectionMode.Multiple : ListViewSelectionMode.Single;
+        MediaGridView.SelectionMode = multiple ? ListViewSelectionMode.Multiple : ListViewSelectionMode.Extended;
         MediaGridView.SelectedItem = current;
-        BatchActions.Visibility = multiple ? Visibility.Visible : Visibility.Collapsed;
+        UiMotion.SetOverlayVisible(BatchActions, multiple, MotionCue.FromAbove);
         UpdateSelectionCommands();
     }
 
@@ -747,7 +960,7 @@ public sealed partial class VaultPage : Page
             using var work = VaultWork.TryBegin("正在解密导出");
             if (work == null) { StatusText.Text = "请等待当前保险箱任务完成，再重试导出。"; return; }
             ImportProgressBar.Value = 0;
-            UiMotion.SetVisible(OperationProgress, true, MotionCue.FromBelow);
+            UiMotion.SetOverlayVisible(OperationProgress, true, MotionCue.FromBelow);
             int success = 0;
             string? firstFailure = null;
             for (int i = 0; i < items.Count; i++)
@@ -779,7 +992,7 @@ public sealed partial class VaultPage : Page
         }
         finally
         {
-            if (_loaded) UiMotion.SetVisible(OperationProgress, false);
+            if (_loaded) UiMotion.SetOverlayVisible(OperationProgress, false, MotionCue.FromBelow);
             SetBusy(false);
         }
     }
@@ -793,17 +1006,17 @@ public sealed partial class VaultPage : Page
             if (_loaded && _busy) ImportProgressBar.Value = Math.Max(ImportProgressBar.Value, fraction * 100);
         });
 
-    private async Task DoDeleteAsync(IReadOnlyList<VaultItem> items)
+    internal async Task DoDeleteAsync(IReadOnlyList<VaultItem> items)
     {
         if (_busy || VaultWork.IsBusy || XamlRoot == null) return;
 
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
-            Title = "彻底粉碎删除？",
+            Title = "安全删除？",
             Content = items.Count == 1 ? $"将覆盖并删除「{items[0].OriginalFileName}」。此操作不可恢复。"
                 : $"将覆盖并删除选中的 {items.Count} 个加密文件。此操作不可恢复。",
-            PrimaryButtonText = "粉碎删除",
+            PrimaryButtonText = "安全删除",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Close
         };
@@ -811,19 +1024,20 @@ public sealed partial class VaultPage : Page
         SetBusy(true);
         try
         {
+            WorkspaceDialogs.MarkDestructive(dialog);
             var result = await WorkspaceDialogs.ShowAsync(dialog);
             if (result != ContentDialogResult.Primary || !_loaded) return;
-            using var work = VaultWork.TryBegin("正在粉碎删除");
+            using var work = VaultWork.TryBegin("正在安全删除");
             if (work == null) { StatusText.Text = "请等待当前保险箱任务完成，再重试删除。"; return; }
-            StatusText.Text = "正在粉碎删除…";
+            StatusText.Text = "正在安全删除…";
             ImportProgressBar.Value = 0;
-            UiMotion.SetVisible(OperationProgress, true, MotionCue.FromBelow);
+            UiMotion.SetOverlayVisible(OperationProgress, true, MotionCue.FromBelow);
             var selected = items.ToHashSet();
-            var pending = _thumbnailLoads.Where(entry => entry.Key.Tag is VaultItem item && selected.Contains(item)).ToArray();
+            var pending = _thumbnailLoads.Where(entry => selected.Contains(entry.Value.Item)).ToArray();
             foreach (var entry in pending) entry.Value.Token.Cancel();
             await Task.WhenAll(pending.Select(entry => entry.Value.Done.Task));
             await VaultService.Instance.DeleteItemsAsync(items, GetProgress(work), work.Token);
-            if (_loaded) StatusText.Text = $"已粉碎删除 {items.Count} 个文件。";
+            if (_loaded) StatusText.Text = $"已安全删除 {items.Count} 个文件。";
         }
         catch (Exception ex)
         {
@@ -835,7 +1049,7 @@ public sealed partial class VaultPage : Page
             SetBusy(false);
             if (_loaded)
             {
-                UiMotion.SetVisible(OperationProgress, false);
+                UiMotion.SetOverlayVisible(OperationProgress, false, MotionCue.FromBelow);
                 ApplyFilterAndSearch();
                 UpdateUIState();
             }
@@ -858,11 +1072,14 @@ public sealed partial class VaultPage : Page
         if (!_loaded) return;
         int count = MediaGridView.SelectedItems.Count;
         bool canChange = !_busy && !VaultWork.IsBusy && VaultService.Instance.IsUnlocked;
-        ImportButton.IsEnabled = ShredOriginalCheckBox.IsEnabled = canChange;
+        ImportButton.IsEnabled = canChange;
         PlayButton.IsEnabled = !_busy && count == 1;
         RenameButton.IsEnabled = canChange && count == 1;
         ExportButton.IsEnabled = DeleteButton.IsEnabled = BatchExportButton.IsEnabled = BatchDeleteButton.IsEnabled = canChange && count > 0;
         BatchMode.IsEnabled = !_busy;
+        BatchActions.Visibility = count > 0 || BatchMode.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        AddCollectionButton.IsEnabled = canChange && count > 0 && !_collectionOperation;
+        UpdateCollectionCommands();
         SelectionCount.Text = $"已选 {count} 项";
     }
 

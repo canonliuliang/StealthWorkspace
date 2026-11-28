@@ -24,17 +24,20 @@ internal static class SafeShred
     // Inspect metadata first (also works for read-only files), then reopen that same
     // object exclusively for writing. Never clear attributes through an unchecked path.
     internal static bool OverwriteAndDelete(string path, int passes, FileIdentity? expected = null, byte[]? expectedDigest = null,
-        Func<bool>? authorize = null, bool workspace = false)
+        Func<bool>? authorize = null, bool workspace = false, FileIdentity? createdFile = null)
     {
         passes = Math.Clamp(passes, 1, 7);
-        if (!SafeFileSystem.IsPlainPath(path, workspace)) return false;
+        using var parent = new SafeFileSystem.PinnedParent(path, workspace);
         string fullPath = Path.GetFullPath(path);
         string nativePath = workspace ? WorkspaceFileName.ForWin32(fullPath) : fullPath;
         using var metadata = CreateFileW(nativePath, 0x80 | 0x100, 7, IntPtr.Zero,
             3, 0x00200000, IntPtr.Zero); // Pin the named object without following it.
         if (metadata.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+        parent.Validate(metadata);
         if (!GetFileInformationByHandle(metadata, out var info)) throw new Win32Exception(Marshal.GetLastWin32Error());
         if (expected != null && expected.Value != IdentityOf(info)) return false;
+        if (createdFile is { } original && (original.Volume != info.VolumeSerialNumber || original.IndexHigh != info.FileIndexHigh ||
+            original.IndexLow != info.FileIndexLow || original.CreationTime != IdentityOf(info).CreationTime)) return false;
         if (!IsSingleRegularFile(metadata, info))
         {
             AppLog.Warn("粉碎已跳过硬链接或重解析点，原件已保留");
@@ -50,7 +53,8 @@ internal static class SafeShred
             using var handle = ReOpenFile(metadata, access, 0, 0x80000000);
             if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
             if (!GetFileInformationByHandle(handle, out var writable)) throw new Win32Exception(Marshal.GetLastWin32Error());
-            if (!IsSingleRegularFile(handle, writable) || !SameFile(info, writable) || !SafeFileSystem.IsPlainPath(fullPath, workspace)) return false;
+            parent.Validate(handle);
+            if (!IsSingleRegularFile(handle, writable) || !SameFile(info, writable)) return false;
             if (expected != null && expected.Value != IdentityOf(writable)) return false;
             // Compare identity, not spelling: SUBST and 8.3 names can refer to this same file.
             // Zero requested access permits a metadata identity probe beside the exclusive writer.

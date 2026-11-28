@@ -14,6 +14,15 @@ namespace StealthWorkspace.Services;
 
 public class VaultConfig
 {
+    internal VaultCatalog? Envelope { get; set; }
+    internal bool NeedsMediaUpgrade { get; set; }
+    internal bool PeerNeedsMediaUpgrade { get; set; }
+    internal bool BookmarksMigrated { get; set; }
+    internal string? RecoveryKey { get; set; }
+    internal string[]? OtherProofs { get; set; }
+    internal System.Collections.Immutable.ImmutableList<BookmarkItem> Bookmarks { get; set; } = [];
+    internal System.Collections.Immutable.ImmutableList<BookmarkFolder> BookmarkFolders { get; set; } = [];
+    internal VaultConfig Snapshot() => (VaultConfig)MemberwiseClone();
     public string WebsiteAccountIdentity { get; set; } = "";
     public int Version { get; set; } = 2;
     public string RealSaltHex { get; set; } = string.Empty;
@@ -34,15 +43,15 @@ public class VaultConfig
 /// Key management:
 ///  - The master password is stretched with PBKDF2-HMAC-SHA256 (600k iterations for new
 ///    vaults, per-vault iteration count persisted for future upgrades).
-///  - Only SHA-256(key) is stored (inside a DPAPI protected config), never the key or
-///    password.
+///  - Equal-sized catalog slots authenticate each space with its password-derived credential.
+///    Windows DPAPI additionally binds the envelope to the current Windows account.
 ///  - The derived key lives only in memory while unlocked and is zeroed on lock.
 ///  - V2 media files are additionally re-keyed per file with HKDF.
 /// </summary>
 public partial class VaultService
 {
-    private static VaultService? _instance;
-    public static VaultService Instance => _instance ??= new VaultService();
+    private static readonly Lazy<VaultService> Shared = new(() => new VaultService());
+    public static VaultService Instance => Shared.Value;
 
     private const int MinPasswordLength = 6;
 
@@ -93,6 +102,8 @@ public partial class VaultService
         }
         LoadConfigWithLegacyMigration();
         RecoverPendingOperations();
+        UpgradeLegacyCatalog();
+        LoadThrottle();
     }
 
     private bool PrepareWorkspaceDirectory()
@@ -130,14 +141,14 @@ public partial class VaultService
         {
             lock (_sync)
             {
-                return _corrupted || File.Exists(RemovalJournalPath) || (_config != null && IsHexHash(_config.RealHashHex));
+                return _corrupted || File.Exists(RemovalJournalPath) || HasVaultCore;
             }
         }
     }
 
     public bool HasDecoyVault
     {
-        get { lock (_sync) return _config != null && IsHexHash(_config.DecoyHashHex); }
+        get { lock (_sync) return _isUnlocked && _config != null && IsHexHash(_config.DecoyHashHex); }
     }
 
     /// <summary>True when the encrypted config existed but could not be read at all.</summary>
@@ -162,6 +173,7 @@ public partial class VaultService
             if (!PrepareWorkspaceDirectory()) return;
             LoadConfigWithLegacyMigration();
             RecoverPendingOperations();
+            UpgradeLegacyCatalog();
         }
         finally { _mutationGate.Release(); }
     }
@@ -229,7 +241,7 @@ public partial class VaultService
                 // Publish only after the catalog write succeeds. A failed first
                 // setup remains empty and retryable in the same application session.
                 SaveConfigOrThrow(candidate);
-                _config = candidate;
+                _config = _unlockEpoch == setupEpoch ? candidate : candidate.Envelope!.LockedView();
                 _corrupted = false;
                 _loadError = string.Empty;
                 opened = _unlockEpoch == setupEpoch;
@@ -238,7 +250,7 @@ public partial class VaultService
                     ReplaceCurrentKey(realKey);
                     realKey = Array.Empty<byte>();
                 }
-                _unlockEpoch++;
+                AdvanceUnlockEpoch();
                 _isUnlocked = opened;
                 _isDecoyMode = false;
             }
@@ -426,7 +438,7 @@ public partial class VaultService
             if (shredOriginal || downloadIdentity.HasValue) identity = SafeShred.CaptureIdentity(input.SafeFileHandle);
             if (downloadIdentity.HasValue && identity != downloadIdentity)
                 throw new IOException("原下载文件已被替换，导入已取消。");
-            item = await ImportStreamCoreAsync(input, Path.GetFileName(fullSourcePath), epoch, progress, cancellationToken, digest);
+            item = (await ImportStreamCoreAsync(input, Path.GetFileName(fullSourcePath), epoch, progress, cancellationToken, digest)).Item;
         }
         RefreshVisibleItems();
         if (identity.HasValue && digest != null)
@@ -451,14 +463,15 @@ public partial class VaultService
         long epoch = CaptureUnlockEpoch();
         using var operation = await EnterMutationAsync(token);
         if (!IsSafeFileName(fileName)) throw new ArgumentException("图片名称无效。", nameof(fileName));
-        var item = await ImportStreamCoreAsync(source, fileName, epoch, progress, token);
+        var (item, _) = await ImportStreamCoreAsync(source, fileName, epoch, progress, token);
         RefreshVisibleItems();
         progress.Report(1);
         return item;
     }
 
-    private async Task<VaultItem> ImportStreamCoreAsync(Stream source, string fileName, long epoch,
-        IProgress<double>? progress, CancellationToken cancellationToken, IncrementalHash? digest = null)
+    private async Task<(VaultItem Item, bool IsDuplicate)> ImportStreamCoreAsync(Stream source, string fileName, long epoch,
+        IProgress<double>? progress, CancellationToken cancellationToken, IncrementalHash? digest = null,
+        WebImport? web = null, List<VaultItem>? staged = null)
     {
         bool decoy;
         byte[] key;
@@ -472,23 +485,22 @@ public partial class VaultService
         string destName = id + ".svault";
         string destPath = Path.Combine(_mediaFolder, destName);
         string tempPath = destPath + ".part";
+        bool moved = false;
 
         try
         {
-            Directory.CreateDirectory(_mediaFolder);
-            long length = source.Length - source.Position;
-            progress?.Report(0);
-            await Task.Run(() => CryptoService.EncryptStream(source, tempPath, key, progress, cancellationToken, digest), cancellationToken);
+            SafeFileSystem.EnsureWorkspaceDirectory(_mediaFolder);
+            long? expected = source.CanSeek ? source.Length - source.Position : web?.ContentLength;
+            if (web?.ContentLength is long declared && expected != declared)
+                throw new InvalidDataException("资源大小与网站声明的长度不符。");
+            using var ownedDigest = digest == null ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
+            var fingerprint = digest ?? ownedDigest!;
+            if (expected.HasValue) progress?.Report(0);
+            long length = await Task.Run(() => CryptoService.EncryptStreamAsync(source, tempPath, key, expected, progress,
+                cancellationToken, fingerprint), cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-
-            // Re-check state: the user might have locked the vault while encrypting.
-            if (!IsCurrentUnlockSession(epoch, decoy))
-            {
-                TryDelete(tempPath);
-                throw new InvalidOperationException("保险箱已锁定，导入已取消。");
-            }
-
-            File.Move(tempPath, destPath);
+            if (web is { AllowEmpty: false } && length == 0) throw new InvalidDataException("网页资源为空，未存入媒体库。");
+            string contentHash = Convert.ToHexString(fingerprint.GetCurrentHash());
 
             var item = new VaultItem
             {
@@ -499,38 +511,74 @@ public partial class VaultService
                 FileSizeBytes = length,
                 MediaType = GetCategoryFromExtension(Path.GetExtension(fileName)),
                 ImportedAt = DateTime.Now,
-                IsDecoy = decoy
+                IsDecoy = decoy,
+                ContentSha256 = contentHash,
+                IsWebCollection = web != null,
+                SourceHost = web?.Host
             };
 
+            if (staged != null)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                lock (_sync) RequireUnlockEpoch(epoch);
+                File.Move(tempPath, destPath);
+                staged.Add(item);
+                return (item, false);
+            }
+            var legacyHashes = new Dictionary<VaultItem, string>();
+            var duplicate = web == null ? null : FindWebDuplicate(item, epoch, legacyHashes, cancellationToken);
+            VaultConfig candidate;
+            List<VaultItem> originals;
             lock (_sync)
             {
-                if (!_isUnlocked || _isDecoyMode != decoy || _unlockEpoch != epoch || _config == null)
-                    throw new InvalidOperationException("保险箱状态已改变，导入已取消。");
-                var items = CurrentItemListLocked(decoy);
-                items.Add(item);
-                try
-                {
-                    SaveConfigOrThrow();
-                }
-                catch
-                {
-                    items.Remove(item);
-                    throw;
-                }
+                cancellationToken.ThrowIfCancellationRequested();
+                RequireUnlockEpoch(epoch);
+                candidate = _config!.Snapshot();
+                originals = [.. CurrentItemListLocked(decoy)];
             }
-            return item;
+            if (web is { Host: not null, Icon: not null } && !originals.Any(old => old.SourceHost == web.Host && old.SourceIconPng != null))
+                item.SourceIconPng = web.Icon;
+            bool addsIcon = item.SourceIconPng != null && (duplicate?.SourceHost == null || duplicate.SourceHost == web?.Host);
+            if (!addsIcon && duplicate?.IsWebCollection == true && (duplicate.SourceHost != null || web!.Host == null) && legacyHashes.Count == 0)
+                return (duplicate, true);
+            if (duplicate == null)
+            {
+                File.Move(tempPath, destPath);
+                moved = true;
+                originals.Add(item);
+            }
+            var snapshot = new List<VaultItem>(originals.Count);
+            void Update(VaultItem from, VaultItem to)
+            {
+                if (ReferenceEquals(from, duplicate)) { to.IsWebCollection = true; to.SourceHost ??= web!.Host; if (addsIcon) to.SourceIconPng = item.SourceIconPng; }
+                if (legacyHashes.TryGetValue(from, out var hash)) to.ContentSha256 = hash;
+            }
+            foreach (var entry in originals)
+            {
+                if (entry != duplicate && !legacyHashes.ContainsKey(entry)) { snapshot.Add(entry); continue; }
+                var copy = entry.CopyForCatalog();
+                Update(entry, copy);
+                snapshot.Add(copy);
+            }
+            if (decoy) candidate.DecoyItems = snapshot; else candidate.Items = snapshot;
+            await CommitSnapshotAsync(candidate, epoch, cancellationToken, () =>
+            {
+                if (duplicate != null) Update(duplicate, duplicate);
+                foreach (var entry in legacyHashes.Keys) Update(entry, entry);
+                if (decoy) candidate.DecoyItems = originals; else candidate.Items = originals;
+            }).ConfigureAwait(false);
+            moved = false;
+            if (duplicate != null) NotifyWebCollectionChanged(duplicate);
+            return (duplicate ?? item, duplicate != null);
         }
         catch
         {
-            TryDelete(tempPath);
-            if (File.Exists(destPath) && !IsReferencedFile(destName))
-            {
-                TryDelete(destPath);
-            }
+            if (moved && !IsReferencedFile(destName)) TryDelete(destPath);
             throw;
         }
         finally
         {
+            TryDelete(tempPath);
             CryptographicOperations.ZeroMemory(key);
         }
     }
@@ -548,6 +596,9 @@ public partial class VaultService
         if (IsInsideVault(target)) throw new InvalidOperationException("请选择保险箱目录以外的位置导出文件。");
         string directory = Path.GetDirectoryName(target) ?? throw new ArgumentException("无效的导出路径。", nameof(targetFilePath));
         string tempTarget = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".part");
+        SafeShred.FileIdentity? created = null;
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cancellationToken = lifetime.Token;
         byte[] key;
         string sourcePath;
         lock (_sync)
@@ -556,6 +607,7 @@ public partial class VaultService
             item = GetCurrentItemLocked(item);
             sourcePath = Path.Combine(_mediaFolder, item.StoredFileName);
             key = CloneCurrentKey();
+            _exportLifetime = lifetime;
         }
 
         try
@@ -563,7 +615,12 @@ public partial class VaultService
             ValidateStoredLength(item, CryptoService.ReadHeader(sourcePath).PlainLength);
             SafeFileSystem.EnsureWorkspaceDirectory(directory);
             progress?.Report(0);
-            await Task.Run(() => CryptoService.DecryptToFile(sourcePath, tempTarget, key, progress, cancellationToken), cancellationToken);
+            await Task.Run(() =>
+            {
+                using var output = new FileStream(tempTarget, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                created = SafeShred.CaptureIdentity(output.SafeFileHandle);
+                CryptoService.DecryptToStream(sourcePath, output, key, progress, cancellationToken);
+            }, cancellationToken);
 
             lock (_sync)
             {
@@ -580,21 +637,13 @@ public partial class VaultService
         finally
         {
             CryptographicOperations.ZeroMemory(key);
-            if (File.Exists(tempTarget))
+            lock (_sync) _exportLifetime = null;
+            for (int attempt = 0; created.HasValue && File.Exists(tempTarget) && attempt < 6; attempt++)
             {
-                // A reader can briefly keep the canceled export open on Windows.
-                // Only handle the temporary file allocated by this operation.
-                for (int attempt = 0; ; attempt++)
-                {
-                    try
-                    {
-                        File.Delete(tempTarget);
-                        if (!File.Exists(tempTarget)) break;
-                        throw new IOException("临时导出文件仍在使用。");
-                    }
-                    catch (IOException) when (attempt < 5) { await Task.Delay(50 << attempt); }
-                    catch (UnauthorizedAccessException) when (attempt < 5) { await Task.Delay(50 << attempt); }
-                }
+                try { if (await Task.Run(() => SafeShred.OverwriteAndDelete(tempTarget, 1, workspace: true, createdFile: created))) break; }
+                catch (Exception ex) { if (attempt == 5) AppLog.Warn("擦除导出暂存文件失败", ex); }
+                if (attempt < 5) await Task.Delay(50 << attempt);
+                else AppLog.Warn("导出暂存文件仍被占用，未能擦除");
             }
         }
     }
@@ -653,6 +702,7 @@ public partial class VaultService
         if (items.Count == 0) return;
         long epoch = CaptureUnlockEpoch();
         using var operation = await EnterMutationAsync(token, allowPendingRemoval: true);
+        using var drained = await MediaPreviewReads.DrainAsync(items);
         RemovalJournal journal;
         List<string> files;
         lock (_sync)
@@ -689,7 +739,7 @@ public partial class VaultService
             HashSet<string> referenced;
             lock (_sync)
             {
-                if (_corrupted || _loadedFromBackup || _config == null || !IsHexHash(_config.RealHashHex)
+                if (_corrupted || _loadedFromBackup || _config == null || (_config.Envelope == null && !IsHexHash(_config.RealHashHex))
                     || !IsHexSalt(_config.RealSaltHex) || File.Exists(_rotationJournalPath) || File.Exists(RemovalJournalPath)) return;
                 referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 if (_config != null)
@@ -746,6 +796,7 @@ public partial class VaultService
 
     private sealed class RotationJournal
     {
+        public int Version { get; set; } = 1;
         public bool IsDecoy { get; set; }
         public string NewSaltHex { get; set; } = string.Empty;
         public string NewHashHex { get; set; } = string.Empty;
@@ -810,64 +861,53 @@ public partial class VaultService
             }
 
             // Commit: journal first, then config (atomic), then old-file cleanup.
-            WriteJournal(journal);
-
+            WriteJournal(journal, config);
+            var candidate = config.Snapshot();
+            var renames = planned.ToDictionary(p => p.Item, p => p.NewName);
+            var updated = items.Select(item =>
+            {
+                var copy = item.CopyForCatalog();
+                copy.StoredFileName = renames[item];
+                return copy;
+            }).ToList();
+            if (decoy)
+            {
+                candidate.DecoyItems = updated;
+                candidate.DecoySaltHex = journal.NewSaltHex;
+                candidate.DecoyHashHex = journal.NewHashHex;
+                candidate.DecoyIterations = journal.NewIterations;
+            }
+            else
+            {
+                candidate.Items = updated;
+                candidate.WebsiteAccountIdentity = WebsiteIdentityFor(config);
+                candidate.RealSaltHex = journal.NewSaltHex;
+                candidate.RealHashHex = journal.NewHashHex;
+                candidate.Iterations = journal.NewIterations;
+            }
+            var envelope = await Task.Run(() =>
+            {
+                var packed = VaultCatalog.Pack(candidate, WebsiteIdentityFor(candidate));
+                WriteCatalogTemp(_configPath + ".tmp", ProtectCatalog(packed));
+                return packed;
+            }, cancellationToken);
             lock (_sync)
             {
-                string previousSalt = decoy ? config.DecoySaltHex : config.RealSaltHex;
-                string previousHash = decoy ? config.DecoyHashHex : config.RealHashHex;
-                string previousWebsiteIdentity = config.WebsiteAccountIdentity;
-                string nextWebsiteIdentity = decoy ? previousWebsiteIdentity : WebsiteIdentityFor(config);
-                int previousIterations = decoy ? config.DecoyIterations : config.Iterations;
-
-                foreach (var (item, _, newName) in planned)
-                {
-                    item.StoredFileName = newName;
-                }
-
-                if (decoy)
-                {
-                    config.DecoySaltHex = journal.NewSaltHex;
-                    config.DecoyHashHex = journal.NewHashHex;
-                    config.DecoyIterations = journal.NewIterations;
-                }
-                else
-                {
-                    config.WebsiteAccountIdentity = nextWebsiteIdentity;
-                    config.RealSaltHex = journal.NewSaltHex;
-                    config.RealHashHex = journal.NewHashHex;
-                    config.Iterations = journal.NewIterations;
-                }
-
-                try
-                {
-                    SaveConfigOrThrow();
-                    committed = true;
-                }
-                catch
-                {
-                    // Roll back all in-memory state so a later save cannot persist a key
-                    // that does not match the files on disk.
-                    foreach (var (item, oldName, _) in planned) item.StoredFileName = oldName;
-                    if (decoy)
-                    {
-                        config.DecoySaltHex = previousSalt;
-                        config.DecoyHashHex = previousHash;
-                        config.DecoyIterations = previousIterations;
-                    }
-                    else
-                    {
-                        config.WebsiteAccountIdentity = previousWebsiteIdentity;
-                        config.RealSaltHex = previousSalt;
-                        config.RealHashHex = previousHash;
-                        config.Iterations = previousIterations;
-                    }
-                    throw;
-                }
-                // The credential and its filenames are one published generation. A lock
-                // or a switch to the other space during re-encryption still takes effect.
-                if (_isUnlocked && _isDecoyMode == decoy)
-                    ReplaceCurrentKey((byte[])newKey.Clone());
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!ReferenceEquals(_config?.Envelope, config.Envelope)) throw new OperationCanceledException("保险箱目录已改变。");
+                // An authorized rotation may finish while locked or after switching spaces.
+                // Publish only the directory view and media key of the still-active session.
+                var next = !_isUnlocked ? envelope.LockedView() : _isDecoyMode
+                    ? envelope.Open(1, candidate.DecoyHashHex) : candidate;
+                PublishCatalog(_configPath + ".tmp");
+                committed = true;
+                foreach (var (item, _, newName) in planned) item.StoredFileName = newName;
+                candidate.Items = config.Items;
+                candidate.DecoyItems = config.DecoyItems;
+                next.Envelope = envelope;
+                _config = next;
+                if (_isUnlocked && _isDecoyMode == decoy) ReplaceCurrentKey((byte[])newKey.Clone());
+                AdvanceUnlockEpoch();
             }
 
             // Keep the fallback catalog consistent before deleting its old payloads.
@@ -910,11 +950,11 @@ public partial class VaultService
         }
     }
 
-    private void WriteJournal(RotationJournal journal)
+    private void WriteJournal(RotationJournal journal, VaultConfig config)
     {
-        string json = JsonSerializer.Serialize(journal);
-        byte[] plain = Encoding.UTF8.GetBytes(json);
-        byte[] cipher = ProtectedData.Protect(plain, null, DataProtectionScope.CurrentUser);
+        var persisted = new RotationJournal { Version = 2, IsDecoy = journal.IsDecoy, NewSaltHex = journal.NewSaltHex,
+            NewIterations = journal.NewIterations, Files = journal.Files };
+        byte[] cipher = ProtectJournal(JsonSerializer.SerializeToUtf8Bytes(persisted), owner: config);
         string temp = _rotationJournalPath + ".tmp";
         File.WriteAllBytes(temp, cipher);
         File.Move(temp, _rotationJournalPath, overwrite: true);
@@ -940,14 +980,14 @@ public partial class VaultService
         {
             if (!File.Exists(_rotationJournalPath)) return;
             lock (_sync)
-                if (_corrupted || _config == null || !IsHexHash(_config.RealHashHex)
+                if (_corrupted || _config == null || (_config.Envelope != null ? !_isUnlocked || _isDecoyMode : !IsHexHash(_config.RealHashHex))
                     || !IsHexSalt(_config.RealSaltHex)) return;
 
             RotationJournal? journal;
             try
             {
                 byte[] cipher = File.ReadAllBytes(_rotationJournalPath);
-                byte[] plain = ProtectedData.Unprotect(cipher, null, DataProtectionScope.CurrentUser);
+                byte[] plain = OpenJournal(cipher);
                 try { journal = JsonSerializer.Deserialize<RotationJournal>(plain); }
                 finally { CryptographicOperations.ZeroMemory(plain); }
             }
@@ -957,12 +997,12 @@ public partial class VaultService
                 return;
             }
 
-            if (journal?.Files == null || !IsHexHash(journal.NewHashHex) || !IsHexSalt(journal.NewSaltHex)) return;
+            if (journal?.Files == null || (journal.Version != 2 && !IsHexHash(journal.NewHashHex)) || !IsHexSalt(journal.NewSaltHex)) return;
 
             bool committed;
             lock (_sync)
             {
-                committed = _config != null &&
+                committed = journal.Version == 2 ? journal.NewSaltHex == (journal.IsDecoy ? _config!.DecoySaltHex : _config!.RealSaltHex) : _config != null &&
                             (journal.IsDecoy
                                 ? string.Equals(_config.DecoyHashHex, journal.NewHashHex, StringComparison.OrdinalIgnoreCase)
                                 : string.Equals(_config.RealHashHex, journal.NewHashHex, StringComparison.OrdinalIgnoreCase));
@@ -1025,6 +1065,11 @@ public partial class VaultService
             // read while locked before writing a catalog or cleaning either generation.
             lock (_sync)
                 if (_primaryReadDeferred && !_isUnlocked) LoadConfig();
+            if (_config?.Envelope != null && !_isUnlocked && (File.Exists(_rotationJournalPath) || File.Exists(RemovalJournalPath)))
+            {
+                if (File.Exists(RemovalJournalPath) && !JournalIsSealed(RemovalJournalPath)) RecoverPendingRemoval();
+                return;
+            }
             if (!IsDefinitelyMissing(RemovalJournalPath))
             {
                 RecoverPendingRemoval();
@@ -1107,8 +1152,9 @@ public partial class VaultService
                     return;
                 }
 
+                if (loaded.Envelope == null && IsHexHash(loaded.RealHashHex)) _ = ReadBackupItems(loaded);
                 SanitizeConfig(loaded);
-                if (!IsHexHash(loaded.RealHashHex) || !IsHexSalt(loaded.RealSaltHex))
+                if (loaded.Envelope == null && !IsHexHash(loaded.RealHashHex) || !IsHexSalt(loaded.RealSaltHex))
                 {
                     // The file decrypted but does not describe a usable vault: treat as corrupted,
                     // never silently offer first-run setup (which would overwrite the file).
@@ -1140,10 +1186,10 @@ public partial class VaultService
             byte[] encrypted = File.ReadAllBytes(path);
             if (encrypted.Length == 0) return null;
             byte[] decrypted = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser);
-            try { return JsonSerializer.Deserialize<VaultConfig>(decrypted); }
+            try { return ReadCatalog(decrypted); }
             finally { CryptographicOperations.ZeroMemory(decrypted); }
         }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or CryptographicException or JsonException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or CryptographicException or JsonException or InvalidDataException)
         {
             AppLog.Warn($"读取保险箱配置文件失败: {ex.GetType().Name}");
             return null;
@@ -1152,6 +1198,9 @@ public partial class VaultService
 
     private static void SanitizeConfig(VaultConfig config)
     {
+        // Early single-space catalogs wrote JSON null for an unconfigured second password.
+        config.DecoyHashHex ??= string.Empty;
+        config.DecoySaltHex ??= string.Empty;
         config.Items ??= new List<VaultItem>();
         config.DecoyItems ??= new List<VaultItem>();
 
@@ -1184,7 +1233,17 @@ public partial class VaultService
             item.IsDecoy = isDecoy;
             item.OriginalFileName ??= "未命名";
             item.FileExtension ??= string.Empty;
+            if (item.MediaType == "Other") item.MediaType = GetCategoryFromExtension(item.FileExtension);
             if (item.FileSizeBytes < 0) item.FileSizeBytes = 0;
+            if (!IsHexHash(item.ContentSha256)) item.ContentSha256 = null;
+            if (!item.IsWebCollection || !IsValidWebHost(item.SourceHost)) item.SourceHost = null;
+            if (item.SourceHost == null || !ValidSiteIcon(item.SourceIconPng)) item.SourceIconPng = null;
+            if (item.CollectionNames != null)
+            {
+                var valid = item.CollectionNames.Select(NormalizeCollectionName).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase);
+                var names = System.Collections.Immutable.ImmutableList.CreateRange(valid);
+                item.CollectionNames = names.Count == 0 ? null : names;
+            }
             unique.Add(item);
         }
 
@@ -1192,37 +1251,95 @@ public partial class VaultService
         items.AddRange(unique);
     }
 
+    private static VaultConfig? ReadCatalog(byte[] plain)
+    {
+        using var doc = JsonDocument.Parse(plain);
+        if (doc.RootElement.TryGetProperty("Version", out var version) && version.GetInt32() == 3)
+        {
+            var envelope = doc.Deserialize<VaultCatalog>() ?? throw new InvalidDataException("目录封装无效。");
+            envelope.Validate();
+            return envelope.LockedView();
+        }
+        return doc.Deserialize<VaultConfig>();
+    }
+
+    private static byte[] ProtectCatalog(VaultCatalog envelope)
+    {
+        byte[] plain = JsonSerializer.SerializeToUtf8Bytes(envelope);
+        try { return ProtectedData.Protect(plain, null, DataProtectionScope.CurrentUser); }
+        finally { CryptographicOperations.ZeroMemory(plain); }
+    }
+
+    private static void WriteCatalogTemp(string path, byte[] bytes)
+    {
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        stream.Write(bytes);
+        stream.Flush(true);
+    }
+
     private void SaveConfigOrThrow(VaultConfig? candidate = null)
     {
         lock (_sync)
         {
             candidate ??= _config ?? throw new InvalidOperationException("保险箱配置未加载。");
-            byte[] plain = JsonSerializer.SerializeToUtf8Bytes(candidate);
-            byte[] encrypted;
-            try { encrypted = ProtectedData.Protect(plain, null, DataProtectionScope.CurrentUser); }
-            finally { CryptographicOperations.ZeroMemory(plain); }
-
+            if (candidate.Envelope == null && _loadedFromBackup)
+            {
+                candidate.NeedsMediaUpgrade |= candidate.Items.Count != 0;
+                candidate.PeerNeedsMediaUpgrade |= candidate.DecoyItems.Count != 0;
+            }
+            var envelope = candidate.RealHashHex.Length == 0 && candidate.OtherProofs == null
+                ? candidate.Envelope ?? throw new InvalidOperationException("保险箱已锁定。")
+                : VaultCatalog.Pack(candidate, WebsiteIdentityFor(candidate));
             string temp = _configPath + ".tmp";
-            File.WriteAllBytes(temp, encrypted);
+            WriteCatalogTemp(temp, ProtectCatalog(envelope));
+            PublishCatalog(temp);
+            candidate.Envelope = envelope;
+        }
+    }
 
-            if (!_loadedFromBackup && File.Exists(_configPath))
-            {
-                try
-                {
-                    File.Replace(temp, _configPath, _configBackupPath, ignoreMetadataErrors: true);
-                }
-                catch (Exception)
-                {
-                    File.Move(temp, _configPath, overwrite: true);
-                }
-            }
-            else
-            {
-                // During fallback the existing primary is unreadable. Keep the
-                // known-good backup intact while publishing the recovered catalog.
-                File.Move(temp, _configPath, overwrite: true);
-            }
-            _loadedFromBackup = false;
+    private void PublishCatalog(string temp)
+    {
+        if (!_loadedFromBackup && File.Exists(_configPath))
+            File.Replace(temp, _configPath, _configBackupPath, ignoreMetadataErrors: true);
+        else File.Move(temp, _configPath, overwrite: true);
+        _loadedFromBackup = false;
+    }
+
+    private void UpgradeLegacyCatalog()
+    {
+        if (_corrupted || _primaryReadDeferred || _loadedFromBackup || _config == null ||
+            File.Exists(RemovalJournalPath) || File.Exists(_rotationJournalPath)) return;
+        try
+        {
+            // Convert the fallback independently, before publishing the primary. A crash
+            // leaves at least one intact generation; no old verifier is copied back into .bak.
+            if (File.Exists(_configBackupPath) && TryLoadConfigFile(_configBackupPath) is { Envelope: null } backup)
+                Upgrade(_configBackupPath, backup);
+            if (_config.Envelope == null && IsHexHash(_config.RealHashHex))
+                _config = Upgrade(_configPath, _config).LockedView();
+            else if (!_isUnlocked && _config.Envelope != null) _config = _config.Envelope.LockedView();
+        }
+        catch (Exception ex)
+        {
+            _corrupted = true;
+            _loadError = "保险箱目录升级未完成。请检查磁盘空间和文件占用后重试。";
+            AppLog.Warn("目录升级未完成", ex);
+        }
+
+        static VaultCatalog Upgrade(string path, VaultConfig config)
+        {
+            _ = ReadBackupItems(config);
+            SanitizeConfig(config);
+            config.NeedsMediaUpgrade = config.Items.Count > 0;
+            config.PeerNeedsMediaUpgrade = config.DecoyItems.Count > 0;
+            var envelope = VaultCatalog.Pack(config, WebsiteIdentityFor(config));
+            var verified = envelope.Open(0, config.RealHashHex);
+            if (!ReadBackupItems(verified).Keys.ToHashSet().SetEquals(ReadBackupItems(config).Keys))
+                throw new InvalidDataException("目录升级验证失败。");
+            string temp = path + ".tmp";
+            WriteCatalogTemp(temp, ProtectCatalog(envelope));
+            File.Move(temp, path, overwrite: true);
+            return envelope;
         }
     }
 
@@ -1269,7 +1386,8 @@ public partial class VaultService
             var items = migrated.Items.Concat(migrated.DecoyItems).ToArray();
             if (items.Length != originalCount || items.Select(item => item.StoredFileName).Distinct(StringComparer.OrdinalIgnoreCase).Count() != items.Length)
                 throw new InvalidDataException("旧版索引包含重复或无效媒体记录。");
-            if (migrated.DecoyHashHex.Length != 0 && (!IsHexHash(migrated.DecoyHashHex) || !IsHexSalt(migrated.DecoySaltHex)))
+            if ((migrated.DecoyItems.Count != 0 || migrated.DecoyHashHex.Length != 0 || migrated.DecoySaltHex.Length != 0) &&
+                (!IsHexHash(migrated.DecoyHashHex) || !IsHexSalt(migrated.DecoySaltHex)))
                 throw new InvalidDataException("旧版诱饵索引无效。");
 
             staging = Path.Combine(_vaultRoot, ".legacy-migration-" + Guid.NewGuid().ToString("N"));
@@ -1282,12 +1400,15 @@ public partial class VaultService
                 string target = Path.Combine(stagedMedia, item.StoredFileName);
                 File.Copy(source, target, overwrite: false);
                 File.SetAttributes(target, File.GetAttributes(target) & ~FileAttributes.ReadOnly);
-                ValidateStoredLength(item, CryptoService.ReadHeader(target).PlainLength);
+                var header = CryptoService.ReadHeader(target);
+                ValidateStoredLength(item, header.PlainLength);
+                if (header.Format == VaultFileFormat.LegacyV1)
+                {
+                    if (item.IsDecoy) migrated.PeerNeedsMediaUpgrade = true;
+                    else migrated.NeedsMediaUpgrade = true;
+                }
             }
-            byte[] plain = JsonSerializer.SerializeToUtf8Bytes(migrated);
-            byte[] encrypted;
-            try { encrypted = ProtectedData.Protect(plain, null, DataProtectionScope.CurrentUser); }
-            finally { CryptographicOperations.ZeroMemory(plain); }
+            byte[] encrypted = ProtectCatalog(VaultCatalog.Pack(migrated, WebsiteIdentityFor(migrated)));
             string stagedCatalog = Path.Combine(staging, "system_catalog.dat");
             using (var output = new FileStream(stagedCatalog, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
@@ -1327,7 +1448,7 @@ public partial class VaultService
 
     #region Helpers
 
-    private bool HasVaultCore => _config != null && (IsHexHash(_config.RealHashHex) || _corrupted);
+    private bool HasVaultCore => _corrupted || _config?.Envelope != null || IsHexHash(_config?.RealHashHex);
 
     private void EnsureNewVaultTarget()
     {
@@ -1366,7 +1487,7 @@ public partial class VaultService
         lock (_sync)
         {
             if (!_isUnlocked || _currentKey == null) throw new InvalidOperationException("保险箱未解锁。");
-            if (requireReal && _isDecoyMode) throw new InvalidOperationException("该操作只能在真实保险箱空间中执行。");
+            if (requireReal && _isDecoyMode) throw new InvalidOperationException("当前空间不支持该操作。");
         }
     }
 
@@ -1493,9 +1614,11 @@ public partial class VaultService
         return ext.ToLowerInvariant() switch
         {
             ".mp4" or ".mkv" or ".avi" or ".mov" or ".wmv" or ".webm" or ".flv" or ".m4v" or ".ts" => "Video",
-            ".jpg" or ".jpeg" or ".png" or ".gif" or ".bmp" or ".webp" or ".heic" or ".avif" or ".tif" or ".tiff" or ".ico" => "Image",
-            ".mp3" or ".flac" or ".wav" or ".m4a" or ".aac" or ".ogg" => "Audio",
-            ".pdf" or ".txt" or ".doc" or ".docx" or ".zip" or ".7z" or ".md" => "Document",
+            ".jpg" or ".jpeg" or ".jfif" or ".png" or ".apng" or ".gif" or ".bmp" or ".webp" or ".heic" or ".heif" or ".avif" or ".tif" or ".tiff" or ".ico" => "Image",
+            ".svg" => "Vector",
+            ".mp3" or ".flac" or ".wav" or ".m4a" or ".aac" or ".ogg" or ".opus" => "Audio",
+            ".pdf" or ".txt" or ".csv" or ".doc" or ".docx" or ".xls" or ".xlsx" or ".ppt" or ".pptx"
+                or ".epub" or ".odt" or ".ods" or ".odp" or ".zip" or ".7z" or ".md" => "Document",
             _ => "Other"
         };
     }

@@ -9,35 +9,139 @@ namespace StealthWorkspace.Controls;
 public sealed partial class DownloadListControl : UserControl
 {
     private readonly SettingsService.BookmarkSession? _workspace = SettingsService.Instance.ActiveBookmarkSession;
+    private BrowserDownloadBatch? _batch;
+    private bool _bound, _summaryQueued;
     private bool IsCurrent => BrowserDownloadPath.IsCurrentWorkspace(_workspace);
     internal event Action? OpenFolderRequested;
+    internal event Action? PickResourcesRequested;
+    internal event Action<BrowserDownloadItem>? ShowVaultItemRequested;
+    internal event Action<BrowserDownloadBatch>? ShowVaultBatchRequested;
+    internal Func<Task>? ClearEngineHistory { get; set; }
 
     public DownloadListControl()
     {
         InitializeComponent();
-        if (_workspace?.Temporary == true) RetentionNote.Text = "此空间单独保存本次下载。锁定后会清理这些临时文件。";
+        if (_workspace?.Temporary == true) RetentionNote.Text = "收藏存入当前空间的媒体库。锁定后会清理本次任务和下载文件夹里的临时文件。";
         Loaded += (_, _) =>
         {
             if (!IsCurrent) { Detach(); return; }
-            if (DownloadList.ItemsSource == null) DownloadList.ItemsSource = BrowserDownloads.Items;
+            _bound = true;
+            BatchSelector.ItemsSource = BrowserDownloads.Batches;
+            BrowserDownloads.Batches.CollectionChanged -= BatchesChanged;
+            BrowserDownloads.Batches.CollectionChanged += BatchesChanged;
             BrowserDownloads.Items.CollectionChanged -= DownloadsChanged;
             BrowserDownloads.Items.CollectionChanged += DownloadsChanged;
+            BrowserDownloads.PendingCountChanged -= UpdateQueue;
+            BrowserDownloads.PendingCountChanged += UpdateQueue;
+            var latest = BrowserDownloads.Batches.FirstOrDefault();
+            BatchSelector.SelectedItem = latest != null && BrowserDownloads.Items.FirstOrDefault() is { } first && latest.Contains(first) ? latest : null;
+            SelectBatch(BatchSelector.SelectedItem as BrowserDownloadBatch);
             UpdateEmpty();
+            UpdateQueue();
         };
         Unloaded += (_, _) => Detach();
     }
 
     internal void Detach()
     {
+        _bound = false;
+        BrowserDownloads.Batches.CollectionChanged -= BatchesChanged;
         BrowserDownloads.Items.CollectionChanged -= DownloadsChanged;
+        BrowserDownloads.PendingCountChanged -= UpdateQueue;
+        if (_batch != null) _batch.Changed -= QueueBatchSummary;
+        _batch = null;
+        BatchSelector.SelectedIndex = -1;
+        BatchSelector.ItemsSource = null;
+        BatchSummary.Text = "";
+        BatchPanel.Visibility = Visibility.Collapsed;
         DownloadList.ItemsSource = null;
     }
 
-    private void DownloadsChanged(object? sender, NotifyCollectionChangedEventArgs args) => UpdateEmpty();
-    private void UpdateEmpty() => UiMotion.SetVisible(EmptyText, BrowserDownloads.Items.Count == 0, MotionCue.Fade);
-    private void ClearFinished_Click(object sender, RoutedEventArgs args)
+    private void BatchesChanged(object? sender, NotifyCollectionChangedEventArgs args)
     {
-        if (IsCurrent) BrowserDownloads.ClearFinished();
+        if (args.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move &&
+            args.NewStartingIndex == 0 && args.NewItems?[0] is BrowserDownloadBatch added)
+            BatchSelector.SelectedItem = added;
+        else if (_batch is { IsCurrent: false })
+            BatchSelector.SelectedItem = null;
+        SelectBatch(BatchSelector.SelectedItem as BrowserDownloadBatch);
+    }
+
+    private void BatchSelector_SelectionChanged(object sender, SelectionChangedEventArgs args) =>
+        SelectBatch(BatchSelector.SelectedItem as BrowserDownloadBatch);
+
+    private void SelectBatch(BrowserDownloadBatch? batch)
+    {
+        if (!_bound) return;
+        if (batch?.IsCurrent != true) batch = null;
+        if (!ReferenceEquals(_batch, batch))
+        {
+            if (_batch != null) _batch.Changed -= QueueBatchSummary;
+            _batch = batch;
+            if (_batch != null) _batch.Changed += QueueBatchSummary;
+        }
+        BatchPanel.Visibility = BrowserDownloads.Batches.Count > 0 && IsCurrent ? Visibility.Visible : Visibility.Collapsed;
+        BatchActions.Visibility = AllTasksButton.Visibility = batch != null ? Visibility.Visible : Visibility.Collapsed;
+        DownloadList.MaxHeight = batch != null ? 250 : 360;
+        DownloadList.ItemsSource = batch != null ? batch.Members : BrowserDownloads.Items;
+        UpdateBatchSummary();
+        UpdateEmpty();
+    }
+
+    private void QueueBatchSummary()
+    {
+        if (_summaryQueued || !_bound) return;
+        _summaryQueued = true;
+        if (!DispatcherQueue.TryEnqueue(() => { _summaryQueued = false; UpdateBatchSummary(); }))
+            _summaryQueued = false;
+    }
+
+    private void UpdateBatchSummary()
+    {
+        if (!_bound || _batch is not { IsCurrent: true } batch) return;
+        BatchSummary.Text = batch.Summary;
+        ViewBatchButton.IsEnabled = batch.SavedIds.Count > 0;
+        RetryBatchButton.Visibility = batch.RetryableCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void AllTasks_Click(object sender, RoutedEventArgs args) => BatchSelector.SelectedItem = null;
+
+    private void ShowBatch_Click(object sender, RoutedEventArgs args)
+    {
+        if (_batch is { IsCurrent: true } batch && batch.SavedIds.Count > 0) ShowVaultBatchRequested?.Invoke(batch);
+    }
+
+    private void RetryBatch_Click(object sender, RoutedEventArgs args)
+    {
+        if (_batch is { IsCurrent: true } batch) batch.RetryFailed();
+    }
+
+    private void DownloadsChanged(object? sender, NotifyCollectionChangedEventArgs args) { UpdateEmpty(); UpdateQueue(); }
+    internal void SetPageAvailable(bool available)
+    {
+        ChooseResources.IsEnabled = available;
+        ToolTipService.SetToolTip(ChooseResources, available ? "预览当前页面的图片、媒体与文档" : "打开网页后可选择资源");
+    }
+    private void UpdateQueue()
+    {
+        QueueButton.Content = BrowserDownloads.QueuePaused ? "继续收藏队列" : "暂停收藏队列";
+        ToolTipService.SetToolTip(QueueButton, BrowserDownloads.QueuePaused ? "继续处理等待中的收藏" : "当前收藏完成后暂停后续收藏");
+        QueueButton.Visibility = BrowserDownloads.QueuePaused || BrowserDownloads.Items.Any(i => i.IsVaultPending)
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+    private void ChooseResources_Click(object sender, RoutedEventArgs args) { if (IsCurrent) PickResourcesRequested?.Invoke(); }
+    private void ToggleQueue_Click(object sender, RoutedEventArgs args) { if (IsCurrent) BrowserDownloads.ToggleQueuePause(); }
+    private void ShowVault_Click(object sender, RoutedEventArgs args) => Apply(sender, item => ShowVaultItemRequested?.Invoke(item));
+    private void UpdateEmpty() => UiMotion.SetVisible(EmptyText, (_batch?.TotalCount ?? BrowserDownloads.Items.Count) == 0, MotionCue.Fade);
+    private async void ClearFinished_Click(object sender, RoutedEventArgs args)
+    {
+        if (!IsCurrent) return;
+        BrowserDownloads.ClearFinished();
+        try { if (ClearEngineHistory != null) await ClearEngineHistory(); }
+        catch (Exception ex)
+        {
+            if (IsCurrent) ShowFailure("任务列表已清理，浏览器内核记录将在结束会话时再次清理。", ex);
+        }
     }
     private void PauseResume_Click(object sender, RoutedEventArgs args) => Apply(sender, item => item.TogglePauseResume());
     private void Cancel_Click(object sender, RoutedEventArgs args) => Apply(sender, item => item.Cancel());
@@ -49,7 +153,8 @@ public sealed partial class DownloadListControl : UserControl
 
     private void Apply(object sender, Action<BrowserDownloadItem> action)
     {
-        if (!IsCurrent || (sender as FrameworkElement)?.DataContext is not BrowserDownloadItem item || !BrowserDownloads.Items.Contains(item)) return;
+        if (!IsCurrent || (sender as FrameworkElement)?.DataContext is not BrowserDownloadItem item ||
+            (!BrowserDownloads.Items.Contains(item) && _batch?.Contains(item) != true)) return;
         try { action(item); ActionError.IsOpen = false; }
         catch (Exception ex) { ShowFailure("暂时无法更改下载状态，请重试。", ex); }
     }

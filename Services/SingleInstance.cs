@@ -21,6 +21,7 @@ public static class SingleInstance
     private static string ActivationEventName => @"Local\StealthWorkspace.Activate" + InstanceSuffix;
     private static string ActivationKey => "StealthWorkspace" + InstanceSuffix;
 
+    private static readonly NamedWaitHandleOptions Scope = new() { CurrentUserOnly = true, CurrentSessionOnly = true };
     private static Mutex? _mutex;
     private static EventWaitHandle? _activationEvent;
     private static Thread? _listenerThread;
@@ -32,7 +33,7 @@ public static class SingleInstance
     {
         try
         {
-            _mutex = new Mutex(initiallyOwned: true, MutexName, out bool createdNew);
+            _mutex = new Mutex(initiallyOwned: true, MutexName, Scope, out bool createdNew);
             if (!createdNew)
             {
                 _mutex.Dispose();
@@ -40,7 +41,7 @@ public static class SingleInstance
                 return false;
             }
             // Keep a second launch's signal while the first window starts.
-            _activationEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivationEventName);
+            _activationEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivationEventName, Scope);
             try { _registeredInstance = AppInstance.FindOrRegisterForKey(ActivationKey); }
             catch (Exception ex) { AppLog.Warn("窗口激活注册降级: " + ex.GetType().Name); }
             return true;
@@ -68,7 +69,7 @@ public static class SingleInstance
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Foreground activation unavailable: " + ex.GetType().Name); }
             for (int attempt = 0; attempt < 10; attempt++)
             {
-                if (EventWaitHandle.TryOpenExisting(ActivationEventName, out EventWaitHandle? handle))
+                if (EventWaitHandle.TryOpenExisting(ActivationEventName, Scope, out EventWaitHandle? handle))
                 {
                     using (handle) handle.Set();
                     return;
@@ -87,15 +88,19 @@ public static class SingleInstance
     {
         try
         {
-            _activationEvent ??= new EventWaitHandle(false, EventResetMode.AutoReset, ActivationEventName);
+            _activationEvent ??= new EventWaitHandle(false, EventResetMode.AutoReset, ActivationEventName, Scope);
             _listenerThread = new Thread(() =>
             {
+                long lastActivation = -1000;
                 while (!_stopping)
                 {
                     try
                     {
-                        if (!_activationEvent.WaitOne(TimeSpan.FromSeconds(1))) continue;
+                        _activationEvent.WaitOne();
                         if (_stopping) break;
+                        long now = Environment.TickCount64;
+                        if (now - lastActivation < 500) continue;
+                        lastActivation = now;
                         onActivate();
                     }
                     catch (Exception ex)
@@ -122,6 +127,8 @@ public static class SingleInstance
         try { if (_registeredInstance?.IsCurrent == true) _registeredInstance.UnregisterKey(); } catch { }
         _registeredInstance = null;
         try { _activationEvent?.Set(); } catch { }
+        _listenerThread?.Join();
+        _listenerThread = null;
         try { _activationEvent?.Dispose(); } catch { }
         _activationEvent = null;
 

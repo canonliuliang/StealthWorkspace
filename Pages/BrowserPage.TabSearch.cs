@@ -42,9 +42,17 @@ public sealed partial class BrowserPage
         if (_isPageLoaded && !_isUnloading && !_isBurningAll) TabListFlyout.ShowAt(TabSearchButton);
     }
 
+    private bool _showRecent;
+    private void ShowRecentlyClosed()
+    {
+        _showRecent = true;
+        TabListFlyout.ShowAt(TabSearchButton);
+    }
+
     private void TabListFlyout_Opening(object sender, object args)
     {
-        TabSearchScope.SelectedItem = OpenTabsSection;
+        TabSearchScope.SelectedItem = _showRecent ? ClosedTabsSection : OpenTabsSection;
+        _showRecent = false;
         TabSearchBox.Text = "";
         _tabSearchOpen = true;
         RefreshTabList();

@@ -29,6 +29,13 @@ internal static class SafeFileSystem
         // also normalize SUBST drives without requiring a Mount Manager drive letter.
         using var handle = CreateFileW(WorkspaceFileName.ForWin32(current), 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
         if (handle.IsInvalid) throw new IOException("无法确认文件的实际位置。", new Win32Exception(Marshal.GetLastWin32Error()));
+        string resolved = FinalPath(handle);
+        while (missing.TryPop(out string? name)) resolved += Path.DirectorySeparatorChar + name;
+        return resolved;
+    }
+
+    private static string FinalPath(SafeFileHandle handle)
+    {
         var buffer = new StringBuilder(512);
         uint length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, 0x2);
         if (length >= buffer.Capacity)
@@ -39,9 +46,7 @@ internal static class SafeFileSystem
         }
         if (length == 0 || length >= buffer.Capacity)
             throw new IOException("无法确认文件的实际位置。", new Win32Exception(Marshal.GetLastWin32Error()));
-        string resolved = buffer.ToString().TrimEnd(Path.DirectorySeparatorChar);
-        while (missing.TryPop(out string? name)) resolved += Path.DirectorySeparatorChar + name;
-        return resolved;
+        return buffer.ToString().TrimEnd(Path.DirectorySeparatorChar);
     }
 
     internal static void EnsureWorkspaceDirectory(string directory)
@@ -84,13 +89,65 @@ internal static class SafeFileSystem
         return !IsSafeInPlaceReparsePoint(handle);
     }
 
+    internal sealed class PinnedParent : IDisposable
+    {
+        private readonly List<SafeFileHandle> _directories = [];
+        private string? _final;
+
+        internal PinnedParent(string path, bool workspace)
+        {
+            var ancestors = new Stack<string>();
+            for (string? dir = Path.GetDirectoryName(Path.GetFullPath(path)); dir != null;
+                dir = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(dir))) ancestors.Push(dir);
+            try
+            {
+                while (ancestors.TryPop(out var directory))
+                {
+                    var h = CreateFileW(workspace ? WorkspaceFileName.ForWin32(directory) : directory, 0x80, 1,
+                        IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
+                    _directories.Add(h);
+                    if (h.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+                    if (!GetFileInformationByHandleEx(h, 9, out var tag, 8) ||
+                        ((FileAttributes)tag.FileAttributes & FileAttributes.Directory) == 0 ||
+                        (tag.ReparseTag != 0 && !IsSafeInPlaceReparseTag(tag.ReparseTag)))
+                        throw new IOException("目录包含重定向，操作已跳过。");
+                    string final = FinalPath(h);
+                    if (_final != null && !string.Equals(Path.GetDirectoryName(final), _final, StringComparison.OrdinalIgnoreCase))
+                        throw new IOException("目录位置已改变。");
+                    _final = final;
+                }
+            }
+            catch { Dispose(); throw; }
+        }
+
+        internal void Validate(SafeFileHandle file)
+        {
+            if (_final == null || !string.Equals(Path.GetDirectoryName(FinalPath(file)), _final, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("文件位置已改变，操作已跳过。");
+        }
+
+        public void Dispose()
+        {
+            for (int i = _directories.Count - 1; i >= 0; i--) _directories[i].Dispose();
+        }
+    }
+
     // Removing the read-only flag changes every hard link to the same file. On Windows 11
     // unlink just this name and leave the attributes of all surviving names untouched.
     internal static void DeleteReadOnlyFile(string path, bool workspace = false)
     {
-        using var handle = CreateFileW(workspace ? WorkspaceFileName.ForWin32(path) : path, 0x00010000 /* DELETE */, 7, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
+        DeleteEntry(path, workspace, directory: false);
+    }
+
+    internal static void DeleteEntry(string path, bool workspace, bool directory)
+    {
+        using var parent = new PinnedParent(path, workspace);
+        using var handle = CreateFileW(workspace ? WorkspaceFileName.ForWin32(path) : path, 0x00010080 /* DELETE | READ_ATTRIBUTES */, 3, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
         if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
-        if (!IsPlainPath(path, workspace)) throw new IOException("文件位置已改变，清理已跳过。");
+        parent.Validate(handle);
+        if (!GetFileInformationByHandleEx(handle, 9, out var info, 8) ||
+            (((FileAttributes)info.FileAttributes & FileAttributes.Directory) != 0) != directory ||
+            (info.ReparseTag != 0 && !IsSafeInPlaceReparseTag(info.ReparseTag))) throw new IOException("清理目标类型发生改变。");
         uint flags = 0x01 | 0x10; // FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE
         if (!SetFileInformationByHandle(handle, 21 /* FileDispositionInfoEx */, ref flags, sizeof(uint)))
             throw new Win32Exception(Marshal.GetLastWin32Error());
@@ -108,30 +165,53 @@ internal static class SafeFileSystem
     internal static List<string> EnumerateFiles(string root, bool recursive, out int failures,
         Func<string, bool>? skipDirectory = null, CancellationToken cancellationToken = default, bool workspace = false)
     {
+        return EnumerateEntries(root, recursive, out failures, skipDirectory, cancellationToken, workspace).Select(f => f.Path).ToList();
+    }
+
+    internal readonly record struct Entry(string Path, FileAttributes Attributes, long Length, DateTime LastWriteUtc);
+
+    internal static List<Entry> EnumerateEntries(string root, bool recursive, out int failures,
+        Func<string, bool>? skipDirectory = null, CancellationToken cancellationToken = default, bool workspace = false)
+    {
         failures = 0;
-        var files = new List<string>();
+        var files = new List<Entry>();
         if (!Directory.Exists(root)) return files;
         if (!IsPlainPath(root, workspace)) { failures++; return files; }
+        string boundary;
+        try { boundary = ResolvePath(root); }
+        catch (IOException) { failures++; return files; }
+        catch (UnauthorizedAccessException) { failures++; return files; }
         var pending = new Stack<string>();
         pending.Push(root);
         while (pending.TryPop(out string? directory))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!IsPlainPath(directory, workspace)) { failures++; continue; }
             try
             {
-                foreach (string entry in Directory.EnumerateFileSystemEntries(directory))
+                // Pin only this directory while enumerating and bind it to the original
+                // root. A queued directory may have been replaced since its parent was read.
+                using var pinned = CreateFileW(workspace ? WorkspaceFileName.ForWin32(directory) : directory, 0x80, 3,
+                    IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
+                string relative = Path.GetRelativePath(root, directory);
+                string expected = relative == "." ? boundary : Path.Combine(boundary, relative);
+                if (pinned.IsInvalid || !GetFileInformationByHandleEx(pinned, 9, out var type, 8) ||
+                    (type.ReparseTag != 0 && !IsSafeInPlaceReparseTag(type.ReparseTag)) ||
+                    !FinalPath(pinned).Equals(expected, StringComparison.OrdinalIgnoreCase)) { failures++; continue; }
+                foreach (var data in new System.IO.Enumeration.FileSystemEnumerable<Entry>(directory,
+                    (ref System.IO.Enumeration.FileSystemEntry entry) => new(entry.ToFullPath(), entry.Attributes, entry.Length, entry.LastWriteTimeUtc.UtcDateTime),
+                    new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false }))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     try
                     {
-                        FileAttributes attributes = File.GetAttributes(entry);
+                        string entry = data.Path;
+                        FileAttributes attributes = data.Attributes;
                         if ((attributes & FileAttributes.ReparsePoint) != 0 && HasLinkReparsePoint(entry, workspace)) continue;
                         if ((attributes & FileAttributes.Directory) != 0)
                         {
                             if (recursive && skipDirectory?.Invoke(entry) != true) pending.Push(entry);
                         }
-                        else files.Add(entry);
+                        else files.Add(data);
                     }
                     catch (IOException) { failures++; }
                     catch (UnauthorizedAccessException) { failures++; }

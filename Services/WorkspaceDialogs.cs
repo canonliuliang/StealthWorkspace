@@ -1,3 +1,5 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 
 namespace StealthWorkspace.Services;
@@ -21,19 +23,30 @@ internal static class WorkspaceDialogs
     private static readonly List<Presentation> Active = new();
     private static long _privacyGeneration;
 
+    internal static void MarkDestructive(ContentDialog dialog)
+    {
+        dialog.PrimaryButtonStyle = (Microsoft.UI.Xaml.Style)Microsoft.UI.Xaml.Application.Current.Resources["DestructiveButtonStyle"];
+    }
+
     internal static async Task<ContentDialogResult> ShowAsync(ContentDialog dialog, Func<bool>? canShowAfterClosing = null)
     {
         long generation = _privacyGeneration;
+        var page = MainWindow.Current?.CurrentPage;
         bool StillCurrent() => generation == _privacyGeneration && MainWindow.Current?.IsPrivacyCoverVisible != true &&
-            canShowAfterClosing?.Invoke() != false;
+            ReferenceEquals(page, MainWindow.Current?.CurrentPage) && canShowAfterClosing?.Invoke() != false;
         while (Active.FirstOrDefault(p => !p.Dismissed) is { } previous)
         {
             // A closing dialog can already be absent from the visual tree while WinUI
             // still owns its modal slot. Preserve a new, valid request during that gap.
-            if (canShowAfterClosing == null || !previous.Closing || !StillCurrent())
+            if (!StillCurrent()) return ContentDialogResult.None;
+            if (!previous.Closing)
+            {
+                IndicateActiveDialog(previous.Dialog);
                 return ContentDialogResult.None;
+            }
             if (SmokeTest.BrowserAudit) SmokeTest.Report("modal transition: waiting for previous native dialog to finish closing");
-            await previous.Released.Task.WaitAsync(TimeSpan.FromSeconds(6));
+            try { await previous.Released.Task.WaitAsync(TimeSpan.FromSeconds(6)); }
+            catch (TimeoutException) { if (StillCurrent()) IndicateActiveDialog(previous.Dialog); return ContentDialogResult.None; }
         }
         if (!StillCurrent()) return ContentDialogResult.None;
 
@@ -71,6 +84,18 @@ internal static class WorkspaceDialogs
         }
     }
 
+    private static void IndicateActiveDialog(ContentDialog dialog)
+    {
+        if (!dialog.IsLoaded) return;
+        if (dialog.FocusState == FocusState.Unfocused && dialog.XamlRoot != null &&
+            Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(dialog.XamlRoot) == null)
+            dialog.Focus(FocusState.Programmatic);
+        UiMotion.Reveal(dialog, MotionCue.Fade);
+        FrameworkElementAutomationPeer.CreatePeerForElement(dialog)?.RaiseNotificationEvent(
+            AutomationNotificationKind.ActionAborted, AutomationNotificationProcessing.MostRecent,
+            "请先处理当前对话框。", "workspace-dialog");
+    }
+
     internal static void DismissForPrivacy()
     {
         _privacyGeneration++;
@@ -81,6 +106,7 @@ internal static class WorkspaceDialogs
             var dialog = presentation.Dialog;
             try
             {
+                UiMotion.Reset(dialog);
                 dialog.Opacity = 0;
                 dialog.IsHitTestVisible = false;
                 dialog.Hide();

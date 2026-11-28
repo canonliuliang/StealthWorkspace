@@ -2,21 +2,35 @@
 
 面向 Windows 的原生浏览器与本地加密媒体工作台。基于 WinUI 3、Windows App SDK 和 Microsoft Edge WebView2。
 
-**在网页右侧展开收藏夹，即可搜索所有收藏、进入子文件夹和编辑链接。** 本次维护版为 2026.11.21-r16.1-preview.2.2，提供 Windows 11 x64 和 ARM64 便携包。
+**RC1.0.0 是新版本体系建立时的本机开发基线。** 在锁页标题下方或「设置 → 关于 Stealth」可核对实际运行的版本、构建时间和发布状态。当前开发版本和最近一次已公开版本均记录在 [version.json](version.json)，下方只列已经公开的下载。
 
-[官网](https://canonliuliang.github.io/StealthWorkspace/) · [R16.1 维护版下载与 SHA-256](https://github.com/canonliuliang/StealthWorkspace/releases/tag/v2026.11.21-r16.1-preview.2.2) · [安装和升级](docs/INSTALL.md) · [问题反馈](https://github.com/canonliuliang/StealthWorkspace/issues)
+<!-- public-release:start -->
+**最新公开版本 · [2026.11.21-r16.1-preview.2.2](https://github.com/canonliuliang/StealthWorkspace/releases/tag/v2026.11.21-r16.1-preview.2.2)**　2026-11-21 UTC
 
-> 当前渠道提供未签名预览版。WebView2 会话可能写入磁盘，普通下载按明文保存。保险箱备份依赖原 Windows 用户的 DPAPI。项目尚未接受独立安全审计。
+[Windows x64 ZIP](https://github.com/canonliuliang/StealthWorkspace/releases/download/v2026.11.21-r16.1-preview.2.2/Stealth-2026.11.21-r16.1-preview.2.2-win-x64.zip) · [Windows ARM64 ZIP](https://github.com/canonliuliang/StealthWorkspace/releases/download/v2026.11.21-r16.1-preview.2.2/Stealth-2026.11.21-r16.1-preview.2.2-win-arm64.zip) · [SHA-256](https://github.com/canonliuliang/StealthWorkspace/releases/download/v2026.11.21-r16.1-preview.2.2/SHA256SUMS.txt)
 
-![Stealth 新标签页右侧展开收藏夹，列出「稍后观看」中的网页](website/assets/r161-favorites-sidebar.png)
+此历史维护版加入右侧收藏夹的分层浏览、跨文件夹搜索和就地编辑，普通下载保存在明文目录。
+<!-- public-release:end -->
+
+[官网](https://canonliuliang.github.io/StealthWorkspace/) · [安装和升级](docs/INSTALL.md) · [问题反馈](https://github.com/canonliuliang/StealthWorkspace/issues)
+
+WebView2 会话可能写入磁盘。保险箱备份依赖原 Windows 用户的 DPAPI。项目尚未接受独立安全审计。
+
+![历史界面：R16.1 新标签页右侧展开收藏夹，列出「稍后观看」中的网页](website/assets/r161-favorites-sidebar.png)
 
 ## 使用右侧收藏夹
 
-- **边读边选。** 点网页右缘的收藏夹图标。单击文件夹逐层浏览，单击链接在当前标签打开。Ctrl+单击或鼠标中键在后台新标签打开链接。窄窗口展开时，面板覆盖网页右侧，收起后即可继续阅读。
+- **边读边选。** 当前源码版从地址栏右侧的「收藏夹」打开面板。R16.1 下载版的入口在网页右缘。单击文件夹逐层浏览，单击链接在当前标签打开。Ctrl+单击或鼠标中键在后台新标签打开链接。当前源码版展开面板时，网页保留原有宽度和阅读位置。
 - **搜索和整理。** 搜索栏跨文件夹查找名称与网址，并显示结果所在位置。在面板中可以收藏本页、添加链接、新建文件夹。右击条目选择「编辑或移动…」，即可修改名称或位置。切换标签或收起收藏夹后，可以回到本次会话正在浏览的文件夹。
 - **从 Chrome 迁入。** 在主空间收藏夹的「… → 从 Chrome 导入…」中选择书签 HTML，也可从这里导出收藏。导出文件含标题与完整网址，请按明文资料保管。[导入和升级指南](docs/INSTALL.md)
 
 主空间可以保留网站的登录，退出时会清理本地访问记录。地址栏盾牌分别管理 Cookie、离线数据和权限。下载目录可查看以前保存的文件，并将选中的文件复制进加密媒体库，原始下载按明文保留。[日常浏览验收与测量](docs/R161-DAILY-BROWSING.md) · [隐私说明](docs/PRIVACY.md) · [上一维护版](https://github.com/canonliuliang/StealthWorkspace/releases/tag/v2026.11.21-r16.1-preview.2.1)
+
+## 在当前源码版收藏网页资源
+
+打开网页，点击地址栏右侧的「选择网页资源」，或按 Ctrl+J 从下载面板进入。收藏栏与网页并排，窄窗口下停靠在网页下方。边滚动边勾选新出现的图片，可以按名称、格式、宽高筛选，按面积排序。「只看已选」可以找回被筛选隐藏或已滚出网页列表的选择。点卡片的放大按钮查看页面版本。网页声明的原件和高清候选另有标记。单张图片也可以右键选择「加密保存到媒体库」。
+
+保存后，本批结果会显示新存、已有、失败和取消的数量。可以只重试仍有效的失败项，或点「查看这批收藏」打开加密媒体库。想以后再找，在库内点「保存为收藏集」并命名。同一文件可以属于多个收藏集，清除下载记录会保留已命名的集合。媒体库也支持按来源域名搜索。网站发起的普通附件默认先临时接收，再加密入库，其保存方式与来源记录可在「下载与加密收藏」设置中调整。[下载数据的保存与清理](docs/PRIVACY.md) · [设计依据与实机验证](docs/VALIDATION.md#网页加密收藏--本机开发版)
 
 ## R16.1 首次预览的变化
 
@@ -30,8 +44,8 @@
 ## 日常使用
 
 - **浏览**：多标签、搜索与网址识别、本地收藏/会话历史建议、标签搜索、原生查找与缩放、可恢复关闭标签。
-- **下载**：跨标签共享列表，暂停、继续、取消与定位文件；关闭来源标签后仍可管理。
-- **阅读图片**：网页图片阅读器与本地图片查看器，左右快速切图、长图适宽、缩放及键盘操作。
+- **下载与收藏。** 跨标签查看任务，暂停、继续、取消或重试。网页收藏依赖来源标签，普通附件可在关闭来源标签后继续下载。
+- **阅读图片**：当前源码版的网页和本地图片阅读器均支持左右键或 Page Up / Page Down 切图，0 适应窗口，1 显示原始尺寸，W 适应宽度，R 旋转，F 全屏。
 - **存放媒体**：分块 AES-GCM 加密、按需解密播放、媒体筛选与本机备份完整性检查。
 - **会话与资源**：空标签按需创建内核；后台标签尝试休眠，保留表单；音频、下载和全屏页面受保护。
 - **原生桌面**：深浅主题、系统动画偏好、快捷键、带图标的桌面和开始菜单入口。
@@ -52,7 +66,7 @@
 dotnet build
 dotnet run
 # 打包并执行核心自检
-./tools/Build-Release.ps1 -Runtime win-arm64 -Version 2026.11.21-r16.1-preview.2.2
+./tools/Build-Release.ps1 -Runtime win-arm64
 # 官网本地预览
 node tools/site.mjs serve
 ```
@@ -61,7 +75,7 @@ node tools/site.mjs serve
 
 ## 使用前应了解
 
-锁定和加密帮助保护本地内容，但不能对抗同用户恶意程序、管理员或内核级取证。主空间的网站数据保存在本机，异常退出后浏览记录的清理可能延迟。普通下载不因结束会话而删除；捕获排除和文件清理受 Windows 与硬件实现限制。详见 [隐私与数据说明](docs/PRIVACY.md)。
+锁定和加密帮助保护本地内容。同用户恶意程序、管理员和内核级取证超出本应用的保护范围。主空间的网站数据保存在本机，异常退出后浏览记录的清理可能延迟。已入库的收藏和用户选择保存在主空间下载文件夹里的文件都会保留。捕获排除和文件清理受 Windows 与硬件实现限制。详见 [隐私与数据说明](docs/PRIVACY.md)。
 
 [故障排查](docs/TROUBLESHOOTING.md) · [更新记录](CHANGELOG.md) · [安全报告](SECURITY.md) · [参与开发](CONTRIBUTING.md)
 

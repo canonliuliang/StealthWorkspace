@@ -71,8 +71,7 @@ public sealed partial class PlayerPage : Page
         {
             _loadingDelay.Stop();
             if (_cleanedUp || !VaultService.Instance.IsUnlocked) return;
-            LoadingRing.IsActive = UiMotion.AnimationsEnabled;
-            LoadingRing.Visibility = LoadingRing.IsActive ? Visibility.Visible : Visibility.Collapsed;
+            LoadingRing.IsActive = true;
             UiMotion.SetVisible(LoadingFeedback, true, MotionCue.Fade);
         };
         Loaded += PlayerPage_Loaded;
@@ -101,6 +100,8 @@ public sealed partial class PlayerPage : Page
     {
         if (_visualsStarted || _cleanedUp || !ReferenceEquals(Frame?.Content, this)) return;
         _visualsStarted = true;
+        var animation = Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService.GetForCurrentView().GetAnimation("VaultMedia");
+        if (UiMotion.AnimationsEnabled && animation != null) animation.TryStart(ViewerSurface);
         PrivacyMediaGuard.AppAudioMuteChanged += OnAppAudioMuteChanged;
         VaultService.Instance.Locked += OnVaultLocked;
         VaultWork.Changed += OnVaultWorkChanged;
@@ -178,6 +179,8 @@ public sealed partial class PlayerPage : Page
         return player;
     }
 
+    private Task _imageRelease = Task.CompletedTask;
+
     private void ReleaseImage()
     {
         StopImageDrag();
@@ -185,7 +188,8 @@ public sealed partial class PlayerPage : Page
         if (ImageViewer.Source is Microsoft.UI.Xaml.Media.Imaging.BitmapImage animation) animation.Stop();
         // A transition or an in-flight composition pass may still hold the
         // displayed source. Detaching allows XAML to release its last reference.
-        ImageViewer.Source = null;
+        var released = VaultImageDecoder.ReleaseAsync(ImageViewer, _webpFrames);
+        _imageRelease = _imageRelease.IsCompleted ? released : Task.WhenAll(_imageRelease, released);
     }
 
     private async Task LoadMediaAsync(VaultItem item, int direction = 0)
@@ -214,19 +218,23 @@ public sealed partial class PlayerPage : Page
         // measured viewport while the old plaintext pixels are released immediately.
         ImageContainer.Visibility = image ? Visibility.Visible : Visibility.Collapsed;
         NavigationBar.Visibility = _fullScreen ? Visibility.Collapsed : Visibility.Visible;
-        NavigationHint.Text = image ? "← / → 切换图片" : item.MediaType is "Audio" or "Video" ? "← / → 跳转 5 秒　↑ / ↓ 音量" : "";
+        NavigationHint.Text = image ? "← / → 或 Page Up / Page Down 切换图片" : item.MediaType is "Audio" or "Video" ? "← / → 跳转 5 秒　↑ / ↓ 音量" : "";
         UpdateNavigation();
         SpeedButton.Visibility = item.MediaType is "Audio" or "Video" ? Visibility.Visible : Visibility.Collapsed;
-        StretchButton.Visibility = FullScreenButton.Visibility = item.MediaType == "Video" ? Visibility.Visible : Visibility.Collapsed;
+        StretchButton.Visibility = item.MediaType == "Video" ? Visibility.Visible : Visibility.Collapsed;
+        FullScreenButton.Visibility = image || item.MediaType == "Video" ? Visibility.Visible : Visibility.Collapsed;
         ImageFitButton.Visibility = ImageZoomControls.Visibility = RotateButton.Visibility = image ? Visibility.Visible : Visibility.Collapsed;
         DeleteButton.Visibility = Visibility.Visible;
         UpdateDeleteButton();
 
+        VaultImageDecoder.OpenedImage? openedImage = null;
+        MediaPreviewReads? previewRead = null;
         try
         {
             if (item.MediaType == "Image")
             {
-                using var imageLoad = new CancellationTokenSource();
+                previewRead = new MediaPreviewReads(item.Id, CancellationToken.None);
+                var imageLoad = previewRead.Lifetime;
                 _imageLoad = imageLoad;
                 VaultImageDecoder.DecodedImage? bitmap = null;
                 Microsoft.UI.Xaml.Media.Imaging.BitmapImage? animatedBitmap = null;
@@ -239,11 +247,11 @@ public sealed partial class PlayerPage : Page
                     try
                     {
                         string ext = (item.FileExtension ?? string.Empty).ToLowerInvariant();
+                        openedImage = await VaultImageDecoder.OpenAsync(item, imageLoad.Token);
                         if (ext is ".gif" or ".webp")
                         {
-                            using Stream decrypted = await Task.Run(() => VaultService.Instance.OpenDecryptedStream(item), imageLoad.Token);
-                            using IRandomAccessStream random = decrypted.AsRandomAccessStream();
-                            var decoder = await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(random).AsTask(imageLoad.Token);
+                            var random = openedImage.Stream;
+                            var decoder = openedImage.Decoder;
                             animateWebp = ext == ".webp" && decoder.FrameCount > 1;
                             if (ext == ".gif" && decoder.FrameCount > 1)
                             {
@@ -262,7 +270,7 @@ public sealed partial class PlayerPage : Page
 
                         if (animatedBitmap == null)
                         {
-                            bitmap = await VaultImageDecoder.DecodeAsync(item, 16384, imageLoad.Token);
+                            bitmap = await VaultImageDecoder.DecodeAsync(openedImage.Decoder, 16384, imageLoad.Token);
                         }
                     }
                     finally { _loadGate.Release(); }
@@ -279,9 +287,15 @@ public sealed partial class PlayerPage : Page
                 }
                 _imagePixelWidth = animatedBitmap != null ? animatedWidth : bitmap!.Value.Width;
                 _imagePixelHeight = animatedBitmap != null ? animatedHeight : bitmap!.Value.Height;
-                _imageWidthMode = _preferredWidthMode ?? _imagePixelHeight >= _imagePixelWidth * 2.0;
+                _originalPixelWidth = openedImage!.Decoder.OrientedPixelWidth;
+                _imageLayout = _preferredImageLayout ?? (_imagePixelHeight >= _imagePixelWidth * 2.0 ? ImageLayoutMode.Width : ImageLayoutMode.Window);
                 ImageViewer.Source = (ImageSource?)animatedBitmap ?? bitmap!.Value.Source;
-                if (animateWebp) _ = PlayWebpAsync(item, version, (uint)_imagePixelWidth, (uint)_imagePixelHeight, bitmap!.Value.Source);
+                if (animateWebp)
+                {
+                    _webpFrames = PlayWebpAsync(openedImage!, previewRead, version, (uint)_imagePixelWidth, (uint)_imagePixelHeight, bitmap!.Value.Source);
+                    openedImage = null;
+                    previewRead = null;
+                }
                 RotateButton.IsEnabled = true;
                 ApplyImageLayout(resetViewport: true);
                 if (direction == 0 && XamlRoot is { } root &&
@@ -335,6 +349,8 @@ public sealed partial class PlayerPage : Page
         }
         finally
         {
+            openedImage?.Dispose();
+            previewRead?.Dispose();
             if (version == _loadVersion && (image || PlaybackInfoBar.IsOpen || _cleanedUp)) EndLoadingFeedback();
         }
     }
@@ -390,14 +406,6 @@ public sealed partial class PlayerPage : Page
 
     private void ImageFit_Click(object sender, RoutedEventArgs e) => FitImageToWindow();
 
-    internal void FitImageToWidth()
-    {
-        if (!IsImageReady) return;
-        _imageWidthMode = true;
-        _preferredWidthMode = true;
-        ApplyImageLayout(resetViewport: true);
-    }
-
     private void ImageWidthFit_Click(object sender, RoutedEventArgs e) => FitImageToWidth();
 
     private void UpdateNavigation()
@@ -446,8 +454,9 @@ public sealed partial class PlayerPage : Page
             {
                 XamlRoot = XamlRoot, Title = "删除当前项？",
                 Content = $"将覆盖并删除“{item.OriginalFileName}”的加密文件，此操作不可恢复。",
-                PrimaryButtonText = "粉碎删除", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close
+                PrimaryButtonText = "安全删除", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close
             };
+            WorkspaceDialogs.MarkDestructive(dialog);
             if (await WorkspaceDialogs.ShowAsync(dialog) != ContentDialogResult.Primary ||
                 _cleanedUp || !ReferenceEquals(CurrentItem, item) || !VaultService.Instance.VisibleItems.Contains(item)) return;
             using var work = VaultWork.TryBegin("删除媒体");
@@ -532,7 +541,7 @@ public sealed partial class PlayerPage : Page
     {
         if (key == VirtualKey.Escape && PlayerElement?.IsFullWindow == true) { PlayerElement.IsFullWindow = false; return true; }
         if (key == VirtualKey.Escape && _fullScreen) { SetPlayerFullScreen(false); return true; }
-        if (key == VirtualKey.F && CurrentItem?.MediaType == "Video") { SetPlayerFullScreen(!_fullScreen); return true; }
+        if (key == VirtualKey.F && CurrentItem?.MediaType is "Video" or "Image") { SetPlayerFullScreen(!_fullScreen); return true; }
         if (_mediaPlayer is not { } player || !IsMediaReady) return false;
         try
         {
@@ -568,11 +577,12 @@ public sealed partial class PlayerPage : Page
         try { if (!enable && PlayerElement?.IsFullWindow == true) PlayerElement.IsFullWindow = false; } catch { }
         if (_fullScreen == enable || MainWindow.Current is not { } window) return;
         window.SetFullScreenMode(enable);
-        _fullScreen = window.AppWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen;
+        _fullScreen = enable && window.AppWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen;
         PlayerTopBar.Visibility = _fullScreen ? Visibility.Collapsed : Visibility.Visible;
         NavigationBar.Visibility = _fullScreen || CurrentItem == null ? Visibility.Collapsed : Visibility.Visible;
         ExitFullScreenButton.Visibility = _fullScreen ? Visibility.Visible : Visibility.Collapsed;
-        if (_fullScreen) PlayerElement?.Focus(FocusState.Programmatic);
+        if (_fullScreen && IsImageReady) ImageContainer.Focus(FocusState.Programmatic);
+        else if (_fullScreen) PlayerElement?.Focus(FocusState.Programmatic);
     }
 
     private void FullScreen_Click(object sender, RoutedEventArgs e)
@@ -607,7 +617,7 @@ public sealed partial class PlayerPage : Page
     }
     private void ImageViewer_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        ZoomImage(ImageContainer.ZoomFactor > 1.01f ? 1 : 2);
+        SetImageLayout(_imageLayout == ImageLayoutMode.Original ? ImageLayoutMode.Window : ImageLayoutMode.Original);
         e.Handled = true;
     }
 
@@ -749,6 +759,17 @@ public sealed partial class PlayerPage : Page
         _imageLoad?.Cancel();
         try { ReleaseImage(); } catch { }
         EndLoadingFeedback();
+    }
+
+    internal async Task FinishPlaybackForShutdownAsync()
+    {
+        Cleanup();
+        // A decode or a frame upload that is already inside a native WinRT
+        // call can outlive cancellation. Let it relinquish its stream and
+        // surface while the UI dispatcher and window are still alive.
+        await _loadGate.WaitAsync();
+        _loadGate.Release();
+        await Task.WhenAll(_imageRelease, _webpFrames);
     }
 
     private void ReleasePlayer()

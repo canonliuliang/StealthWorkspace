@@ -13,6 +13,28 @@ public static class AppPaths
     internal const string LegacyImportDisabledFileName = ".legacy-import-disabled";
     private static readonly object Gate = new();
     private static string? _dataRoot;
+    private static string? _securedPortable;
+
+    private static void SecurePortable(string root, string? finalLocation = null)
+    {
+        if (!string.Equals(Path.GetFullPath(finalLocation ?? root), Path.Combine(AppContext.BaseDirectory, "WorkspaceData"), StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(_securedPortable, root, StringComparison.OrdinalIgnoreCase)) return;
+        if (!SafeFileSystem.IsPlainWorkspacePath(root)) throw new IOException("便携目录不可安全访问。");
+        using var principal = System.Security.Principal.WindowsIdentity.GetCurrent();
+        var user = principal.User ?? throw new UnauthorizedAccessException("无法确认便携目录所有者。");
+        var acl = new System.Security.AccessControl.DirectorySecurity();
+        acl.SetAccessRuleProtection(true, false);
+        acl.SetOwner(user);
+        acl.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(user,
+            System.Security.AccessControl.FileSystemRights.FullControl,
+            System.Security.AccessControl.InheritanceFlags.ContainerInherit | System.Security.AccessControl.InheritanceFlags.ObjectInherit,
+            System.Security.AccessControl.PropagationFlags.None, System.Security.AccessControl.AccessControlType.Allow));
+        var directory = new DirectoryInfo(root);
+        directory.SetAccessControl(acl);
+        if (!directory.GetAccessControl().AreAccessRulesProtected) throw new UnauthorizedAccessException("便携目录需要支持访问控制的文件系统。");
+        _securedPortable = root;
+    }
+
     private static string? _overrideRoot;
 
     /// <summary>Explicit diagnostic roots must not import data beside the installed executable.</summary>
@@ -36,6 +58,27 @@ public static class AppPaths
     /// first use of <see cref="DataRoot"/> (the app does this from Program.Main when the
     /// <c>--data-root</c> switch is present). Production runs never set it.
     /// </summary>
+    internal static bool IsDiagnosticRoot(string path)
+    {
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        try
+        {
+            string candidate = SafeFileSystem.ResolvePath(path);
+            foreach (string production in new[] {
+                Path.Combine(local, "Microsoft", "Windows", "SystemDiagnostics", "Data"),
+                Path.Combine(local, "StealthWorkspace", "Data"), Path.Combine(AppContext.BaseDirectory, "WorkspaceData"),
+                Path.Combine(AppContext.BaseDirectory, "StealthVault_Store") })
+            {
+                string live = SafeFileSystem.ResolvePath(production);
+                if (candidate.Equals(live, StringComparison.OrdinalIgnoreCase) ||
+                    candidate.StartsWith(live + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
+                    live.StartsWith(candidate + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return false;
+            }
+            return true;
+        }
+        catch { return false; }
+    }
+
     public static void SetDataRootOverride(string? root)
     {
         if (string.IsNullOrWhiteSpace(root)) return;
@@ -109,6 +152,8 @@ public static class AppPaths
         try
         {
             string media = Path.Combine(root, "MediaVault");
+            SafeFileSystem.EnsureWorkspaceDirectory(root);
+            SecurePortable(root);
             SafeFileSystem.EnsureWorkspaceDirectory(media);
             foreach (string folder in new[] { root, media })
             {
@@ -135,6 +180,7 @@ public static class AppPaths
         try
         {
             if (!CanWriteVault(stage)) return false;
+            SecurePortable(stage, target);
 
             static void CopyIfPresent(string path, string directory)
             {
@@ -144,7 +190,7 @@ public static class AppPaths
                 File.SetAttributes(copy, File.GetAttributes(copy) & ~FileAttributes.ReadOnly);
             }
 
-            foreach (string name in new[] { "system_catalog.dat", "system_catalog.dat.bak", "settings.dat", "settings.dat.bak", "rotate.dat", "remove.dat", LegacyImportDisabledFileName })
+            foreach (string name in new[] { "system_catalog.dat", "system_catalog.dat.bak", "settings.dat", "settings.dat.bak", "rotate.dat", "remove.dat", "unlock-state.dat", LegacyImportDisabledFileName })
                 CopyIfPresent(Path.Combine(source, name), stage);
 
             string sourceMedia = Path.Combine(source, "MediaVault");
@@ -217,6 +263,7 @@ public static class AppPaths
         try { await released.ConfigureAwait(false); }
         finally
         {
+            await BrowserDownloadStaging.FinishCleanupAsync().ConfigureAwait(false);
             if (decoyDirectoryName != null)
             {
                 foreach (string home in BrowserDownloadFolders.Homes())
@@ -294,6 +341,7 @@ public static class AppPaths
         {
             // Attributes are cosmetic camouflage; a failure must never break the app.
         }
+        SecurePortable(root);
         return root;
     }
 

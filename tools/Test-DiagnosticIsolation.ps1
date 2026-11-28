@@ -117,7 +117,7 @@ try {
     $isolatedSettings = Join-Path $isolatedRoot 'settings.dat'
     if (!(Test-Path -LiteralPath $isolatedSettings -PathType Leaf)) { throw 'Automatic diagnostic root has no isolated settings.' }
     # Only decrypt the new fixture's settings, never any existing app settings.
-    $plaintext = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($isolatedSettings), $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)
+    $plaintext = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($isolatedSettings), [Text.Encoding]::UTF8.GetBytes('StealthWorkspace.Preferences.v2'), [Security.Cryptography.DataProtectionScope]::CurrentUser)
     try {
         $settingsText = [Text.Encoding]::UTF8.GetString($plaintext)
         $settings = $settingsText | ConvertFrom-Json

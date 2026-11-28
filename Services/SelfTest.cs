@@ -18,6 +18,46 @@ namespace StealthWorkspace.Services;
 /// </summary>
 public static class SelfTest
 {
+#if CORE_VALIDATION
+    // The packaging verifier is headless and never starts the normal workspace.
+    private static int Main(string[] args) => IsSelfTestRequested(args) ? Run(args) : 2;
+#endif
+    internal const string SettingsPassword = "BookmarkFixture#123";
+    internal static SettingsService OpenFixtureSettings(string? root = null, string? legacy = null, string password = SettingsPassword)
+    {
+        if (!AppPaths.HasDataRootOverride) throw new InvalidOperationException("An isolated test root is required.");
+        root ??= AppPaths.DataRoot;
+        var vault = new VaultService(root);
+        if (!vault.HasVault) vault.InitializeVaultAsync(password).GetAwaiter().GetResult();
+        else if (!vault.ApplyUnlock(vault.VerifyPassword(password))) throw new InvalidDataException("Fixture password mismatch.");
+        var settings = new SettingsService(root, legacy, vault);
+        settings.SetBookmarkWorkspace(false);
+        return settings;
+    }
+
+    internal static VaultConfig LegacyFixtureCatalog(byte[] protectedCatalog, string password)
+    {
+        byte[] plain = ProtectedData.Unprotect(protectedCatalog, null, DataProtectionScope.CurrentUser);
+        try
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(plain);
+            if (json.RootElement.GetProperty("Version").GetInt32() != 3)
+                return System.Text.Json.JsonSerializer.Deserialize<VaultConfig>(plain)!;
+            var envelope = System.Text.Json.JsonSerializer.Deserialize<VaultCatalog>(plain)!;
+            var slot = envelope.Slots[0];
+            byte[] key = CryptoService.DeriveKey(password, Convert.FromHexString(slot.Salt), slot.Iterations);
+            try
+            {
+                var config = envelope.Open(0, Convert.ToHexString(CryptoService.HashKey(key)));
+                config.Version = 2;
+                config.Envelope = null;
+                return config;
+            }
+            finally { CryptographicOperations.ZeroMemory(key); }
+        }
+        finally { CryptographicOperations.ZeroMemory(plain); }
+    }
+
     public static bool IsSelfTestRequested(string[] args)
     {
         return args != null && args.Any(a => string.Equals(a, "--self-test", StringComparison.OrdinalIgnoreCase));
@@ -53,6 +93,7 @@ public static class SelfTest
 
     public static int Run(string[] args)
     {
+        if (GetOutputPath(args) is not { } report || !AppPaths.IsDiagnosticRoot(report)) return 2;
         try
         {
             return RunAsync(args).GetAwaiter().GetResult();
@@ -107,6 +148,7 @@ public static class SelfTest
             await VaultIntegritySelfTest.RunAsync(testRoot, Report, Skip);
             await LegacyVaultMigrationSelfTest.RunAsync(testRoot, Report);
             SettingsMigrationSelfTest.Run(testRoot, Report);
+            await PrivacyMigrationSelfTest.RunAsync(testRoot, Report);
             var logWatch = System.Diagnostics.Stopwatch.StartNew();
             for (int i = 0; i < 100; i++) AppLog.Info("Isolated logging performance fixture " + i);
             logWatch.Stop();
@@ -218,7 +260,7 @@ public static class SelfTest
             Report(BrowserAddress.SamePage("HTTPS://EXAMPLE.TEST:443/Comic?id=ABC", "https://example.test/Comic?id=ABC"), "Bookmark canonical host and default port are equivalent");
             Report(!BrowserAddress.SamePage("https://example.test/Comic", "https://example.test/comic"), "Bookmarks preserve case-sensitive paths");
             Report(!BrowserAddress.SamePage("https://example.test/?id=ABC", "https://example.test/?id=abc"), "Bookmarks preserve case-sensitive query values");
-            var bookmarkSettings = new SettingsService();
+            var bookmarkSettings = OpenFixtureSettings();
             var originalBookmarks = bookmarkSettings.Data.Bookmarks;
             bookmarkSettings.Data.Bookmarks = [.. Enumerable.Range(0, 10000).Select(index => new BookmarkItem { Url = $"https://example.test/page/{index}" }),
                 new BookmarkItem { Url = "https://bücher.test/Comic?id=A#B" }];
@@ -241,10 +283,10 @@ public static class SelfTest
             bookmarkSettings.AddBookmark("Lower", "https://example.test/comic");
             bookmarkSettings.RenameBookmark("https://EXAMPLE.TEST/Comic", "Renamed upper");
             bookmarkSettings.RemoveBookmark("https://example.test/comic");
-            var persistedBookmarks = new SettingsService().Data.Bookmarks;
+            var persistedBookmarks = OpenFixtureSettings().Data.Bookmarks;
             Report(persistedBookmarks.Count == 1 && persistedBookmarks[0].Title == "Renamed upper" && persistedBookmarks[0].Url == "https://example.test/Comic",
                 "Rename and remove persist without deleting a differently cased bookmark");
-            using (var heldSettings = new FileStream(AppPaths.SettingsPath + ".tmp", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+            using (var heldSettings = new FileStream(AppPaths.VaultConfigPath + ".tmp", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
             {
                 Report(!bookmarkSettings.AddBookmark("Unsaved", "https://example.test/unsaved") && !bookmarkSettings.IsBookmarked("https://example.test/unsaved"),
                     "Failed bookmark add does not appear saved in memory");
@@ -257,7 +299,7 @@ public static class SelfTest
             bookmarkSettings.SettingsChanged += () => throw new InvalidOperationException("Synthetic closed view");
             bookmarkSettings.SettingsChanged += () => refreshedViews++;
             Report(bookmarkSettings.AddBookmark("Saved", "https://example.test/saved") && refreshedViews == 1 &&
-                new SettingsService().IsBookmarked("https://example.test/saved"), "A failed UI observer cannot undo a persisted bookmark or skip later observers");
+                OpenFixtureSettings().IsBookmarked("https://example.test/saved"), "A failed UI observer cannot undo a persisted bookmark or skip later observers");
             BrowserSessionHistory.Record("Loading", "https://example.test/A");
             var historyTime = BrowserSessionHistory.Items[0].VisitedAt;
             BrowserSessionHistory.Record("Other", "https://example.test/B");
@@ -666,7 +708,7 @@ public static class SelfTest
 /// observable facts, then closes the window and writes the result. Used by developers to
 /// prove a build can actually boot WinUI (the headless self-test cannot cover XAML).
 /// </summary>
-public static class SmokeTest
+public static partial class SmokeTest
 {
     private static readonly object Gate = new();
     private static readonly List<string> Lines = new();
@@ -676,6 +718,7 @@ public static class SmokeTest
     public static string? OutputPath { get; private set; }
     public static bool Interactive { get; private set; }
     public static bool InteractiveFixture { get; private set; }
+    public static bool ImageCloseFixture { get; private set; }
     public static bool ReduceMotion { get; private set; }
     public static int UiWidth { get; private set; } = 1100;
     public static int UiHeight { get; private set; } = 740;
@@ -701,6 +744,7 @@ public static class SmokeTest
         ShieldVisualAudit = UiSmoke && args.Contains("--shield-visual-audit");
         Interactive = args.Contains("--ui-interactive");
         InteractiveFixture = UiSmoke && Interactive && args.Contains("--ui-fixture");
+        ImageCloseFixture = InteractiveFixture && args.Contains("--image-close-fixture");
         ReduceMotion = UiSmoke && args.Contains("--ui-reduced-motion");
         if (UiSmoke)
         {

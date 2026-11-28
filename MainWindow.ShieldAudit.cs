@@ -39,7 +39,7 @@ public sealed partial class MainWindow
         }
         if (tab?.FindName("AddressPrivacyShield") is not PrivacyShield addressShield ||
             tab.FindName("SiteShieldBtn") is not Button addressButton ||
-            StatusShield.Visibility != Visibility.Visible || !StatusBadge.IsEnabled ||
+            StatusDot.Visibility != Visibility.Visible || !StatusBadge.IsEnabled ||
             !AutomationProperties.GetName(StatusBadge).Contains("清理") || AutomationProperties.GetName(addressButton) != "站点隐私")
             throw new InvalidOperationException("Both privacy buttons must be present, enabled and named.");
 
@@ -53,7 +53,7 @@ public sealed partial class MainWindow
             await UiCapture.SaveAsync(RootGrid, $"new-tab-{mode}.png");
             await UiCapture.SaveAsync(StatusBadge, $"title-entry-{mode}.png");
             await UiCapture.SaveAsync(addressButton, $"address-entry-{mode}.png");
-            await UiCapture.SaveAsync(StatusShield, $"title-shield-{mode}.png");
+            await UiCapture.SaveAsync(StatusDot, $"title-status-{mode}.png");
             await UiCapture.SaveAsync(addressShield, $"address-shield-{mode}.png");
         }
 
@@ -62,7 +62,7 @@ public sealed partial class MainWindow
             RootGrid.RequestedTheme = theme;
             await Capture(theme.ToString().ToLowerInvariant());
             if (!systemContrast)
-                foreach (var shield in new[] { StatusShield, addressShield })
+                foreach (var shield in new[] { addressShield })
                 {
                     byte[] pixels = await UiCapture.PixelsAsync(shield);
                     int ink = 0, clear = 0;
@@ -77,7 +77,6 @@ public sealed partial class MainWindow
         }
 
         RootGrid.RequestedTheme = ElementTheme.Light;
-        StatusShield.PreviewSystemContrast();
         addressShield.PreviewSystemContrast();
         await Capture(systemContrast ? "system-high-contrast" : "system-color-preview");
         if (!File.Exists(fixture)) await CheckBookmarkPaneAsync(tab);
@@ -90,8 +89,8 @@ public sealed partial class MainWindow
         var opener = (Button)tab.FindName("ManageBarBookmarks");
         var bar = (Grid)tab.FindName("BookmarkBar");
         var page = (Grid)tab.FindName("WebContentArea");
-        await WaitForAsync(() => opener.IsLoaded && opener.ActualWidth > 0 && tab.ActiveBarEditor == null && Math.Abs(bar.ActualWidth - 40) <= 1,
-            "The empty library must leave only the right edge button visible.");
+        await WaitForAsync(() => opener.IsLoaded && opener.ActualWidth > 0 && tab.ActiveBarEditor == null && bar.Visibility == Visibility.Collapsed,
+            "The empty library must leave the document full width with a toolbar button.");
         double collapsedWidth = page.ActualWidth;
         await UiCapture.SaveAsync(RootGrid, "bookmark-bar-collapsed.png");
         MediaAcceptance.Invoke(opener);
@@ -100,14 +99,13 @@ public sealed partial class MainWindow
         var list = (ListView)manager.FindName("Rows");
         var filter = (TextBox)manager.FindName("Filter");
         var editor = (StackPanel)manager.FindName("Editor");
+        await UiMotion.ObserveTransitionAsync(bar).WaitAsync(TimeSpan.FromSeconds(5));
         double left = bar.TransformToVisual(page).TransformPoint(default).X;
         double right = left + bar.ActualWidth;
-        bool overlay = Grid.GetColumnSpan(page) == 2;
-        double rightEdgeError = overlay ? right - page.ActualWidth - 40 : left - page.ActualWidth;
-        if (left <= 0 || Math.Abs(rightEdgeError) > 1 || manager.ActualWidth > bar.ActualWidth + 1 ||
-            (overlay && Math.Abs(page.ActualWidth - collapsedWidth) > 1))
-            throw new InvalidOperationException("Bookmark rail is not aligned to the right of the document.");
-        SmokeTest.Report($"bookmark rail geometry: collapsed page={collapsedWidth:F0}, expanded page={page.ActualWidth:F0}, rail={bar.ActualWidth:F0} DIP, overlay={overlay}");
+        if (left <= 0 || Math.Abs(right - page.ActualWidth) > 1 || manager.ActualWidth > bar.ActualWidth + 1 ||
+            Math.Abs(page.ActualWidth - collapsedWidth) > 1)
+            throw new InvalidOperationException($"Bookmark drawer at {left:F1}..{right:F1}, document {collapsedWidth:F1} → {page.ActualWidth:F1}, manager {manager.ActualWidth:F1}, drawer {bar.ActualWidth:F1}.");
+        SmokeTest.Report($"bookmark drawer: document={page.ActualWidth:F0}, drawer={bar.ActualWidth:F0} DIP");
         var library = SettingsService.Instance;
         await using var site = new BrowserHttpFixture();
         foreach (string folder in new[] { "视频", "图片" })
@@ -165,7 +163,7 @@ public sealed partial class MainWindow
         var realized = (ListViewItem)list.ContainerFromItem(anchor);
         double rowY = realized.TransformToVisual(list).TransformPoint(default).Y;
         MediaAcceptance.Invoke((Button)manager.FindName("CloseRail"));
-        await WaitForAsync(() => tab.ActiveBarEditor == null && opener.Visibility == Visibility.Visible && Math.Abs(bar.ActualWidth - 40) <= 1,
+        await WaitForAsync(() => tab.ActiveBarEditor == null && opener.Visibility == Visibility.Visible && bar.Visibility == Visibility.Collapsed,
             "The rail could not be collapsed after opening a link.");
         MediaAcceptance.Invoke(opener);
         await WaitForAsync(() => ReferenceEquals(manager, tab.ActiveBarEditor) && manager.CurrentFolderId == nestedFolder && list.ActualHeight > 0,

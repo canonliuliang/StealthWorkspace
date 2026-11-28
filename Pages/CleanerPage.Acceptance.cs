@@ -42,7 +42,10 @@ public sealed partial class CleanerPage
         using (var reader = File.Open(held, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             await ScanAllAsync();
-            if (row.DetectedCount != 1 || !row.Status.Contains("占用中 1 个")) throw new InvalidOperationException(message);
+            // The scan inventories old candidates without opening them for writing.
+            // Exclusive access is checked again when the user confirms cleanup.
+            if (row.DetectedCount != 2 || !row.PreviewEntries.Contains(old) || !row.PreviewEntries.Contains(held) || row.PreviewEntries.Contains(fresh))
+                throw new InvalidOperationException("The scan preview must contain both old candidates and exclude the recent file.");
             await ConfirmClean();
             if (File.Exists(old) || !File.Exists(held) || !File.Exists(fresh) || row.Outcome != CleanOutcome.Skipped ||
                 StatusInfoBar.Severity != InfoBarSeverity.Informational || !row.Status.Contains("已删除 1 个")) throw new InvalidOperationException(message);

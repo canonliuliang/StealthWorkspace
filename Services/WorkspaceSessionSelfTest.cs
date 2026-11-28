@@ -5,6 +5,7 @@ internal static class WorkspaceSessionSelfTest
     internal static async Task RunAsync(Action<bool, string, string> report)
     {
         if (!AppPaths.HasDataRootOverride) throw new InvalidOperationException("Isolated data root required.");
+        if (!VaultService.Instance.HasVault) await VaultService.Instance.InitializeVaultAsync(SelfTest.SettingsPassword);
         var settings = SettingsService.Instance;
         settings.SetBookmarkWorkspace(false);
         string main = AppPaths.IsolatedDownloadsRoot;
