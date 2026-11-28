@@ -9,6 +9,29 @@ namespace StealthWorkspace
 {
     public sealed partial class MainWindow
     {
+        private void ObserveFirstLockFrame()
+        {
+            void Rendering(object? sender, object args)
+            {
+                if (RootGrid.ActualWidth <= 0 || RootGrid.ActualHeight <= 0) return;
+                CompositionTarget.Rendering -= Rendering;
+                string state = "missing";
+                if (NavFrame.Content is LockPage { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0 } page)
+                {
+                    foreach (string name in new[] { "OpeningStatus", "UnlockPasswordBox", "RetryButton", "SetupMasterPwd" })
+                    {
+                        if (page.FindName(name) is not FrameworkElement { Visibility: Visibility.Visible, ActualWidth: > 0, ActualHeight: > 0 } field)
+                            continue;
+                        if (field is Control control && (!NavFrame.IsEnabled || !control.IsEnabled)) continue;
+                        state = name;
+                        break;
+                    }
+                }
+                SmokeTest.Report($"first-lock-frame: state={state}, page={NavFrame.CurrentSourcePageType?.Name}, navigationCreated={_navigation != null}");
+            }
+            CompositionTarget.Rendering += Rendering;
+        }
+
         private async Task CheckWorkspaceVisualsAsync()
         {
             var vault = VaultService.Instance;

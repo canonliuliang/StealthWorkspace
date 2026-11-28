@@ -63,6 +63,7 @@ public sealed partial class LockPage : Page
         if (setup && SetupPanel == null) FindName(nameof(SetupPanel));
         if (SetupPanel != null) UiMotion.SetVisible(SetupPanel, setup);
         UiMotion.SetVisible(CorruptPanel, corrupted);
+        OpeningStatus.Visibility = Visibility.Collapsed;
         FocusField(corrupted ? RetryButton : unlock ? UnlockPasswordBox : SetupMasterPwd, reportLockReady: true);
     }
 

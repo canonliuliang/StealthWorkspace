@@ -84,11 +84,12 @@ public sealed partial class MainWindow : Window
         Closed += OnClosed;
 
         SetupWindowPlacement();
-        // The window presents the real lock page on its first frame.
-        NavFrame.Navigate(typeof(LockPage), null, new SuppressNavigationTransitionInfo());
 
         if (Content is FrameworkElement root)
         {
+            if (SmokeTest.UiSmoke && Environment.GetEnvironmentVariable("STEALTH_TEST_FIRST_FRAME") == "1")
+                ObserveFirstLockFrame();
+            root.Loading += OnRootLoading;
             root.Loaded += OnRootLoaded;
         }
         else
@@ -143,6 +144,13 @@ public sealed partial class MainWindow : Window
         {
             AppLog.Warn("窗口尺寸设置失败: " + ex.GetType().Name);
         }
+    }
+
+    private void OnRootLoading(FrameworkElement sender, object args)
+    {
+        sender.Loading -= OnRootLoading;
+        if (NavFrame.Content == null && !_shutdownStarted && !_windowClosed)
+            NavFrame.Navigate(typeof(LockPage), null, new SuppressNavigationTransitionInfo());
     }
 
     private async void OnRootLoaded(object sender, RoutedEventArgs e)

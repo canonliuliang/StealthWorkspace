@@ -23,6 +23,7 @@
                         <TextBlock Text="私人工作空间" Style="{StaticResource StealthCaptionStyle}"/>
                     </StackPanel>
                 </Grid>
+                <TextBlock x:Name="OpeningStatus" Text="正在打开工作区…" Style="{StaticResource StealthCaptionStyle}" />
                 <InfoBar x:Name="MsgInfoBar" IsOpen="False" Severity="Informational" AutomationProperties.LiveSetting="Polite" />
 
                 <!-- Existing vault -->
