@@ -11,6 +11,8 @@ public static partial class BrowserProfileManager
         CoreWebView2BrowsingDataKinds.BrowsingHistory | CoreWebView2BrowsingDataKinds.DownloadHistory | CoreWebView2BrowsingDataKinds.DiskCache;
     private const CoreWebView2BrowsingDataKinds VisitAndDownloadHistory =
         CoreWebView2BrowsingDataKinds.BrowsingHistory | CoreWebView2BrowsingDataKinds.DownloadHistory;
+    private const int ServerExecutionFailed = unchecked((int)0x80080005);
+    private const int InvalidWindowHandle = unchecked((int)0x80070578);
     private static SettingsService.BookmarkSession? _environmentWorkspace;
     private static DispatcherQueue? _ownerDispatcher;
     private static BrowserEntryHistoryGate _entryHistory = new();
@@ -83,11 +85,12 @@ public static partial class BrowserProfileManager
         internal readonly TaskCompletionSource<bool> HistoryCleared = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly Task<bool> Completion;
 
-        internal HistoryFinalizer(CoreWebView2Environment environment) =>
-            Completion = ClearClosedProfileHistoryAsync(environment, this);
+        internal HistoryFinalizer(CoreWebView2Environment environment, string directory) =>
+            Completion = ClearClosedProfileHistoryAsync(environment, directory, this);
     }
 
     internal static Func<Func<Task>, Task>? EntryHistoryAudit { private get; set; }
+    internal static bool SimulateExpiredHistoryController { private get; set; }
     private static HistoryFinalizer? _preparedFinalizer;
 
     // Closing the last WebView lets the native browser process begin exiting.
@@ -101,16 +104,20 @@ public static partial class BrowserProfileManager
             return;
         try { core.Stop(); core.IsMuted = true; } catch { }
         if (SmokeTest.Enabled) SmokeTest.Report("history cleanup: handing off last live browser tab");
-        var finalizer = _preparedFinalizer ??= new HistoryFinalizer(environment);
+        var finalizer = _preparedFinalizer ??= new HistoryFinalizer(environment, _sharedUserDataDirectory!);
         try { await finalizer.ControllerReady.Task.WaitAsync(TimeSpan.FromSeconds(2)); }
         catch (TimeoutException) { AppLog.Warn("浏览内核正在交接清理操作，已继续释放网页。"); }
     }
 
     private static async Task<bool> FinishHistoryWithinDeadlineAsync(CoreWebView2Environment environment, string directory)
     {
-        var finalizer = _preparedFinalizer ?? new HistoryFinalizer(environment);
+        var owner = _profileOwnerLease ?? throw new InvalidOperationException("网站账户目录的所有权已失效。");
+        var finalizer = _preparedFinalizer ?? new HistoryFinalizer(environment, directory);
         _preparedFinalizer = null;
-        var work = DrainEntryAndFinishAsync(_entryHistory,finalizer);
+        // A native operation can outlast the caller's timeout. Keep the directory
+        // exclusively owned until that operation ends, even if the vault changes.
+        var work = DrainEntryAndFinishAsync(_entryHistory, finalizer, owner);
+        _profileOwnerLease = null;
         PendingAccountCleanup[directory] = work;
         try
         {
@@ -140,11 +147,14 @@ public static partial class BrowserProfileManager
         }
     }
 
-    private static async Task<bool> DrainEntryAndFinishAsync(BrowserEntryHistoryGate entry, HistoryFinalizer finalizer)
+    private static async Task<bool> DrainEntryAndFinishAsync(BrowserEntryHistoryGate entry, HistoryFinalizer finalizer, FileStream owner)
     {
-        await entry.WaitForDrainAsync().ConfigureAwait(false);
-        finalizer.UserTabsClosed.TrySetResult(true);
-        return await finalizer.Completion.ConfigureAwait(false);
+        using (owner)
+        {
+            await entry.WaitForDrainAsync().ConfigureAwait(false);
+            finalizer.UserTabsClosed.TrySetResult(true);
+            return await finalizer.Completion.ConfigureAwait(false);
+        }
     }
 
     private static async Task WaitForPreviousHistoryOperationAsync(string directory)
@@ -156,7 +166,7 @@ public static partial class BrowserProfileManager
         catch (TimeoutException ex) { throw new BrowserHistoryUnavailableException("上次的浏览记录仍在清理，请稍后点击重试。", ex); }
     }
 
-    private static Task<bool> ClearClosedProfileHistoryAsync(CoreWebView2Environment environment, HistoryFinalizer finalizer)
+    private static Task<bool> ClearClosedProfileHistoryAsync(CoreWebView2Environment environment, string directory, HistoryFinalizer finalizer)
     {
         var token = finalizer.Lifetime.Token;
         var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -168,6 +178,7 @@ public static partial class BrowserProfileManager
             CoreWebView2Controller? maintenance = null;
             Windows.Foundation.IAsyncInfo? nativeWork = null;
             bool cleared = false;
+            string phase = "创建维护控制器";
             using var registration = token.Register(() =>
             {
                 try { dispatcher.TryEnqueue(() =>
@@ -182,15 +193,49 @@ public static partial class BrowserProfileManager
                 window = CreateWindowExW(0, "STATIC", "", 0x80000000u, 0, 0, 1, 1, 0, 0, 0, 0);
                 if (window == 0) throw new IOException("无法创建网站历史清理窗口。");
                 var reference = CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)window);
-                var creation = environment.CreateCoreWebView2ControllerAsync(reference);
-                nativeWork = creation;
-                maintenance = await creation;
+                async Task<CoreWebView2Controller> CreateController(CoreWebView2Environment source)
+                {
+                    // Use the same composition hosting as the regular WinUI WebView.
+                    // No root visual is attached, so the maintenance page is never displayed.
+                    var creation = source.CreateCoreWebView2CompositionControllerAsync(reference);
+                    nativeWork = creation;
+                    return await creation;
+                }
+                try
+                {
+                    if (SmokeTest.UiSmoke && AppPaths.HasDataRootOverride && SimulateExpiredHistoryController)
+                    {
+                        SimulateExpiredHistoryController = false;
+                        throw new COMException("Synthetic retired browser process.", ServerExecutionFailed);
+                    }
+                    maintenance = await CreateController(environment);
+                }
+                catch (Exception ex) when (ex.HResult is ServerExecutionFailed or InvalidWindowHandle)
+                {
+                    // The last real tab can close while its workspace is still unlocked.
+                    // The retained environment may then refer to a retired browser server.
+                    // Retry only controller creation, before any browsing data is cleared.
+                    finalizer.ControllerReady.TrySetResult(false);
+                    await finalizer.UserTabsClosed.Task;
+                    token.ThrowIfCancellationRequested();
+                    phase = "恢复原网站账户环境";
+                    var createEnvironment = CoreWebView2Environment.CreateWithOptionsAsync(
+                        string.Empty, directory, CreateEnvironmentOptions());
+                    nativeWork = createEnvironment;
+                    var replacement = await createEnvironment;
+                    token.ThrowIfCancellationRequested();
+                    if (!IsSameDirectory(replacement.UserDataFolder, directory))
+                        throw new IOException("恢复的浏览内核不属于原网站账户目录。");
+                    phase = "恢复维护控制器";
+                    maintenance = await CreateController(replacement);
+                    if (SmokeTest.Enabled) SmokeTest.Report("history cleanup: recreated maintenance controller for the same account directory");
+                }
                 token.ThrowIfCancellationRequested();
-                maintenance.IsVisible = false;
                 finalizer.ControllerReady.TrySetResult(true);
                 if (SmokeTest.Enabled) SmokeTest.Report("history cleanup: maintenance controller ready");
                 await finalizer.UserTabsClosed.Task;
                 token.ThrowIfCancellationRequested();
+                phase = "清理访问和下载记录";
                 var profile = maintenance.CoreWebView2.Profile;
                 var clear = profile.ClearBrowsingDataAsync(VisitAndDownloadHistory);
                 nativeWork = clear;
@@ -198,13 +243,14 @@ public static partial class BrowserProfileManager
                 finalizer.HistoryCleared.TrySetResult(true);
                 if (SmokeTest.Enabled) SmokeTest.Report("history cleanup: native visit and download records cleared");
                 token.ThrowIfCancellationRequested();
+                phase = "清理磁盘缓存";
                 clear = profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache);
                 nativeWork = clear;
                 await clear;
                 cleared = true;
                 if (SmokeTest.Enabled) SmokeTest.Report("history cleanup: native history, downloads and disk cache cleared");
             }
-            catch (Exception ex) { AppLog.Warn("网站历史清理未确认，将在下次导航前重试：" + DescribeErrorCode(ex)); }
+            catch (Exception ex) { AppLog.Warn($"网站历史清理未确认（{phase}），将在下次导航前重试：" + DescribeErrorCode(ex)); }
             finally
             {
                 try { maintenance?.Close(); } catch { }

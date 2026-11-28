@@ -1134,12 +1134,8 @@ public sealed partial class MainWindow : Window
 
         if (!VaultService.Instance.IsUnlocked) return;
         SettingsService.Instance.SetBookmarkWorkspace(VaultService.Instance.IsDecoyMode);
-        // The lock page paints an opaque canvas. Its first frame needs no desktop backdrop.
-        SystemBackdrop ??= new Microsoft.UI.Xaml.Media.MicaBackdrop
-        {
-            Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt
-        };
-        EnsureNavigationItems();
+        PrepareWorkspaceChrome();
+        NavView.IsSettingsVisible = true;
         _isLocked = false;
         RefreshIdleDeadline();
         NavView.IsPaneVisible = true;
@@ -1169,9 +1165,17 @@ public sealed partial class MainWindow : Window
 
     #region Navigation
 
-    private void EnsureNavigationItems()
+    internal void PrepareWorkspaceChrome()
     {
-        if (NavView.MenuItems.Count > 0) return;
+        if (_shutdownStarted || _windowClosed || NavView.MenuItems.Count == 4) return;
+        // Retry a partially installed set before exposing the pane.
+        if (NavView.MenuItems.Count > 0) NavView.MenuItems.Clear();
+        // Password derivation runs on a worker. The lock page stays opaque and
+        // keeps the navigation pane hidden until the vault has authenticated.
+        SystemBackdrop ??= new Microsoft.UI.Xaml.Media.MicaBackdrop
+        {
+            Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt
+        };
         static NavigationViewItem Item(string label, string tag, string glyph) => new()
         {
             Content = label,
@@ -1182,7 +1186,6 @@ public sealed partial class MainWindow : Window
         NavView.MenuItems.Add(Item("媒体库", "vault", "\uE8B7"));
         NavView.MenuItems.Add(Item("播放器", "player", "\uE768"));
         NavView.MenuItems.Add(Item("痕迹清理", "cleaner", "\uE74D"));
-        NavView.IsSettingsVisible = true;
     }
 
     internal void SetPageNavigationBlocked(Page owner, bool blocked)

@@ -117,6 +117,8 @@ public sealed partial class MainWindow
                     for (int i = 0; i < 100 && !BlankReady(); i++) await Task.Delay(60);
                     if (!BlankReady())
                         throw new InvalidOperationException("The last website did not close into a fresh native tab.");
+                    if (Environment.GetCommandLineArgs().Contains("--login-retired-environment"))
+                        BrowserProfileManager.SimulateExpiredHistoryController = true;
                     // Allow the last real engine controller to finish leaving before normal program exit.
                     await Task.Delay(1000);
                     SmokeTest.Report("login fixture: closed last website using its tab close button, leaving a native blank tab");

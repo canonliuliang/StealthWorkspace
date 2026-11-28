@@ -1,5 +1,5 @@
 // node tools/Test-LoginRetention.mjs <app-directory-or-debug-exe> <new-output-directory> [--exercise-crash] [--exercise-clear-all] [--exercise-last-tab]
-// Use --only-clear-all, --only-last-tab or --only-cookie-controls for a focused regression run.
+// Use --only-clear-all, --only-last-tab, --only-retired-environment or --only-cookie-controls for a focused regression run.
 // Requires Node 22.13+ with node:sqlite and the Windows desktop WebView2 runtime.
 import http from 'node:http';
 import path from 'node:path';
@@ -11,7 +11,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { DatabaseSync } from 'node:sqlite';
 
 const [appDirectory, target, ...options] = process.argv.slice(2);
-if (options.some(option => !['--exercise-crash', '--exercise-clear-all', '--exercise-last-tab', '--only-clear-all', '--only-last-tab', '--only-cookie-controls'].includes(option))) throw new Error('Unknown login test option.');
+if (options.some(option => !['--exercise-crash', '--exercise-clear-all', '--exercise-last-tab', '--only-clear-all', '--only-last-tab', '--only-retired-environment', '--only-cookie-controls'].includes(option))) throw new Error('Unknown login test option.');
+const retiredEnvironment = options.includes('--only-retired-environment');
 if (options.some(option => option.startsWith('--only-')) && options.length !== 1) throw new Error('Run a focused regression by itself.');
 if (!appDirectory || !target) throw new Error('Pass a built application directory and a new test output directory.');
 const targetApp = path.resolve(appDirectory);
@@ -234,6 +235,7 @@ async function run(phase) {
   const evidence = path.join(output, phase + '.txt');
   const child = spawn(executable, ['--ui-smoke', evidence, '--data-root', roots[phase === 'other' ? 'other' : 'main'],
     '--login-retention-test', phase, '--login-test-id', runId, '--login-test-port', String(port),
+    ...(phase === 'lasttab' && retiredEnvironment ? ['--login-retired-environment'] : []),
     ...(options.includes('--exercise-clear-all') ? ['--login-check-all'] : [])],
   { cwd: path.dirname(executable), windowsHide: false, stdio: 'ignore', env: { ...process.env, TEMP: temp, TMP: temp } });
   let done = false, complete = false;
@@ -279,6 +281,9 @@ async function run(phase) {
       return;
     }
     const result = await fs.readFile(evidence, 'utf8');
+    if (phase === 'lasttab' && retiredEnvironment &&
+        result.split('history cleanup: recreated maintenance controller for the same account directory').length !== 2)
+      throw new Error('Expected exactly one real recovery on the original account directory: ' + evidence);
     if (phase === 'forget' && (!result.includes('confirmed removing site A cookies; A signed out with stored data intact and B stayed signed in') ||
         !result.includes('confirmed removing all cookies; both sites signed out with their stored data intact')))
       throw new Error('The two Cookie-only controls were not validated: ' + evidence);
@@ -293,7 +298,7 @@ async function run(phase) {
 
 try {
   const phases = options.includes('--only-clear-all') ? ['seed', 'clearall', 'checkall'] :
-    options.includes('--only-last-tab') ? ['seed', 'lasttab', 'logout'] :
+    (options.includes('--only-last-tab') || retiredEnvironment) ? ['seed', 'lasttab', 'logout'] :
     options.includes('--only-cookie-controls') ? ['seed', 'logout', 'forget'] :
     ['seed', ...(options.includes('--exercise-crash') ? ['crash', 'recover'] : []), ...(options.includes('--exercise-last-tab') ? ['lasttab'] : []),
     'logout', 'forget', 'decoy', 'other', 'verify', ...(options.includes('--exercise-clear-all') ? ['clearall', 'checkall'] : [])];
@@ -314,7 +319,7 @@ try {
   }
   if (options.includes('--only-cookie-controls')) report('PASS both Cookie-only scopes: cancellation, server sessions, localStorage, IndexedDB and CacheStorage were checked on two origins.');
   report(options.includes('--only-clear-all') ? 'PASS two-origin account and site data removal from a blank tab and after restart' :
-    options.includes('--only-last-tab') ? 'PASS last website closed, native blank tab exited, and both site accounts survived restart' :
+    (options.includes('--only-last-tab') || retiredEnvironment) ? 'PASS last website closed, native blank tab exited, and both site accounts survived restart' :
     options.includes('--only-cookie-controls') ? 'PASS focused Cookie-only controls and storage preservation' :
     'PASS complete cross-process login, logout, origin removal, isolation and history checks');
 } catch (e) {

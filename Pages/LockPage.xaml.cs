@@ -89,6 +89,13 @@ public sealed partial class LockPage : Page
         }
     }
 
+    private static void PrepareChromeWhile(Task passwordWork)
+    {
+        if (passwordWork.IsCompleted) return;
+        try { MainWindow.Current?.PrepareWorkspaceChrome(); }
+        catch (Exception ex) { AppLog.Warn("工作区导航预载失败: " + ex.GetType().Name); }
+    }
+
     private async Task DoUnlockAsync()
     {
         if (_busy || _cooldownCts != null) return;
@@ -105,7 +112,9 @@ public sealed partial class LockPage : Page
         try
         {
             // PBKDF2 (600k iterations) must never run on the UI thread.
-            using var result = await VaultService.Instance.VerifyPasswordAsync(password);
+            var verifying = VaultService.Instance.VerifyPasswordAsync(password);
+            PrepareChromeWhile(verifying);
+            using var result = await verifying;
 
             switch (result.Status)
             {
@@ -257,7 +266,9 @@ public sealed partial class LockPage : Page
         SetBusy(true, "正在创建加密保险箱…");
         try
         {
-            await VaultService.Instance.InitializeVaultAsync(master, string.IsNullOrEmpty(decoy) ? null : decoy);
+            var creating = VaultService.Instance.InitializeVaultAsync(master, string.IsNullOrEmpty(decoy) ? null : decoy);
+            PrepareChromeWhile(creating);
+            await creating;
 
             SetupMasterPwd.Password = string.Empty;
             SetupConfirmPwd.Password = string.Empty;

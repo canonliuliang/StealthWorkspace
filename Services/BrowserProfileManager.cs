@@ -85,19 +85,7 @@ public static partial class BrowserProfileManager
 
             LastInitializationError = string.Empty;
 
-            // Keep normal rendering capabilities: disabling canvas readback breaks
-            // legitimate image tools and can prevent site verification from working.
-            // Use these two privacy options on every directory attempt. A
-            // fallback with default options could share the browser process or
-            // send a crash dump to Microsoft under the Windows consent setting.
-            var options = new CoreWebView2EnvironmentOptions
-            {
-                AdditionalBrowserArguments = SmokeTest.ReferenceBrowserProbe ? "" :
-                    "--disable-features=Translate,OptimizationHints,MediaRouter --no-first-run",
-                IsCustomCrashReportingEnabled = true,
-                ExclusiveUserDataFolderAccess = true,
-                EnableTrackingPrevention = true,
-            };
+            var options = CreateEnvironmentOptions();
 
             Exception? lastError = null;
             int candidateIndex = 0;
@@ -294,6 +282,16 @@ public static partial class BrowserProfileManager
 
         return "未安装";
     }
+
+    // Recovery must start the same exclusive profile with the same native options.
+    private static CoreWebView2EnvironmentOptions CreateEnvironmentOptions() => new()
+    {
+        AdditionalBrowserArguments = SmokeTest.ReferenceBrowserProbe ? "" :
+            "--disable-features=Translate,OptimizationHints,MediaRouter --no-first-run",
+        IsCustomCrashReportingEnabled = true,
+        ExclusiveUserDataFolderAccess = true,
+        EnableTrackingPrevention = true,
+    };
 
     /// <summary>Error text from the last failed initialization attempt (encoded, no paths).</summary>
     public static string LastInitializationError { get; private set; } = string.Empty;
