@@ -120,8 +120,8 @@ public sealed partial class VaultPage : Page
                 MediaGridView.ScrollIntoView(selected);
             }
         }
-        if (_restoreState is { } restore)
-            DispatcherQueue.TryEnqueue(() => { if (_loaded) GalleryScroller()?.ChangeView(null, restore.ScrollOffset, null, true); });
+        if (_restoreState?.ScrollOffset is { } offset)
+            DispatcherQueue.TryEnqueue(() => { if (_loaded) GalleryScroller()?.ChangeView(null, offset, null, true); });
         _restoreState = null;
     }
 

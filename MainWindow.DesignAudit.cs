@@ -38,11 +38,11 @@ public sealed partial class MainWindow
 
         NavigateToVault();
         var vault = await PageAsync<VaultPage>();
-        string source = Directory.CreateDirectory(Path.Combine(AppPaths.DataRoot, "layout-fixture")).FullName;
+        string source = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(SmokeTest.OutputPath!)!, "layout-fixture")).FullName;
         string[] files = ["页面摘录.txt", "周末清单.txt", "行程备忘.txt"];
         foreach (string file in files) await File.WriteAllTextAsync(Path.Combine(source, file), "fixture " + file);
         var imported = await vault.ImportFilesAsync(files.Select(file => Path.Combine(source, file)).ToArray());
-        Check(imported.Imported == 3 && files.All(file => File.Exists(Path.Combine(source, file))), "encrypted import retains originals");
+        Check(imported.Imported == 3 && files.All(file => File.Exists(Path.Combine(source, file))), $"encrypted import retains originals ({imported.Imported} imported, {imported.Failed} failed)");
         var density = (ComboBox)vault.FindName("MediaSortDensity");
         var grid = (GridView)vault.FindName("MediaGridView");
         foreach (int view in new[] { 1, 2, 0 })
