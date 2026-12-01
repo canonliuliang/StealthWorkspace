@@ -43,7 +43,7 @@ jobs:
       - name: Open or resume the approved GitHub release
         env: {GH_TOKEN: '${{ github.token }}'}
         run: node tools/publication.mjs open --version "$RELEASE_PRODUCT_VERSION" --commit "$REVIEWED" --authorization "$APPROVAL" --output "$RUNNER_TEMP/snapshot.json"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: publication-snapshot
           path: ${{ runner.temp }}/snapshot.json
@@ -84,7 +84,7 @@ jobs:
         shell: pwsh
         env: {TARGET_RUNTIME: '${{ matrix.runtime }}'}
         run: ./tools/Build-Release.ps1 -Runtime $env:TARGET_RUNTIME -ExpectedCommit $env:REVIEWED -VersionFile "$env:RUNNER_TEMP/publication/snapshot.json" -OutputDirectory artifacts/candidate
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: reviewed-${{ matrix.runtime }}
           path: |
@@ -138,7 +138,7 @@ jobs:
         run: |
           gh release download "$RELEASE_PRODUCT_VERSION" -p SHA256SUMS.txt -D "$RUNNER_TEMP/publication"
           node tools/public-pages.mjs --snapshot "$RUNNER_TEMP/publication/snapshot.json" --checksums "$RUNNER_TEMP/publication/SHA256SUMS.txt" --changelog CHANGELOG.md --materials artifacts/materials
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with: {name: personal-publication-materials, path: artifacts/materials, retention-days: 14, overwrite: true}
       - name: Check out the explicitly configured personal site
         if: env.HAS_PERSONAL_SITE == 'true'
@@ -179,5 +179,5 @@ jobs:
           done
           exit 1
       - if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with: {name: live-channel-verification, path: artifacts/public-status.json, if-no-files-found: warn, retention-days: 14, overwrite: true}
