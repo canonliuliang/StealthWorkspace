@@ -82,6 +82,9 @@ public sealed partial class MainWindow
 
     private async Task CheckBookmarkPaneAsync(BrowserTabControl tab)
     {
+        // This isolated reading fixture measures the originating tab and its rail.
+        // Background-tab and window preferences are exercised by the opening audit.
+        SettingsService.Instance.Data.BookmarkDestination = "current";
         var opener = (Button)tab.FindName("ManageBarBookmarks");
         var bar = (Grid)tab.FindName("BookmarkBar");
         var page = (Grid)tab.FindName("WebContentArea");
