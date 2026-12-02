@@ -72,12 +72,12 @@ try {
         Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/Install-Shortcuts.ps1') -Destination $appRoot
         Copy-Item -LiteralPath (Join-Path $repoRoot 'docs/INSTALL.md') -Destination (Join-Path $appRoot 'START-HERE.md')
         Copy-Item -LiteralPath (Join-Path $repoRoot 'docs/PRIVACY.md') -Destination (Join-Path $appRoot 'PRIVACY.md')
-        foreach ($guide in 'WEBSITE-GROUPS.md','MEDIA-FOLDERS.md') {
-            Copy-Item -LiteralPath (Join-Path $repoRoot "docs/$guide") -Destination $appRoot
-        }
         if (!(Test-Path -LiteralPath (Join-Path $appRoot 'CHANGELOG.md') -PathType Leaf)) { throw 'Generated version-specific changelog is missing.' }
         Copy-Item -LiteralPath (Join-Path $repoRoot 'THIRD-PARTY-NOTICES.md') -Destination $appRoot
         if (Test-Path -LiteralPath (Join-Path $repoRoot 'WINDOWS-LINKING-EXCEPTION.txt')) {
+            foreach ($guide in 'WEBSITE-GROUPS.md','MEDIA-FOLDERS.md') {
+                Copy-Item -LiteralPath (Join-Path $repoRoot "docs/$guide") -Destination $appRoot
+            }
             foreach ($name in 'LICENSE','WINDOWS-LINKING-EXCEPTION.txt') {
                 if (!(Test-Path -LiteralPath (Join-Path $appRoot $name))) { throw "Missing project license file: $name" }
             }

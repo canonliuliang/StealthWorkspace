@@ -24,7 +24,7 @@
                     </StackPanel>
                 </Grid>
                 <TextBlock x:Name="OpeningStatus" Text="正在打开工作区…" Style="{StaticResource StealthCaptionStyle}" />
-                <InfoBar x:Name="MsgInfoBar" IsOpen="False" Severity="Informational" AutomationProperties.LiveSetting="Polite" />
+                <InfoBar x:Name="MsgInfoBar" x:Load="False" IsOpen="False" Severity="Informational" AutomationProperties.LiveSetting="Polite" />
 
                 <!-- Existing vault -->
                 <StackPanel x:Name="UnlockPanel" Spacing="16" Visibility="Collapsed">
@@ -84,7 +84,7 @@
                 </StackPanel>
 
                 <!-- State C: Config corrupted / unreadable -->
-                <StackPanel x:Name="CorruptPanel" Spacing="14" Visibility="Collapsed">
+                <StackPanel x:Name="CorruptPanel" x:Load="False" Spacing="14" Visibility="Collapsed">
                     <TextBlock Text="保险箱数据不可用" Style="{ThemeResource BodyStrongTextBlockStyle}" />
                     <TextBlock x:Name="CorruptDetailText"
                                Text="加密配置无法解密或已损坏。为避免覆盖数据，应用不会自动进入首次设置。"
@@ -97,7 +97,7 @@
                             Click="ResetVaultBtn_Click" />
                 </StackPanel>
 
-                <StackPanel x:Name="BusyPanel" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
+                <StackPanel x:Name="BusyPanel" x:Load="False" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
                     <ProgressRing x:Name="BusyRing" IsActive="False" Width="18" Height="18" />
                     <TextBlock x:Name="BusyText" FontSize="12" AutomationProperties.LiveSetting="Polite"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />

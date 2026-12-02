@@ -295,7 +295,9 @@ public partial class SettingsService
         }
 
         LoadFailed |= fallback != SettingsReadState.Missing;
-        return new AppSettingsData();
+        // Defaults already open the browser. A new workspace can use them in memory
+        // until a preference changes; older saved settings still run their migration.
+        return new AppSettingsData { BrowserFirstExperience = primary == SettingsReadState.Missing && fallback == SettingsReadState.Missing };
     }
 
     private AppSettingsData? TryLoadFrom(string path, out SettingsReadState state)

@@ -32,6 +32,27 @@ internal static class SettingsMigrationSelfTest
             catch (Exception ex) { report(false, "Settings migration: " + name, ex.GetType().Name); }
         }
 
+        Check("a fresh lock page uses in-memory defaults until preferences are saved", () =>
+        {
+            string data = Path.Combine(root, "fresh-lock");
+            string primary = Path.Combine(data, "settings.dat");
+            var fresh = new SettingsService(data, null);
+            Require(!fresh.LoadFailed && fresh.Data.BrowserFirstExperience && fresh.Data.DefaultStartPage == "browser");
+            Require(!Directory.EnumerateFiles(data, "settings*").Any());
+            fresh.Data.AppTheme = "Light";
+            Require(fresh.SaveSettings() && File.Exists(primary));
+            var reopened = new SettingsService(data, null);
+            Require(!reopened.LoadFailed && reopened.Data.AppTheme == "Light" && reopened.Data.BrowserFirstExperience);
+        });
+        Check("legacy JSON without a first-experience flag keeps its settings and migrates its start page", () =>
+        {
+            var fixture = Fixture("pre-browser-default", """{"AppTheme":"Light","DefaultStartPage":"cleaner"}""");
+            var migrated = SelfTest.OpenFixtureSettings(fixture.Data, fixture.Legacy);
+            Require(migrated.Data.BrowserFirstExperience && migrated.Data.DefaultStartPage == "browser" && migrated.Data.AppTheme == "Light");
+            Require(!File.Exists(fixture.Legacy));
+            var reopened = new SettingsService(fixture.Data, null);
+            Require(reopened.Data.BrowserFirstExperience && reopened.Data.DefaultStartPage == "browser" && reopened.Data.AppTheme == "Light");
+        });
         Check("failed write preserves source and retries after the obstruction is removed", () =>
         {
             var fixture = Fixture("blocked-write", valid);
@@ -71,6 +92,7 @@ internal static class SettingsMigrationSelfTest
             var fixture = Fixture("existing-current", valid);
             string absentLegacy = Path.Combine(root, "does-not-exist.json");
             var current = SelfTest.OpenFixtureSettings(fixture.Data, absentLegacy);
+            Require(current.SaveSettings());
             Require(current.AddBookmark("Current", "https://current.fixture.invalid/"));
             var migrated = SelfTest.OpenFixtureSettings(fixture.Data, fixture.Legacy);
             Require(migrated.IsBookmarked("https://current.fixture.invalid/") && !migrated.IsBookmarked(legacyUrl));
@@ -80,6 +102,7 @@ internal static class SettingsMigrationSelfTest
         {
             string data = Path.Combine(root, "busy-primary");
             var initial = SelfTest.OpenFixtureSettings(data, null);
+            Require(initial.SaveSettings());
             Require(initial.AddBookmark("First", "https://first.fixture.invalid/"));
             Require(initial.AddBookmark("Latest", "https://latest.fixture.invalid/"));
             string primary = Path.Combine(data, "settings.dat");
@@ -101,6 +124,7 @@ internal static class SettingsMigrationSelfTest
         {
             string data = Path.Combine(root, "busy-backup");
             var initial = SelfTest.OpenFixtureSettings(data, null);
+            Require(initial.SaveSettings());
             Require(initial.AddBookmark("Only copy", "https://backup.fixture.invalid/"));
             string primary = Path.Combine(data, "settings.dat");
             string backup = primary + ".bak";
@@ -116,6 +140,7 @@ internal static class SettingsMigrationSelfTest
         {
             var fixture = Fixture("current-backup", valid);
             var initial = SelfTest.OpenFixtureSettings(fixture.Data, null);
+            Require(initial.SaveSettings());
             Require(initial.AddBookmark("Newer", "https://newer.fixture.invalid/"));
             string primary = Path.Combine(fixture.Data, "settings.dat");
             File.Move(primary, primary + ".bak", overwrite: true);

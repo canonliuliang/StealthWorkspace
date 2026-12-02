@@ -4,6 +4,8 @@
 
 ## 启动与内存
 
+RC3.0.0 的 Windows SDK 投影按微软分发清单保留原始 DLL。为分辨启动差异，曾在本机仅替换这两份投影进行 5 对交替诊断，其余文件取自同一候选版本。原厂 IL 与旧 ReadyToRun 投影相比，锁页加载中位数从 303.3 毫秒变为 322.9 毫秒，峰值工作集中位数从 177.86 MiB 变为 184.44 MiB。该实验衡量特定组件的成本。正式版本之间的结果使用下述 20 对完整包测量。[Windows 组件分发与原件校验](LICENSING.md)
+
 ```powershell
 ./tools/Test-ReleasePerformance.ps1 -BaselineDirectory $baselineApp -CandidateDirectory $candidateApp -OutputDirectory $newReport -Pairs 20
 ```

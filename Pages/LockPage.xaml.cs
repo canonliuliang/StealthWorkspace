@@ -48,12 +48,13 @@ public sealed partial class LockPage : Page
     {
         if (Frame is not { IsEnabled: true } frame || !ReferenceEquals(frame.Content, this)) return;
         var vault = VaultService.Instance;
-        MsgInfoBar.IsOpen = false;
+        if (MsgInfoBar != null) MsgInfoBar.IsOpen = false;
 
         bool corrupted = vault.IsCorrupted;
         bool unlock = !corrupted && vault.HasVault;
         if (corrupted)
         {
+            if (CorruptPanel == null) FindName(nameof(CorruptPanel));
             CorruptDetailText.Text = string.IsNullOrEmpty(vault.LoadError)
                 ? "加密配置无法解密或已损坏。为避免覆盖数据，应用不会自动进入首次设置。"
                 : vault.LoadError;
@@ -64,7 +65,7 @@ public sealed partial class LockPage : Page
         bool setup = !corrupted && !unlock;
         if (setup && SetupPanel == null) FindName(nameof(SetupPanel));
         if (SetupPanel != null) UiMotion.SetVisible(SetupPanel, setup);
-        UiMotion.SetVisible(CorruptPanel, corrupted);
+        if (CorruptPanel != null) UiMotion.SetVisible(CorruptPanel, corrupted);
         OpeningStatus.Visibility = Visibility.Collapsed;
         FocusField(corrupted ? RetryButton : unlock ? UnlockPasswordBox : SetupMasterPwd, reportLockReady: true);
     }
@@ -375,10 +376,14 @@ public sealed partial class LockPage : Page
     private void SetBusy(bool busy, string text)
     {
         _busy = busy;
-        BusyText.Text = text;
+        if (busy && BusyPanel == null) FindName(nameof(BusyPanel));
+        if (BusyPanel != null)
+        {
+            BusyText.Text = text;
+            UiMotion.SetVisible(BusyPanel, busy, MotionCue.Fade);
+            BusyRing.IsActive = busy;
+        }
         LockAboutButton.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
-        UiMotion.SetVisible(BusyPanel, busy, MotionCue.Fade);
-        BusyRing.IsActive = busy;
         UnlockButton.IsEnabled = !busy && _cooldownCts == null;
         if (SetupPanel != null)
         {
@@ -417,8 +422,8 @@ public sealed partial class LockPage : Page
         SetupMasterPwd.Password = SetupConfirmPwd.Password = master;
         SetDecoyPassword.IsChecked = true;
         MediaAcceptance.Invoke(SetupButton);
-        for (int i = 0; i < 80 && !MsgInfoBar.IsOpen; i++) await Task.Delay(20);
-        if (vault.HasVault || !MsgInfoBar.IsOpen || MsgInfoBar.Severity != InfoBarSeverity.Warning)
+        for (int i = 0; i < 80 && MsgInfoBar?.IsOpen != true; i++) await Task.Delay(20);
+        if (vault.HasVault || MsgInfoBar?.IsOpen != true || MsgInfoBar.Severity != InfoBarSeverity.Warning)
             throw new InvalidOperationException("An enabled blank secondary password must require a correction");
         SetupDecoyPwd.Password = SetupDecoyConfirmPwd.Password = decoy;
         SetDecoyPassword.IsChecked = false;
@@ -488,9 +493,10 @@ public sealed partial class LockPage : Page
 
     private void ShowMessage(string message, InfoBarSeverity severity, Control? focusTarget = null)
     {
-        MsgInfoBar.Message = message;
-        MsgInfoBar.Severity = severity;
-        UiMotion.Open(MsgInfoBar);
+        var messageBar = MsgInfoBar ?? (InfoBar)FindName(nameof(MsgInfoBar));
+        messageBar.Message = message;
+        messageBar.Severity = severity;
+        UiMotion.Open(messageBar);
         if (focusTarget != null) FocusField(focusTarget);
     }
 }
