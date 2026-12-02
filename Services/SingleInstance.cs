@@ -42,8 +42,6 @@ public static class SingleInstance
             }
             // Keep a second launch's signal while the first window starts.
             _activationEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivationEventName, Scope);
-            try { _registeredInstance = AppInstance.FindOrRegisterForKey(ActivationKey); }
-            catch (Exception ex) { AppLog.Warn("窗口激活注册降级: " + ex.GetType().Name); }
             return true;
         }
         catch (Exception ex)
@@ -52,6 +50,14 @@ public static class SingleInstance
             // in two writers. Let the startup error path explain the failure.
             throw new InvalidOperationException("无法建立应用单实例保护", ex);
         }
+    }
+
+    // WinAppSDK holds a thread-owned mutex until UnregisterKey. Call both on the window's STA.
+    internal static void RegisterForegroundOwner()
+    {
+        if (_stopping || _registeredInstance != null) return;
+        try { _registeredInstance = AppInstance.FindOrRegisterForKey(ActivationKey); }
+        catch (Exception ex) { AppLog.Warn("窗口激活注册降级: " + ex.GetType().Name); }
     }
 
     /// <summary>Signals the already running instance to show itself.</summary>
@@ -63,8 +69,13 @@ public static class SingleInstance
             // registered owner before asking that background window to activate.
             try
             {
-                var owner = AppInstance.GetInstances().FirstOrDefault(instance => !instance.IsCurrent && instance.Key == ActivationKey);
-                if (owner != null) NativeMethods.AllowSetForegroundWindow(owner.ProcessId);
+                string key = ActivationKey;
+                for (int attempt = 0; attempt < 20; attempt++)
+                {
+                    var owner = AppInstance.GetInstances().FirstOrDefault(instance => !instance.IsCurrent && instance.Key == key);
+                    if (owner != null) { NativeMethods.AllowSetForegroundWindow(owner.ProcessId); break; }
+                    if (attempt < 19) Thread.Sleep(25); // A newly launched owner's window may still be starting.
+                }
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Foreground activation unavailable: " + ex.GetType().Name); }
             for (int attempt = 0; attempt < 10; attempt++)

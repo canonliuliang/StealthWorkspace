@@ -37,6 +37,10 @@ public partial class App : Application
                 SmokeTest.Report("MainWindow 已激活");
             }
 
+            if (!MainWindowInstance.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                SingleInstance.RegisterForegroundOwner))
+                SingleInstance.RegisterForegroundOwner();
+
             SingleInstance.StartActivationListener(() =>
             {
                 if (MainWindowInstance is MainWindow window)
