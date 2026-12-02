@@ -19,7 +19,7 @@
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <ContentControl x:Name="LockBrandPlate" Template="{StaticResource WorkspaceBrandTemplate}" Width="56" Height="56" IsTabStop="False" AutomationProperties.AccessibilityView="Raw"/>
                     <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-                        <TextBlock Text="Stealth" FontSize="28" LineHeight="34" FontWeight="SemiBold"/>
+                        <TextBlock Text="Stealth" Style="{StaticResource StealthPageTitleStyle}"/>
                         <TextBlock Text="私人工作空间" Style="{StaticResource StealthCaptionStyle}"/>
                     </StackPanel>
                 </Grid>

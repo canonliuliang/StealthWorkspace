@@ -39,13 +39,22 @@
             <ComboBox x:Name="CollectionSelector" Grid.Column="1" MaxWidth="196" Margin="8,0,0,0"
                       PlaceholderText="收藏集" AutomationProperties.Name="选择收藏集" SelectionChanged="CollectionSelector_SelectionChanged"
                       VerticalAlignment="Center" Visibility="Collapsed"/>
-            <Button x:Name="ImportButton" Grid.Column="2" Margin="10,0,0,0" AutomationProperties.Name="导入文件"
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <ToggleButton x:Name="FolderViewToggle" AutomationProperties.Name="文件夹视图" AutomationProperties.AutomationId="VaultFolderView"
+                          ToolTipService.ToolTip="切换文件夹视图" Checked="ToggleExplorer_Changed" Unchecked="ToggleExplorer_Changed" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE8B7;" FontSize="16"/>
+                    <TextBlock Text="文件夹"/>
+                </StackPanel>
+            </ToggleButton>
+            <Button x:Name="ImportButton" AutomationProperties.Name="导入文件"
                     Style="{ThemeResource AccentButtonStyle}" Click="ImportFile_Click" VerticalAlignment="Center">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                     <FontIcon Glyph="&#xE710;" FontSize="{StaticResource ToolbarIconSize}" />
                     <TextBlock Text="导入文件" FontWeight="SemiBold" />
                 </StackPanel>
             </Button>
+            </StackPanel>
         </Grid>
 
         <StackPanel Grid.Row="1" Spacing="6">
@@ -82,6 +91,10 @@
                     <ComboBoxItem Content="最新导入" />
                     <ComboBoxItem Content="文件名" />
                     <ComboBoxItem Content="体积从大到小" />
+                </ComboBox>
+                <ComboBox x:Name="ExplorerSort" Grid.Column="1" SelectedIndex="0" Visibility="Collapsed"
+                          SelectionChanged="MediaFilter_SelectionChanged" AutomationProperties.Name="文件夹排序">
+                    <ComboBoxItem Content="名称"/><ComboBoxItem Content="修改时间"/><ComboBoxItem Content="类型"/><ComboBoxItem Content="大小"/>
                 </ComboBox>
                 <ToggleButton x:Name="BatchMode" Grid.Column="2" Content="多选" Click="BatchMode_Click" AutomationProperties.Name="多选管理" />
                 <DropDownButton x:Name="LibraryActions" Grid.Column="3" Content="更多">
@@ -228,6 +241,62 @@
                     </DataTemplate>
                 </GridView.ItemTemplate>
             </GridView>
+            <Grid x:Name="ExplorerPanel" Visibility="Collapsed" RowSpacing="6">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                <CommandBar DefaultLabelPosition="Right" Background="Transparent">
+                <CommandBar.Content>
+                <Grid ColumnSpacing="8" MaxWidth="230" Margin="0,0,6,0" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Button x:Name="ExplorerUp" Click="ExplorerUp_Click" AutomationProperties.Name="上一级文件夹" ToolTipService.ToolTip="上一级 (Alt+↑)"
+                            AllowDrop="True" DragOver="ExplorerTarget_DragOver" Drop="ExplorerTarget_Drop">
+                        <FontIcon Glyph="&#xE74A;" FontSize="14"/>
+                    </Button>
+                    <BreadcrumbBar Grid.Column="1" x:Name="ExplorerPath" AutomationProperties.Name="文件夹路径" VerticalAlignment="Center"
+                                   ItemClicked="ExplorerPath_ItemClicked"/>
+                </Grid>
+                </CommandBar.Content>
+                    <AppBarButton x:Name="ExplorerCreate" Label="新建文件夹" Icon="NewFolder" Click="ExplorerCreate_Click"/>
+                    <AppBarButton x:Name="ExplorerMove" Label="移动到" Icon="MoveToFolder" Click="ExplorerMove_Click"/>
+                    <AppBarButton x:Name="ExplorerCopy" Label="复制到" Icon="Copy" Click="ExplorerCopy_Click"/>
+                    <CommandBar.SecondaryCommands>
+                        <AppBarButton x:Name="ExplorerRename" Label="重命名" Icon="Rename" Click="ExplorerRename_Click"/>
+                        <AppBarButton x:Name="ExplorerDelete" Label="删除所选" Icon="Delete" Click="ExplorerDelete_Click"/>
+                    </CommandBar.SecondaryCommands>
+                </CommandBar>
+                <TextBlock Grid.Row="1" x:Name="ExplorerEmpty" Text="此文件夹没有匹配的项目" VerticalAlignment="Center" HorizontalAlignment="Center"
+                           Style="{StaticResource StealthCaptionStyle}" />
+                <GridView x:Name="ExplorerGrid" Grid.Row="1" AutomationProperties.Name="文件夹内容" AutomationProperties.AutomationId="VaultDirectoryItems"
+                          SelectionMode="Extended" DoubleTapped="ExplorerGrid_DoubleTapped" PreviewKeyDown="ExplorerGrid_KeyDown"
+                          ContainerContentChanging="MediaGridView_ContainerContentChanging" SelectionChanged="ExplorerGrid_SelectionChanged"
+                          CanDragItems="True" DragItemsStarting="ExplorerGrid_DragItemsStarting" DragItemsCompleted="ExplorerGrid_DragItemsCompleted"
+                          ContextRequested="ExplorerGrid_ContextRequested">
+                    <GridView.ItemContainerStyle>
+                        <Style TargetType="GridViewItem" BasedOn="{StaticResource DefaultGridViewItemStyle}">
+                            <Setter Property="Padding" Value="4"/><Setter Property="Margin" Value="0,0,6,6"/>
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="CornerRadius" Value="8"/>
+                        </Style>
+                    </GridView.ItemContainerStyle>
+                    <GridView.ItemTemplate>
+                        <DataTemplate x:DataType="models:MediaEntry">
+                            <Grid Width="132" RowSpacing="4" AllowDrop="True" DragOver="ExplorerTarget_DragOver" Drop="ExplorerTarget_Drop">
+                                <Grid.RowDefinitions><RowDefinition Height="90"/><RowDefinition Height="38"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <Border CornerRadius="{StaticResource ControlCornerRadius}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                                    <Grid>
+                                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="32" Foreground="{ThemeResource StealthBrandBrush}"/>
+                                        <Image x:Name="MediaThumbnail" Stretch="Uniform" />
+                                        <FontIcon x:Name="DirectoryIcon" Glyph="&#xE8B7;" FontSize="32" Foreground="{ThemeResource StealthBrandBrush}"
+                                                  Visibility="{x:Bind FolderIconVisibility}"/>
+                                    </Grid>
+                                </Border>
+                                <TextBlock Grid.Row="1" Text="{x:Bind Name}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                                           ToolTipService.ToolTip="{x:Bind Name}" TextAlignment="Center"/>
+                                <TextBlock Grid.Row="2" Text="{x:Bind Detail}" Style="{StaticResource StealthCaptionStyle}" HorizontalAlignment="Center"/>
+                            </Grid>
+                        </DataTemplate>
+                    </GridView.ItemTemplate>
+                </GridView>
+            </Grid>
         </Grid>
 
         <StackPanel Grid.Row="3" Spacing="4">

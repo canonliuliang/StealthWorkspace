@@ -14,6 +14,10 @@ public class VaultItem : INotifyPropertyChanged
     public string MediaType { get; set; } = "Video";
     public long FileSizeBytes { get; set; }
     public DateTime ImportedAt { get; set; } = DateTime.Now;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MediaFolderId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? ModifiedUtc { get; set; }
     public string Tags { get; set; } = string.Empty;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public System.Collections.Immutable.ImmutableList<string>? CollectionNames { get; set; }

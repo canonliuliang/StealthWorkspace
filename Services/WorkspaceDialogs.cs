@@ -51,11 +51,12 @@ internal static class WorkspaceDialogs
         }
         if (!StillCurrent()) return ContentDialogResult.None;
 
-        if (dialog.RequestedTheme == Microsoft.UI.Xaml.ElementTheme.Default &&
-            dialog.XamlRoot?.Content is Microsoft.UI.Xaml.FrameworkElement rootElement &&
-            rootElement.RequestedTheme != Microsoft.UI.Xaml.ElementTheme.Default)
+        var themeOwner = dialog.RequestedTheme == ElementTheme.Default ? dialog.XamlRoot?.Content as FrameworkElement : null;
+        void SyncTheme(FrameworkElement owner, object _) => dialog.RequestedTheme = owner.ActualTheme;
+        if (themeOwner != null)
         {
-            dialog.RequestedTheme = rootElement.RequestedTheme;
+            dialog.RequestedTheme = themeOwner.ActualTheme;
+            themeOwner.ActualThemeChanged += SyncTheme;
         }
 
         var presentation = new Presentation(dialog);
@@ -75,6 +76,11 @@ internal static class WorkspaceDialogs
         finally
         {
             dialog.Closing -= OnClosing;
+            if (themeOwner != null)
+            {
+                themeOwner.ActualThemeChanged -= SyncTheme;
+                dialog.RequestedTheme = ElementTheme.Default;
+            }
             Active.Remove(presentation);
             presentation.Released.TrySetResult();
             if (presentation.Dismissed)

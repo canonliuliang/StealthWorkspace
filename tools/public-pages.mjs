@@ -91,9 +91,15 @@ function notesHtml(release) {
   return '<ul>' + release.changes.map(note => '<li>' + escape(note) + '</li>').join('\n') + '</ul>';
 }
 
+export function sourceLinks(r) {
+  return Number(r.version.slice(2).split('.')[0]) >= 3
+    ? `<a href="${project}/archive/${r.commit}.zip">对应版本源码</a> · <a href="${project}/blob/${r.commit}/docs/LICENSING.md">GPL-3.0 与 Windows 组件条款</a>`
+    : '';
+}
+
 function assetLinks(r) {
   return r.assets.map(a => `<a href="${a.url}">Windows ${a.arch === 'arm64' ? 'ARM64' : 'x64'} · ZIP</a>`).join(' · ') +
-    ` · <a href="${r.checksumsUrl}">SHA-256 校验文件</a>`;
+    ` · <a href="${r.checksumsUrl}">SHA-256 校验文件</a>` + (sourceLinks(r) ? ' · ' + sourceLinks(r) : '');
 }
 
 function hashList(r) {

@@ -71,6 +71,7 @@ public sealed partial class BrowserPage
         if (Environment.GetCommandLineArgs().Contains("--privacy-audit"))
         {
             var tab = SmokeSelectedTab ?? throw new InvalidOperationException("Missing browser privacy fixture");
+            await tab.CheckNetworkPrivacyBoundaryAsync();
             await tab.CheckSiteStorageAndAddressAuditAsync();
             await tab.CheckPageImagesAuditAsync();
             SmokeTest.Report("browser privacy audit complete");

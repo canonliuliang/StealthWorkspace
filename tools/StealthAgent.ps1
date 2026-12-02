@@ -46,7 +46,7 @@ function Use-Browser {
         $nav = Find-Element 'Nav.browser'
         if (!$nav -or !$nav.Current.IsEnabled) { Fail 'unavailable' }
         $nav.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-        $null = Wait-Ui { Find-Element 'ManageBarBookmarks' }
+        $null = Wait-Ui { Find-Element 'ManageBarBookmarks' } 'browser_unavailable'
     }
 }
 
@@ -55,13 +55,15 @@ function Get-BookmarkList {
     if (Find-Element 'EntryName') { Fail 'editor_busy' }
     $rows = Find-Element 'Rows'
     if (!$rows) {
-        Invoke-Element (Find-Element 'ManageBarBookmarks')
-        $rows = Wait-Ui { Find-Element 'Rows' }
+        $button = Find-Element 'ManageBarBookmarks'
+        if ($button.Current.ItemStatus -cne 'expanded') { Invoke-Element $button }
+        $rows = Wait-Ui { Find-Element 'Rows' } 'list_unavailable'
     }
     return $rows
 }
 
 function Read-Page($Rows) {
+    $stamp = $Rows.Current.ItemStatus
     $type = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
     $visibleItems = $Rows.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.AndCondition]::new($nativeVisible, $type))
     $items = @(foreach ($item in $visibleItems) {
@@ -77,8 +79,16 @@ function Read-Page($Rows) {
         }
     })
     $total = $Rows.GetCurrentPropertyValue([Windows.Automation.AutomationElement]::SizeOfSetProperty)
-    return [ordered]@{ items=$items; folder=(Find-Element 'Location').Current.ItemStatus
-        query=(Find-Element 'Count').Current.ItemStatus; total=$total; totalLabel=(Find-Element 'Count').Current.Name
+    $libraryTotal = if ($stamp -match '^\d+/(\d+)$') { [int]$Matches[1] } else { -1 }
+    $query = (Find-Element 'Count').Current.ItemStatus
+    $scope = if ($query) { 'search' }
+        elseif ((Find-Element 'AllLevels').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On') { 'library' }
+        else { 'folder' }
+    $reason = if ($total -eq 0) {
+        if ($libraryTotal -eq 0) { 'empty_library' } elseif ($query) { 'no_matches' } else { 'empty_folder' }
+    }
+    return [ordered]@{ items=$items; scope=$scope; libraryTotal=$libraryTotal; emptyReason=$reason; revision=$stamp; folder=(Find-Element 'Location').Current.ItemStatus
+        query=$query; total=$total; totalLabel=(Find-Element 'Count').Current.Name
         hasPrevious=$items.Count -gt 0 -and $items[0].position -gt 1
         hasNext=$items.Count -gt 0 -and $items[-1].position -lt $total }
 }
@@ -86,8 +96,9 @@ function Read-Page($Rows) {
 function Read-ListAt($Rows, $Page) {
     $before = Wait-Ui {
         $visible = Read-Page $Rows
-        if ($visible.total -eq 0 -or $visible.items.Count -gt 0) { return $visible }
-    }
+        if ($visible.libraryTotal -ge 0 -and $visible.revision -ceq $Rows.Current.ItemStatus -and
+            ($visible.total -eq 0 -or $visible.items.Count -gt 0)) { return $visible }
+    } 'list_not_ready'
     if ($null -eq $Page) { return $before }
     $scroll = $Rows.GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern)
     if ($Page -cnotin 'first','next','previous') { Fail 'invalid_request' }
@@ -161,25 +172,58 @@ function Run-Request {
         $null = Wait-Ui { $go.Current.ItemStatus -cne $previous } 'outcome_unknown'
         return @{submitted=$true}
     }
-    if ($action -cnotin 'list','enter','up','openBookmark','createFolder','addBookmark','edit') { Fail 'invalid_request' }
+    if ($action -cnotin 'inventory','list','enter','up','openBookmark','createFolder','addBookmark','edit') { Fail 'invalid_request' }
     $rows = Get-BookmarkList
+    if ($action -ceq 'inventory') {
+        $toggle = (Find-Element 'AllLevels').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+        $field = Find-Element 'Filter'
+        $oldQuery = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+        $switched = $toggle.Current.ToggleState -ne 'On'
+        try {
+            if ($switched) { $toggle.Toggle() }
+            if ($oldQuery) { Set-Field $field '' }
+            $null = Wait-Ui {
+                $p = Read-Page $rows
+                $p.scope -ceq 'library' -and !$p.query -and $p.total -eq $p.libraryTotal
+            }
+            $page = Read-ListAt $rows 'first'
+            $revision = $page.revision
+            $found = [ordered]@{}
+            while ($true) {
+                if ($revision -cne $page.revision -or $rows.Current.ItemStatus -cne $revision) { Fail 'collection_changed' }
+                foreach ($row in $page.items) { $found[$row.id] = $row }
+                if (!$page.hasNext) { break }
+                $page = Read-ListAt $rows 'next'
+            }
+            if ($found.Count -ne $page.total -or (Get-State) -cne 'unlocked') { Fail 'collection_changed' }
+            return [ordered]@{scope='library';total=$found.Count;items=@($found.Values);emptyReason=$page.emptyReason}
+        } finally {
+            if ((Get-State) -ceq 'unlocked') {
+                if ($switched -and $toggle.Current.ToggleState -eq 'On') { $toggle.Toggle() }
+                if ($oldQuery) { Set-Field $field $oldQuery }
+            }
+        }
+    }
     if ($action -ceq 'list') {
         if ($Request.Contains('query')) {
             if ($Request.query -isnot [string] -or $Request.query.Length -gt 200) { Fail 'invalid_request' }
             Set-Field (Find-Element 'Filter') $Request.query
-            $null = Wait-Ui { $c = Find-Element 'Count'; $c -and $c.Current.ItemStatus -ceq $Request.query.Trim() }
+            $null = Wait-Ui { $c = Find-Element 'Count'; $c -and $c.Current.ItemStatus -ceq $Request.query.Trim() } 'search_not_ready'
         }
         return Read-ListAt $rows $Request.page
     }
     if ($action -ceq 'up') {
         $before = (Find-Element 'Location').Current.ItemStatus
         $query = (Find-Element 'Count').Current.ItemStatus
+        $allLevels = (Find-Element 'AllLevels').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+        $wasLibrary = $allLevels.Current.ToggleState -eq 'On'
         $up = Find-Element 'Up'
         if ($up) {
             Invoke-Element $up
             $null = Wait-Ui {
                 $location = Find-Element 'Location'
-                $location -and ($location.Current.ItemStatus -cne $before -or ($query -and !(Find-Element 'Count').Current.ItemStatus))
+                $location -and ($location.Current.ItemStatus -cne $before -or ($query -and !(Find-Element 'Count').Current.ItemStatus) -or
+                    ($wasLibrary -and $allLevels.Current.ToggleState -ne 'On'))
             }
         }
         return Read-ListAt $rows $null

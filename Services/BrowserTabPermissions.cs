@@ -9,6 +9,7 @@ internal sealed class BrowserTabPermissions
     private readonly Dictionary<CoreWebView2PermissionKind, bool> _overrides = new();
     internal string? Origin { get; private set; }
     internal bool AutomaticPopupsAllowed { get; private set; }
+    internal bool EmbeddedDevicesAllowed { get; private set; }
 
     private static string? OriginOf(string? address) =>
         Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" && uri.Host.Length > 0
@@ -20,6 +21,7 @@ internal sealed class BrowserTabPermissions
         if (Origin == origin) return;
         _overrides.Clear();
         AutomaticPopupsAllowed = false;
+        EmbeddedDevicesAllowed = false;
         Origin = origin;
     }
 
@@ -30,6 +32,11 @@ internal sealed class BrowserTabPermissions
 
     internal bool AllowsAutomaticPopupFrom(string? frameAddress) =>
         AutomaticPopupsAllowed && Origin != null && Origin == OriginOf(frameAddress);
+
+    internal void SetEmbeddedDevices(string expectedOrigin, bool allowed)
+    {
+        if (Origin == expectedOrigin) EmbeddedDevicesAllowed = allowed;
+    }
 
     internal static bool DefaultBlocked(CoreWebView2PermissionKind kind, AppSettingsData defaults) => kind switch
     {
@@ -43,15 +50,18 @@ internal sealed class BrowserTabPermissions
     internal void SetSiteRule(CoreWebView2PermissionKind kind, bool block, AppSettingsData defaults)
     {
         if (Origin == null || kind is not (CoreWebView2PermissionKind.Camera or CoreWebView2PermissionKind.Microphone or
-            CoreWebView2PermissionKind.Geolocation or CoreWebView2PermissionKind.Notifications)) return;
+            CoreWebView2PermissionKind.Geolocation or CoreWebView2PermissionKind.Notifications or CoreWebView2PermissionKind.LocalFonts)) return;
         if (block == DefaultBlocked(kind, defaults)) _overrides.Remove(kind);
         else _overrides[kind] = block;
     }
 
     internal bool Blocks(CoreWebView2PermissionKind kind, string? requester, AppSettingsData defaults)
     {
-        bool sameTopOrigin = Origin != null && Origin == OriginOf(requester);
-        if (sameTopOrigin && _overrides.TryGetValue(kind, out bool block)) return block;
+        var source = OriginOf(requester);
+        bool sameTopOrigin = Origin != null && Origin == source;
+        bool device = kind is CoreWebView2PermissionKind.Camera or CoreWebView2PermissionKind.Microphone or CoreWebView2PermissionKind.Geolocation;
+        if (device && !sameTopOrigin && (!EmbeddedDevicesAllowed || source == null)) return true;
+        if ((sameTopOrigin || (device && EmbeddedDevicesAllowed)) && _overrides.TryGetValue(kind, out bool block)) return block;
         return DefaultBlocked(kind, defaults);
     }
 

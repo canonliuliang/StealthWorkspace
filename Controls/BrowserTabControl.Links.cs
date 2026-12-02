@@ -24,6 +24,8 @@ public sealed partial class BrowserTabControl
     {
         if (_isDisposed || _retainedForDownloads || _privacyCoverActive || !BrowserDownloadPath.IsCurrentWorkspace(_workspace) ||
             !TryCreateWebUri(address, out _)) return;
+        if (target == BrowserTarget.BookmarkDefault)
+            target = CanReuseBlankTab ? BrowserTarget.Current : BrowserOpening.Bookmark;
         switch (target)
         {
             case BrowserTarget.Current: NavigateToText(address); break;

@@ -11,6 +11,7 @@ public sealed partial class BrowserTabControl
         AudioPlayingChanged = null;
         NavigationVisualChanged = null;
         NewTabRequested = null;
+        GroupActionRequested = null;
         PopupRequested = null;
         WindowRequested = null;
         CloseRequested = null;

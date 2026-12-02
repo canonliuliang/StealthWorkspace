@@ -33,6 +33,7 @@ public class AppSettingsData
     public string BookmarkDestination { get; set; } = "tab";
     public bool ActivateNewBrowserTabs { get; set; }
     public bool IsCompactNav { get; set; } = false;
+    public bool MediaFolderView { get; set; }
 
     // Security & Vault
     public bool DisplayAffinityProtected { get; set; } = true;

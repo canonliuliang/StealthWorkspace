@@ -41,7 +41,7 @@ public static class SelfTest
         try
         {
             using var json = System.Text.Json.JsonDocument.Parse(plain);
-            if (json.RootElement.GetProperty("Version").GetInt32() != 3)
+            if (!VaultCatalog.Supports(json.RootElement.GetProperty("Version").GetInt32()))
                 return System.Text.Json.JsonSerializer.Deserialize<VaultConfig>(plain)!;
             var envelope = System.Text.Json.JsonSerializer.Deserialize<VaultCatalog>(plain)!;
             var slot = envelope.Slots[0];
@@ -146,6 +146,7 @@ public static class SelfTest
             BrowserAddressSelfTest.Run(Report, testRoot);
             await BrowserShareLinkTests.RunAsync(Report);
             await VaultIntegritySelfTest.RunAsync(testRoot, Report, Skip);
+            await MediaDirectorySelfTest.RunAsync(testRoot, Report);
             await LegacyVaultMigrationSelfTest.RunAsync(testRoot, Report);
             SettingsMigrationSelfTest.Run(testRoot, Report);
             await PrivacyMigrationSelfTest.RunAsync(testRoot, Report);

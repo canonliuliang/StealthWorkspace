@@ -35,7 +35,8 @@ public sealed partial class VaultPage : Page
     private VaultViewState? _restoreState;
     private string? _batchId;
     private BrowserDownloadBatch? _batch;
-    internal IEnumerable<VaultItem> DisplayedItems => _displayedItems;
+    internal IEnumerable<VaultItem> DisplayedItems => InExplorer
+        ? _entries.Select(e => e.File).OfType<VaultItem>() : _displayedItems;
     internal void FlushPendingSearch()
     {
         if (!_searchDebounce.IsEnabled) return;
@@ -44,8 +45,9 @@ public sealed partial class VaultPage : Page
         if (_loaded) UpdateUIState();
     }
     internal VaultViewState CaptureViewState() => new(SearchBox.Text ?? "", MediaFilter.SelectedIndex,
-        (MediaGridView.SelectedItem as VaultItem)?.Id, MediaSort.SelectedIndex, _batchId)
-        { CollectionName = _collectionName, CollectionEpoch = _collectionEpoch };
+        InExplorer ? (ExplorerGrid.SelectedItem as MediaEntry)?.Id : (MediaGridView.SelectedItem as VaultItem)?.Id,
+        InExplorer ? ExplorerSort.SelectedIndex : MediaSort.SelectedIndex, _batchId)
+        { CollectionName = _collectionName, CollectionEpoch = _collectionEpoch, FolderView = InExplorer, MediaFolderId = _folderId };
     internal void SetSmokeFilter(string query, int filter, int? sort = null)
     {
         if (!SmokeTest.Enabled) throw new InvalidOperationException("Test-only filter");
@@ -66,6 +68,7 @@ public sealed partial class VaultPage : Page
             SearchBox.Text = state.Search;
             MediaFilter.SelectedIndex = Math.Clamp(state.FilterIndex, 0, MediaFilter.Items.Count - 1);
             MediaSort.SelectedIndex = Math.Clamp(state.SortIndex, 0, 2);
+            if (state.FolderView) ExplorerSort.SelectedIndex = Math.Clamp(state.SortIndex, 0, 3);
         }
     }
 
@@ -95,6 +98,11 @@ public sealed partial class VaultPage : Page
         if (_batch != null) _batch.Changed += BatchChanged;
         VaultService.Instance.CollectionsChanged += CollectionsChanged;
         RefreshCollectionChoices();
+        _folderId = _restoreState?.MediaFolderId ?? "";
+        FolderViewToggle.IsChecked = _restoreState?.FolderView ?? SettingsService.Instance.Data.MediaFolderView;
+        ExplorerGrid.ItemsSource = _entries;
+        SetExplorerLayout();
+        _folderToggleReady = true;
         MediaGridView.ItemsSource = _displayedItems;
         VaultService.Instance.VisibleItems.CollectionChanged += VisibleItems_CollectionChanged;
         VaultWork.Changed += UpdateSelectionCommands;
@@ -103,6 +111,7 @@ public sealed partial class VaultPage : Page
         UpdateSelectionCommands();
         if (_restoreState?.SelectedId is { } selectedId)
         {
+            if (InExplorer) SelectExplorerEntry(selectedId);
             var selected = _displayedItems.FirstOrDefault(item => item.Id == selectedId);
             if (selected != null)
             {
@@ -126,6 +135,14 @@ public sealed partial class VaultPage : Page
     {
         if (!_loaded) return;
         _loaded = false;
+        _folderToggleReady = false;
+        _folderId = "";
+        ExplorerPath.ItemsSource = null;
+        ToolTipService.SetToolTip(ExplorerPath, null);
+        _dragTicket = null;
+        _dragEntries = null;
+        _fileClipboard = null;
+        _entries.Clear();
         _searchDebounce.Stop();
         if (_batch != null) _batch.Changed -= BatchChanged;
         _batch = null;
@@ -147,7 +164,14 @@ public sealed partial class VaultPage : Page
         if (_thumbnailLoads.TryGetValue(image, out var pending)) pending.Token.Cancel();
         // A recycled card can still have a native composition frame in flight.
         _ = VaultImageDecoder.ReleaseAsync(image);
+        ShowThumbnailPlaceholder(image, true);
         image.Tag = null;
+    }
+
+    private static void ShowThumbnailPlaceholder(Image image, bool visible)
+    {
+        if (image.Parent is Grid host && host.Children.FirstOrDefault() is FontIcon placeholder)
+            placeholder.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
     }
 
     internal async Task<bool> WaitForSmokeThumbnailAsync(string? id = null)
@@ -213,6 +237,7 @@ public sealed partial class VaultPage : Page
                 {
                     item.SetVideoDuration(duration);
                     image.Source = preview;
+                    ShowThumbnailPlaceholder(image, false);
                     if (SmokeTest.Enabled && item.MediaType == "Video") SmokeTest.Report("video preview: rendered " + item.DisplayDuration);
                     if (image.IsLoaded) UiMotion.Reveal(image, MotionCue.Fade);
                 }
@@ -314,6 +339,12 @@ public sealed partial class VaultPage : Page
             EmptyDescriptionText.Text = "选择「查看全部媒体」可浏览当前空间中的文件。";
         }
         UpdateCollectionCommands();
+        if (InExplorer)
+        {
+            StatsSummaryText.Text = $"此位置显示 {_entries.Count} 项";
+            EmptyNotice.Visibility = Visibility.Collapsed;
+            return;
+        }
         if (animate)
             UiMotion.SetVisible(EmptyNotice, _displayedItems.Count == 0, MotionCue.Fade);
         else
@@ -331,6 +362,11 @@ public sealed partial class VaultPage : Page
     private bool ApplyFilterAndSearch()
     {
         if (!_loaded) return false;
+        if (InExplorer)
+        {
+            RefreshExplorer();
+            return true;
+        }
 
         string query = SearchBox?.Text?.Trim() ?? string.Empty;
         int filter = MediaFilter.SelectedIndex;
@@ -476,7 +512,7 @@ public sealed partial class VaultPage : Page
             });
             try
             {
-                var result = await VaultService.Instance.ImportBatchAsync(paths, shred, progress, token);
+                var result = await VaultService.Instance.ImportBatchAsync(paths, shred, progress, token, InExplorer && _folderId.Length > 0 ? _folderId : null);
                 success = result.Imported;
                 originalRetained = result.OriginalsRetained;
                 foreach (var (path, error) in result.Failures)
@@ -683,7 +719,10 @@ public sealed partial class VaultPage : Page
     {
         if (!_loaded || !ReferenceEquals(Frame?.Content, this)) return;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(args.ItemContainer,
-            args.InRecycleQueue ? string.Empty : (args.Item as VaultItem)?.OriginalFileName ?? string.Empty);
+            args.InRecycleQueue ? string.Empty : args.Item is MediaEntry entry ? entry.Name : (args.Item as VaultItem)?.OriginalFileName ?? string.Empty);
+        if (ReferenceEquals(sender, ExplorerGrid))
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(args.ItemContainer,
+                !args.InRecycleQueue && args.Item is MediaEntry row ? (row.Folder == null ? "VaultFile_" : "VaultFolder_") + row.Id : "");
         if (args.ItemContainer.ContentTemplateRoot is not FrameworkElement root ||
             root.FindName("MediaThumbnail") is not Image image)
         {
@@ -692,7 +731,7 @@ public sealed partial class VaultPage : Page
         }
         // Recycled templates can remain loaded while the GridView assigns a new item.
         // The container notification pairs the new thumbnail with that exact assignment.
-        var item = args.InRecycleQueue ? null : args.Item as VaultItem;
+        var item = args.InRecycleQueue ? null : args.Item is MediaEntry media ? media.File : args.Item as VaultItem;
         if (ReferenceEquals(image.Tag, item)) return;
         ReleaseThumbnail(image);
         if (!_loaded || item == null) { _thumbnailImages.Remove(image); return; }
@@ -968,6 +1007,7 @@ public sealed partial class VaultPage : Page
         ExportButton.IsEnabled = DeleteButton.IsEnabled = BatchExportButton.IsEnabled = BatchDeleteButton.IsEnabled = canChange && count > 0;
         BatchMode.IsEnabled = !_busy;
         UpdateCollectionCommands();
+        UpdateExplorerCommands();
         SelectionCount.Text = $"已选 {count} 项";
     }
 

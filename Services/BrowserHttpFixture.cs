@@ -85,6 +85,16 @@ internal sealed partial class BrowserHttpFixture : IAsyncDisposable
                 if (path == "/cached-script") extra += "Cache-Control: public, max-age=3600\r\n";
                 string html = path switch
                 {
+                    "/device-frame" => """
+                        <!doctype html><style>body{margin:0}button{width:100vw;height:100vh}</style><button>Test location</button><script>
+                        const send = m => parent.postMessage(m, new URL(document.referrer).origin);
+                        document.querySelector('button').onclick = () => {
+                          send('requested');
+                          navigator.geolocation.getCurrentPosition(()=>send('granted'),e=>send('geo-'+e.code),{timeout:4000});
+                        };
+                        send(document.featurePolicy.allowsFeature('geolocation') ? 'ready' : 'policy-denied');
+                        </script>
+                        """,
                     "/browser-check" or "/browser-check-work" => "<!doctype html><title>StealthWorkspace Browser Check</title><h1>Browser ready</h1>" +
                         (path == "/browser-check-work" ? "<input id='check'><script>setInterval(()=>{const start=performance.now();while(performance.now()-start<5){}},25)</script>" : ""),
                     "/cache-page" => "<!doctype html><title>Cache fixture</title><script src='/cached-script'></script><h1>Cache reload fixture</h1>",

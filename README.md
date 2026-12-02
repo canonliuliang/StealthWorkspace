@@ -13,6 +13,10 @@ Stealth 是一款 Windows 11 浏览器。看到喜欢的图片时，可以在网
 
 *RC1.0.0 实机画面。保存前可以放大检查图片，看清网页实际提供的版本。*
 
+## RC3.0.0 本机版
+
+新标签页可以把常用站点保存成组，一键打开。媒体库可以在原有展示方式和加密文件夹之间切换。站点盾牌里可调整临时设备权限。本机 Agent 可以读取已解锁空间的全部收藏，包括子文件夹。[网站组用法](docs/WEBSITE-GROUPS.md) · [文件夹管理与回退](docs/MEDIA-FOLDERS.md) · [Agent 接口](docs/AGENT-ACCESS.md) · [设备信息与隐私](docs/PRIVACY.md)
+
 ## 把网页图片收进保险箱
 
 1. **挑图。** 右键一张图片，选「加密保存到媒体库」。想收整组时，从地址栏打开「选择网页资源」，按名称、尺寸或格式筛选，再勾选几张或全选。
@@ -57,7 +61,7 @@ Intel 和 AMD 电脑选 **Windows x64**，骁龙等 Windows on Arm 电脑选 **W
 
 ## 开发与支持
 
-项目使用 C#、WinUI 3 和 WebView2。在 Windows 上按 `global.json` 安装 .NET SDK，运行 `dotnet build` 和 `dotnet run`。项目源码公开，尚未指定开源许可证。
+项目使用 C#、WinUI 3 和 WebView2。在 Windows 上按 `global.json` 安装 .NET SDK，运行 `dotnet build` 和 `dotnet run`。从 RC3.0.0 起，Stealth 原创源码采用 GNU GPL 第 3 版，附 Windows 组件链接许可。二进制包包含许可证、第三方声明和对应源码说明。[GPL-3.0-only](LICENSE) · [Windows 链接许可](WINDOWS-LINKING-EXCEPTION.txt) · [依赖与分发审查](docs/LICENSING.md)
 
 RC2.1.0 起，读屏器和本机 Agent 可通过 Windows UI Automation 解锁、打开网页和整理收藏。PowerShell 工具随程序提供。[接入示例和接口参考](docs/AGENT-ACCESS.md)
 

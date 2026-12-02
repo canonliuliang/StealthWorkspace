@@ -137,6 +137,16 @@ public sealed partial class BrowserTabControl : UserControl
     }
 
     internal bool HasBrowserControl => _browserControl != null;
+    internal Microsoft.UI.Xaml.Media.ImageSource? SiteIcon => _favicon;
+    internal bool CanReuseBlankTab => _isSelected && IsUnusedStartPage;
+    internal bool IsUnusedStartPage => !_isDisposed && !_isInitializing && !_isInitialized &&
+        _lastRequestedUrl == null && _pendingNavigationUrl == null && ReservedInitialUrl == null &&
+        string.IsNullOrWhiteSpace(UrlTextBox.Text) && StartSurface.Visibility == Visibility.Visible;
+    // AttachBrowser queues the initial navigation until the TabView owns its new item.
+    // During that interval the tab already belongs to this address.
+    internal string? ReservedInitialUrl { get; set; }
+    internal string GroupMatchAddress => ReservedInitialUrl ?? (_isInitializing || _activeNavigationId != null
+        ? _lastRequestedUrl : null) ?? CurrentUrl;
     internal UIElement NavigationChrome => TopNavBar;
     internal bool IsPageFullScreen => _isBrowserFullScreen;
     internal bool HasPrivacyUi => PrivacyContent != null;
@@ -568,6 +578,7 @@ public sealed partial class BrowserTabControl : UserControl
             ResolveWebShortcut = null;
             AudioPlayingChanged = null;
             NewTabRequested = null;
+            GroupActionRequested = null;
             PopupRequested = null;
             WindowRequested = null;
             CloseRequested = null;
@@ -1022,6 +1033,7 @@ public sealed partial class BrowserTabControl : UserControl
         {
             _permissionRequestedHandler = (_, args) => CoreWebView2_PermissionRequested(core, args);
             core.PermissionRequested += _permissionRequestedHandler;
+            core.FrameCreated += PermissionFrameCreated;
             core.IsDocumentPlayingAudioChanged += CoreWebView2_IsDocumentPlayingAudioChanged;
             _downloadStartingHandler = (_, args) => CoreWebView2_DownloadStarting(core, args);
             core.DownloadStarting += _downloadStartingHandler;
@@ -1062,6 +1074,8 @@ public sealed partial class BrowserTabControl : UserControl
         try
         {
             core.LaunchingExternalUriScheme -= BlockExternalScheme;
+            core.FrameCreated -= PermissionFrameCreated;
+            foreach (var frame in _permissionFrames.ToArray()) DetachPermissionFrame(frame);
             if (_permissionRequestedHandler != null) core.PermissionRequested -= _permissionRequestedHandler;
             _permissionRequestedHandler = null;
             core.IsDocumentPlayingAudioChanged -= CoreWebView2_IsDocumentPlayingAudioChanged;
@@ -1291,17 +1305,65 @@ public sealed partial class BrowserTabControl : UserControl
 
     #region Permissions (CoreWebView2)
 
-    private async void CoreWebView2_PermissionRequested(CoreWebView2 core, CoreWebView2PermissionRequestedEventArgs e)
+    private readonly HashSet<CoreWebView2Frame> _permissionFrames = [];
+
+    private void PermissionFrameCreated(CoreWebView2 sender, CoreWebView2FrameCreatedEventArgs args)
     {
-        // By default WebView2 may cache the decision and bypass our handler on
-        // the next request, even after the user changes this switch.
-        try { e.SavesInProfile = false; }
-        catch (Exception ex)
+        var frame = args.Frame;
+        if (!_permissionFrames.Add(frame)) return;
+        frame.PermissionRequested += FramePermissionRequested;
+        frame.Destroyed += PermissionFrameDestroyed;
+    }
+
+    private void PermissionFrameDestroyed(CoreWebView2Frame frame, object args) => DetachPermissionFrame(frame);
+
+    private void DetachPermissionFrame(CoreWebView2Frame frame)
+    {
+        if (!_permissionFrames.Remove(frame)) return;
+        // A destroyed frame releases its handlers with its native object.
+        if (frame.IsDestroyed() != 0) return;
+        frame.PermissionRequested -= FramePermissionRequested;
+        frame.Destroyed -= PermissionFrameDestroyed;
+    }
+
+    private void FramePermissionRequested(CoreWebView2Frame frame, CoreWebView2PermissionRequestedEventArgs request)
+    {
+        if (!UseRequestScopedPermission(request)) return;
+        if (_hookedCore == null || _isDisposed || _retainedForDownloads || !CanAccessDownloads)
         {
-            e.State = CoreWebView2PermissionState.Deny;
-            AppLog.Warn("WebView2 request-scoped permissions unavailable: " + ex.GetType().Name);
+            request.Handled = true;
+            request.State = CoreWebView2PermissionState.Deny;
             return;
         }
+        // Delegated permissions can name the embedding document even when an
+        // unrelated frame requested them. Use the native frame event for scope.
+        _tabPermissions.SetDocument(_hookedCore.Source);
+        bool device = request.PermissionKind is CoreWebView2PermissionKind.Geolocation or
+            CoreWebView2PermissionKind.Camera or CoreWebView2PermissionKind.Microphone;
+        bool topLevelOnly = request.PermissionKind is CoreWebView2PermissionKind.LocalFonts or
+            CoreWebView2PermissionKind.FileReadWrite or CoreWebView2PermissionKind.MultipleAutomaticDownloads;
+        if (!topLevelOnly && !(device && !_tabPermissions.EmbeddedDevicesAllowed)) return;
+        request.State = CoreWebView2PermissionState.Deny;
+        request.Handled = true;
+        RecordPermissionBlock(request.PermissionKind);
+    }
+
+    private static bool UseRequestScopedPermission(CoreWebView2PermissionRequestedEventArgs request)
+    {
+        // A persisted grant would bypass this tab's rules after the user changes sites.
+        try { request.SavesInProfile = false; return true; }
+        catch (Exception ex)
+        {
+            request.State = CoreWebView2PermissionState.Deny;
+            request.Handled = true;
+            AppLog.Warn("WebView2 request-scoped permissions unavailable: " + ex.GetType().Name);
+            return false;
+        }
+    }
+
+    private async void CoreWebView2_PermissionRequested(CoreWebView2 core, CoreWebView2PermissionRequestedEventArgs e)
+    {
+        if (!UseRequestScopedPermission(e)) return;
         if (!CanAccessDownloads || _retainedForDownloads || !ReferenceEquals(core, _hookedCore))
         {
             e.State = CoreWebView2PermissionState.Deny;
@@ -1331,12 +1393,16 @@ public sealed partial class BrowserTabControl : UserControl
 
         e.State = CoreWebView2PermissionState.Deny;
         e.Handled = true;
-        if (_isDisposed || _retainedForDownloads) return;
+        RecordPermissionBlock(e.PermissionKind);
+    }
 
+    private void RecordPermissionBlock(CoreWebView2PermissionKind kind)
+    {
+        if (_isDisposed || _retainedForDownloads) return;
         _blockedCounter++;
         UiMotion.SetVisible(ShieldBlockedBadge, true, MotionCue.Fade);
         ShieldBlockedCountText.Text = _blockedCounter.ToString(CultureInfo.InvariantCulture);
-        SetHubStatus($"此标签页已阻止 {_blockedCounter} 次权限请求（{DescribePermissionKind(e.PermissionKind)}）");
+        SetHubStatus($"此标签页已阻止 {_blockedCounter} 次权限请求（{DescribePermissionKind(kind)}）");
     }
 
     private async Task<bool> ConfirmFilePermissionAsync(CoreWebView2 core, CoreWebView2PermissionKind kind, string requester)
@@ -1395,10 +1461,17 @@ public sealed partial class BrowserTabControl : UserControl
         {
             AppSettingsData cfg = SettingsService.Instance.Data;
             string? document = PermissionScope.SelectedIndex == 0 ? _hookedCore?.Source : null;
-            CameraRequestToggle.IsOn = !_tabPermissions.Blocks(CoreWebView2PermissionKind.Camera, document, cfg);
-            MicRequestToggle.IsOn = !_tabPermissions.Blocks(CoreWebView2PermissionKind.Microphone, document, cfg);
-            GeoRequestToggle.IsOn = !_tabPermissions.Blocks(CoreWebView2PermissionKind.Geolocation, document, cfg);
-            NotifyRequestToggle.IsOn = !_tabPermissions.Blocks(CoreWebView2PermissionKind.Notifications, document, cfg);
+            bool Permitted(CoreWebView2PermissionKind kind) => !(document == null
+                ? BrowserTabPermissions.DefaultBlocked(kind, cfg) : _tabPermissions.Blocks(kind, document, cfg));
+            CameraRequestToggle.IsOn = Permitted(CoreWebView2PermissionKind.Camera);
+            MicRequestToggle.IsOn = Permitted(CoreWebView2PermissionKind.Microphone);
+            GeoRequestToggle.IsOn = Permitted(CoreWebView2PermissionKind.Geolocation);
+            NotifyRequestToggle.IsOn = Permitted(CoreWebView2PermissionKind.Notifications);
+            EmbeddedDevices.IsEnabled = LocalFontAccess.IsEnabled = document != null && _permissionPanelOrigin != null && _permissionPanelOrigin == _tabPermissions.Origin;
+            EmbeddedDevices.IsChecked = EmbeddedDevices.IsEnabled && _tabPermissions.EmbeddedDevicesAllowed;
+            LocalFontAccess.IsChecked = LocalFontAccess.IsEnabled && Permitted(CoreWebView2PermissionKind.LocalFonts);
+            TrackerStatus.Text = _hookedCore?.Profile.PreferredTrackingPreventionLevel == CoreWebView2TrackingPreventionLevel.Balanced
+                ? "平衡防跟踪已启用。内核限制已知跨站跟踪器，保留正常登录所需的站点数据。" : "当前页面尚未确认内核的防跟踪状态。";
         }
         finally
         {
@@ -1407,6 +1480,14 @@ public sealed partial class BrowserTabControl : UserControl
     }
 
     private void PermissionScope_SelectionChanged(object sender, SelectionChangedEventArgs e) => LoadPermissionSettings();
+
+    private void DeviceException_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isDisposed || PermissionScope.SelectedIndex != 0 || _permissionPanelOrigin is not { } origin ||
+            origin != _tabPermissions.Origin || _hookedCore == null || !CanAccessDownloads) return;
+        if (ReferenceEquals(sender, EmbeddedDevices)) _tabPermissions.SetEmbeddedDevices(origin, EmbeddedDevices.IsChecked == true);
+        if (ReferenceEquals(sender, LocalFontAccess)) _tabPermissions.SetSiteRule(CoreWebView2PermissionKind.LocalFonts, LocalFontAccess.IsChecked != true, SettingsService.Instance.Data);
+    }
 
     private void PermissionToggle_Toggled(object sender, RoutedEventArgs e)
     {
@@ -2524,6 +2605,10 @@ public sealed partial class BrowserTabControl : UserControl
         if (!IsEditingAddress) UrlTextBox.Text = uri.AbsoluteUri;
 
         _lastRequestedUrl = uri.AbsoluteUri;
+        if (StartSiteGroups != null) DispatcherQueue.TryEnqueue(() =>
+        {
+            if (StartSiteGroups != null) UnloadObject(StartSiteGroups);
+        });
         CoreWebView2? core = _browserControl?.CoreWebView2;
         if (!_isInitialized || core == null)
         {

@@ -40,6 +40,7 @@ public sealed partial class BookmarkManager : UserControl
     private readonly BookmarkFilter _filter = new();
     private SettingsService.BookmarkSession? _session;
     private BookmarkLibrary? _shown;
+    private long _viewRevision;
     private string _current = "";
     private object? _editing;
     private bool _deletePending;
@@ -74,6 +75,8 @@ public sealed partial class BookmarkManager : UserControl
     {
         DetachOwner();
         _session = null;
+        AllLevels.IsChecked = false;
+        AutomationProperties.SetItemStatus(Rows, "");
         _shown = _confirmedDeletion = null;
         _editing = null;
         _current = "";
@@ -136,6 +139,10 @@ public sealed partial class BookmarkManager : UserControl
     private bool Editing => Editor.Visibility == Visibility.Visible;
     private void CurrentPage_Click(object sender, RoutedEventArgs args) { if (SessionActive) SaveCurrentPage?.Invoke(); }
     private void Close_Click(object sender, RoutedEventArgs args) => ClosePane?.Invoke();
+    private void AllLevels_Changed(object sender, RoutedEventArgs args)
+    {
+        if (SessionActive && !Editing) Refresh();
+    }
     private async void Import_Click(object sender, RoutedEventArgs args) { if (SessionActive && Import != null) await Import(); }
     private async void Export_Click(object sender, RoutedEventArgs args) { if (SessionActive && Export != null) await Export(); }
 
@@ -154,18 +161,19 @@ public sealed partial class BookmarkManager : UserControl
         }
         string query = Filter.Text.Trim();
         bool searching = query.Length != 0;
-        Up.Visibility = searching || folder != null ? Visibility.Visible : Visibility.Collapsed;
-        Location.Text = searching ? "搜索结果" : folder?.Name ?? "全部收藏";
+        bool allLevels = AllLevels.IsChecked == true;
+        Up.Visibility = searching || allLevels || folder != null ? Visibility.Visible : Visibility.Collapsed;
+        Location.Text = searching ? "搜索结果" : allLevels ? "全部层级" : folder?.Name ?? "全部收藏";
         ToolTipService.SetToolTip(Location, searching ? "搜索全部文件夹" : library.PathName(_current));
         IEnumerable<object> entries = searching
             ? library.Folders.Where(f => f.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).Cast<object>()
                 .Concat(_filter.Filter(library.Items, query).Where(link =>
                     !link.ContainsLoginInfo || link.DisplayHost.Contains(query, StringComparison.OrdinalIgnoreCase)))
-            : library.Children(_current);
+            : allLevels ? library.Folders.Cast<object>().Concat(library.Items) : library.Children(_current);
         var paths = new Dictionary<string, string>();
         string ParentPath(string parentId)
         {
-            if (!searching) return "";
+            if (!searching && !allLevels) return "";
             if (!paths.TryGetValue(parentId, out var path)) paths[parentId] = path = library.PathName(parentId);
             return path;
         }
@@ -186,6 +194,9 @@ public sealed partial class BookmarkManager : UserControl
         AutomationProperties.SetSizeOfSet(Rows, rows.Count);
         AutomationProperties.SetItemStatus(Count, query);
         AutomationProperties.SetItemStatus(Location, _current.Length == 0 ? "Root" : "BookmarkFolder." + _current);
+        AutomationProperties.SetItemStatus(Rows, $"{++_viewRevision}/{library.Folders.Count + library.Items.Count}");
+        if (Microsoft.UI.Xaml.Automation.Peers.AutomationPeer.ListenerExists(Microsoft.UI.Xaml.Automation.Peers.AutomationEvents.LiveRegionChanged))
+            Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.FromElement(Count)?.RaiseAutomationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationEvents.LiveRegionChanged);
         Empty.Text = searching ? "没有找到匹配的收藏" : folder == null ? "还没有收藏" : "这个文件夹还没有收藏";
         EmptyImport.Visibility = !searching && folder == null && _session!.Temporary == false ? Visibility.Visible : Visibility.Collapsed;
         EmptyState.Visibility = rows.Count == 0 && !Editing ? Visibility.Visible : Visibility.Collapsed;
@@ -197,6 +208,7 @@ public sealed partial class BookmarkManager : UserControl
         if (!SessionActive) return;
         DismissSuccess();
         if (Filter.Text.Length != 0) { Filter.Text = ""; FocusSearch(); return; }
+        if (AllLevels.IsChecked == true) { AllLevels.IsChecked = false; return; }
         if (_current.Length == 0) return;
         var leaving = _current;
         _session!.RailFolderId = _current = _settings.GetBookmarkLibrary().Folders.Find(f => f.Id == leaving)?.ParentId ?? "";
@@ -231,6 +243,7 @@ public sealed partial class BookmarkManager : UserControl
         if (row.Value is BookmarkFolder folder)
         {
             _session!.RailFolderId = _current = folder.Id;
+            AllLevels.IsChecked = false;
             Filter.Text = "";
             Refresh();
             UiMotion.Reveal(Rows, MotionCue.FromRight);
@@ -239,7 +252,7 @@ public sealed partial class BookmarkManager : UserControl
         }
         else if (row.Value is BookmarkItem { ContainsLoginInfo: false } link)
         {
-            OpenLink?.Invoke(link.Url, BrowserOpening.Gesture(Down(VirtualKey.Control), Down(VirtualKey.Shift), BrowserOpening.Bookmark));
+            OpenLink?.Invoke(link.Url, BrowserOpening.Gesture(Down(VirtualKey.Control), Down(VirtualKey.Shift), BrowserTarget.BookmarkDefault));
         }
         else BeginEdit(row.Value);
     }

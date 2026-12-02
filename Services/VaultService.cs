@@ -20,6 +20,8 @@ public class VaultConfig
     internal bool BookmarksMigrated { get; set; }
     internal string? RecoveryKey { get; set; }
     internal string[]? OtherProofs { get; set; }
+    internal MediaDirectory MediaDirectory { get; set; } = Models.MediaDirectory.Empty;
+    internal MediaDirectory DecoyMediaDirectory { get; set; } = Models.MediaDirectory.Empty;
     internal System.Collections.Immutable.ImmutableList<BookmarkItem> Bookmarks { get; set; } = [];
     internal System.Collections.Immutable.ImmutableList<BookmarkFolder> BookmarkFolders { get; set; } = [];
     internal VaultConfig Snapshot() => (VaultConfig)MemberwiseClone();
@@ -1259,7 +1261,7 @@ public partial class VaultService
     private static VaultConfig? ReadCatalog(byte[] plain)
     {
         using var doc = JsonDocument.Parse(plain);
-        if (doc.RootElement.TryGetProperty("Version", out var version) && version.GetInt32() == 3)
+        if (doc.RootElement.TryGetProperty("Version", out var version) && VaultCatalog.Supports(version.GetInt32()))
         {
             var envelope = doc.Deserialize<VaultCatalog>() ?? throw new InvalidDataException("目录封装无效。");
             envelope.Validate();

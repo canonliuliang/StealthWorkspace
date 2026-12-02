@@ -2,6 +2,28 @@
 
 主空间默认保留网站登录。地址栏的盾牌用于查看保护状态，以及管理网站权限、账号和离线内容。以下说明适用于当前源码构建。
 
+## AI 网站能知道什么
+
+Anthropic 的个人服务隐私政策（2026-09-10 生效）明确列举了设备类型、操作系统和浏览器信息、来源页面、时区、IP 及其推断位置、访问时间和网络或设备标识符。其 Cookie 政策另列登录、防欺诈、分析与营销用途。不同产品、权限及账户合同影响适用范围。这是供应商对数据类别的披露，无法据此推断某次登录实际上传的字段、具体设备标识或使用的算法。[Anthropic 隐私政策 §1](https://www.anthropic.com/legal/privacy) · [Cookie 政策](https://www.anthropic.com/legal/cookies)
+
+| 网页可观察的特征 | 在 Stealth 中的边界 |
+| --- | --- |
+| 时间、语言、地区、系统和浏览器版本 | `Intl`、时区偏移、网页语言、HTTP 请求头、User-Agent 和内核支持的 Client Hints 可透露部分设置。服务器也能记录访问时间。地区格式与实际所在地是不同的信息。 |
+| CPU、内存、显示器 | 站点可能读取内核提供的分档内存、逻辑线程数、窗口和屏幕尺寸、DPI 比例。这些数值受平台与内核限制。 |
+| GPU、WebGL/WebGPU、Canvas、AudioContext、字体 | 图形或音频渲染差异、可用 API 和文字测量可以提供关联线索。盾牌默认阻止网页通过 Local Font Access 枚举已装字体；普通文字排版仍能测量。 |
+| WebRTC、媒体、传感器及标识符 | ICE 候选可能提供网络信息，其结果取决于网络、内核及 STUN/TURN。摄像头、麦克风、定位等请求受权限控制；设备标识和标签是否可见还取决于内核授权与来源。其他传感器按系统和内核行为处理。 |
+| 账号、IP、Cookie 与提交的内容 | 访问方能在服务端关联同一账号、连接的出口 IP 和交互记录。清除本机浏览历史不改变这些记录。 |
+
+现有公开材料不足以判定 Claude 对每位网页用户采集 Canvas 哈希、音频指纹、完整字体列表、WebRTC 候选、GPU 型号或每一项高熵 Client Hint。回环探针用布尔值观测本机网页能力，不记录特征值，也不访问个人 Claude 账号。[W3C 浏览器指纹指南](https://www.w3.org/TR/fingerprinting-guidance/) · [HTTP Client Hints](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Client_hints)
+
+在盾牌的「权限 → 设备信息与跟踪防护」可查看当前配置。WebView2 的平衡防跟踪限制已知跟踪器的网络和存储访问。登录 Cookie 和视频解码继续由原配置管理。[Edge 防跟踪](https://learn.microsoft.com/microsoft-edge/web-platform/tracking-prevention)
+
+嵌入页面默认不能申请摄像头、麦克风或定位。WebView2 有时会把跨来源嵌入页面的设备请求归入顶层网站，浏览器因此在原生框架事件中拦截，并对同来源嵌入页面采用相同规则。视频会议需要这些设备时，可允许当前网站的嵌入页面申请已开启的设备权限，随后由系统或浏览器处理授权。顶层页面中的在线设计工具也可以单独申请读取本机字体。文件写入、多项自动下载和本机字体请求仅允许顶层页面申请。离开当前来源或关闭标签页即清除本站例外。[WebView2 嵌入框架权限事件](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2frame.permissionrequested) · [Chromium 权限来源委托](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/components/permissions/permission_context_base.cc)
+
+### 如何验证
+
+`tools/Test-UI.ps1 -Mode Privacy` 在独立保险箱内启动三个不同来源的回环页面。测试页面在嵌入框架中请求定位，并在顶层申请读取字体。RC3.0.0 本机实测中，默认规则拦截了两项请求；通过盾牌复选框开启本站例外后，两项请求都进入了原生询问流程；导航到其他来源后，均恢复拦截。测试在询问时选择拒绝，网页得到定位拒绝和空字体列表。另一次不配置 STUN/TURN 的 WebRTC 观察记录到两个 mDNS 候选和零个明文地址，仅代表该机器和网络配置。
+
 ## 网页与下载
 
 | 操作 | 网站账号 | 本地浏览记录及标签 |

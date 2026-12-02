@@ -72,14 +72,51 @@ try {
         Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/Install-Shortcuts.ps1') -Destination $appRoot
         Copy-Item -LiteralPath (Join-Path $repoRoot 'docs/INSTALL.md') -Destination (Join-Path $appRoot 'START-HERE.md')
         Copy-Item -LiteralPath (Join-Path $repoRoot 'docs/PRIVACY.md') -Destination (Join-Path $appRoot 'PRIVACY.md')
+        foreach ($guide in 'WEBSITE-GROUPS.md','MEDIA-FOLDERS.md') {
+            Copy-Item -LiteralPath (Join-Path $repoRoot "docs/$guide") -Destination $appRoot
+        }
         if (!(Test-Path -LiteralPath (Join-Path $appRoot 'CHANGELOG.md') -PathType Leaf)) { throw 'Generated version-specific changelog is missing.' }
         Copy-Item -LiteralPath (Join-Path $repoRoot 'THIRD-PARTY-NOTICES.md') -Destination $appRoot
+        if (Test-Path -LiteralPath (Join-Path $repoRoot 'WINDOWS-LINKING-EXCEPTION.txt')) {
+            foreach ($name in 'LICENSE','WINDOWS-LINKING-EXCEPTION.txt') {
+                if (!(Test-Path -LiteralPath (Join-Path $appRoot $name))) { throw "Missing project license file: $name" }
+            }
+            $packageLegal = [IO.Directory]::CreateDirectory((Join-Path $appRoot 'docs')).FullName
+            Copy-Item -LiteralPath (Join-Path $repoRoot 'docs/LICENSING.md') -Destination $packageLegal
+            foreach ($notice in 'Assets/AppIcon.README.md','website/BRAND-ASSETS.md') {
+                $destination = Join-Path $appRoot $notice
+                $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
+                Copy-Item -LiteralPath (Join-Path $repoRoot $notice) -Destination $destination
+            }
+            Copy-Item -LiteralPath $declaration -Destination (Join-Path $appRoot 'BUILD-VERSION.json')
+            @("Stealth $Version", "Git commit $head", "Corresponding source: https://github.com/canonliuliang/StealthWorkspace/archive/$head.zip",
+                "Build with global.json and the architecture lock file. See VERSIONING.md and tools/Build-Release.ps1 in the source.",
+                "This package's BUILD-VERSION.json is the version snapshot used for compilation. See docs/LICENSING.md for dependency sources and terms.") |
+                Set-Content -LiteralPath (Join-Path $appRoot 'SOURCE.txt') -Encoding utf8
+        }
         # Carry the actual license/notice files for resolved packages, including the
         # self-contained .NET runtime, rather than only linking to mutable web pages.
         $licenseRoot = Join-Path $appRoot 'licenses'
         New-Item -ItemType Directory -Path $licenseRoot -Force | Out-Null
         $assets = Get-Content (Join-Path $repoRoot 'obj/project.assets.json') -Raw | ConvertFrom-Json
         $deps = Get-Content (Join-Path $appRoot 'StealthWorkspace.deps.json') -Raw | ConvertFrom-Json
+        if (Test-Path -LiteralPath (Join-Path $repoRoot 'WINDOWS-LINKING-EXCEPTION.txt')) {
+            foreach ($name in 'Microsoft-DotNet-Library-License.htm','Microsoft-Windows-SDK-License.rtf') {
+                Copy-Item -LiteralPath (Join-Path $repoRoot "licenses/$name") -Destination $licenseRoot -ErrorAction Stop
+            }
+            $projection = @($deps.libraries.PSObject.Properties.Name | Where-Object { $_ -like 'runtimepack.Microsoft.Windows.SDK.NET.Ref/*' })
+            if ($projection.Count -ne 1) { throw 'Cannot identify the Windows SDK projection used by this build.' }
+            $key = $projection[0].Substring('runtimepack.'.Length).ToLowerInvariant()
+            $vendor = $assets.packageFolders.PSObject.Properties.Name | ForEach-Object { Join-Path $_ $key } |
+                Where-Object { Test-Path -LiteralPath $_ -PathType Container } | Select-Object -First 1
+            if (!$vendor) { throw "Windows SDK reference package missing: $key" }
+            foreach ($name in 'Microsoft.Windows.SDK.NET.dll','WinRT.Runtime.dll') {
+                $sources = @(Get-ChildItem -LiteralPath (Join-Path $vendor 'lib') -Filter $name -File -Recurse)
+                $actualHash = (Get-FileHash -LiteralPath (Join-Path $appRoot $name)).Hash
+                $vendorHashes = @($sources | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash })
+                if ($actualHash -notin $vendorHashes) { throw "Modified Windows SDK redistributable: $name" }
+            }
+        }
         $packageKeys = @($assets.libraries.PSObject.Properties.Name) + @($deps.libraries.PSObject.Properties.Name)
         foreach ($key in ($packageKeys | Sort-Object -Unique)) {
             $packageKey = $key.ToLowerInvariant().Replace('runtimepack.','')
@@ -87,7 +124,7 @@ try {
             foreach ($cache in $assets.packageFolders.PSObject.Properties.Name) {
                 $packageRoot = Join-Path $cache $packageKey
                 if (!(Test-Path -LiteralPath $packageRoot -PathType Container)) { continue }
-                $notices = @(Get-ChildItem -LiteralPath $packageRoot -File | Where-Object { $_.Name -match '^(license|notice|third.party.notices?)(\.|$)' })
+                $notices = @(Get-ChildItem -LiteralPath $packageRoot -File | Where-Object { $_.Name -match '^((sdk_)?licen[cs]e|notice|third[-_. ]?party[-_. ]?notices?)(\.|$)' })
                 if ($notices.Count -eq 0) { continue }
                 $destination = Join-Path $licenseRoot ($packageKey.Replace('/','-'))
                 New-Item -ItemType Directory -Path $destination -Force | Out-Null
@@ -96,6 +133,10 @@ try {
             }
         }
         if (!(Get-ChildItem -LiteralPath $licenseRoot -Directory | Where-Object Name -Like 'microsoft.netcore.app.runtime*')) { throw 'Self-contained .NET runtime license is missing.' }
+        if ((Test-Path -LiteralPath (Join-Path $appRoot 'onnxruntime.dll')) -and
+            !(Get-ChildItem -Path (Join-Path $licenseRoot 'microsoft.windows.ai.machinelearning-*/ThirdPartyNotices.txt') -File)) {
+            throw 'The Windows ML third-party notice for the bundled runtime is missing.'
+        }
         [ordered]@{version=$record.productVersion;runtime=$Runtime;createdUtc=$record.builtAtUtc;signed=$false;channel=$record.releaseStatus;commit=$head;buildId=$record.buildId} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $appRoot 'release.json') -Encoding utf8
         $zipPath = Join-Path $stage "Stealth-$Version-$Runtime.zip"
         Compress-Archive -Path (Join-Path $appRoot '*') -DestinationPath $zipPath -CompressionLevel Optimal

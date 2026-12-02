@@ -12,6 +12,19 @@ public sealed partial class BrowserPage
         var settings = SettingsService.Instance;
         var source = SmokeSelectedTab ?? throw new InvalidOperationException();
         var origin = (TabViewItem)BrowserTabView.SelectedItem;
+        string blankFirst = fixture.Address + "/reuse-blank";
+        int blankCount = BrowserTabView.TabItems.Count;
+        source.OpenBrowserLink(blankFirst, BrowserTarget.BookmarkDefault);
+        source.OpenBrowserLink(fixture.Address + "/next-favorite", BrowserTarget.BookmarkDefault);
+        await WaitAuditAsync(() => source.CurrentUrl == blankFirst && fixture.CountRequests("/next-favorite") == 1);
+        AuditRequire(BrowserTabView.TabItems.Count == blankCount + 1 && ReferenceEquals(BrowserTabView.SelectedItem, origin),
+            "first ordinary favorite reuses blank, rapid second click preserves pending first page and opens background tab");
+        var explicitBlank = CreateNewTab()!;
+        ((BrowserTabControl)explicitBlank.Content).OpenBrowserLink(fixture.Address + "/explicit-background", BrowserTarget.BackgroundTab);
+        await WaitAuditAsync(() => fixture.CountRequests("/explicit-background") == 1);
+        AuditRequire(ReferenceEquals(BrowserTabView.SelectedItem, explicitBlank) && ((BrowserTabControl)explicitBlank.Content).IsUnusedStartPage,
+            "explicit background open preserves selected blank tab");
+        BrowserTabView.SelectedItem = origin;
         // Timed popup creation is covered by the separate popup audit.
         string manualPage = fixture.Address + "/popup?manual-only";
         await source.NavigateAuditAsync(manualPage);

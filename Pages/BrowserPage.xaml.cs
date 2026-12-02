@@ -188,7 +188,9 @@ public sealed partial class BrowserPage : Page
 
     private void AttachBrowser(TabViewItem tabItem, string? initialUrl)
     {
-        var tabControl = new BrowserTabControl { InSecondaryWindow = DetachedHost != null, SharedBookmarkRail = () => _bookmarkRail ??= new BookmarkManager() };
+        var tabControl = new BrowserTabControl { InSecondaryWindow = DetachedHost != null, SharedBookmarkRail = () => _bookmarkRail ??= new BookmarkManager(),
+            ReservedInitialUrl = initialUrl };
+        tabControl.GroupActionRequested = (id, edit) => DispatchGroupActionAsync(id, edit);
         tabControl.FindOpenTabRequested += FindOpenTab;
         tabControl.ResolveWebShortcut = ResolveShortcut;
         if (initialUrl == null) tabControl.FocusAddressWhenLoaded();
@@ -264,6 +266,7 @@ public sealed partial class BrowserPage : Page
         tabItem.Content = tabControl;
         if (initialUrl != null) DispatcherQueue.TryEnqueue(() =>
         {
+            tabControl.ReservedInitialUrl = null;
             if (BrowserTabView.TabItems.Contains(tabItem) && !_isUnloading && !_isBurningAll && VaultService.Instance.IsUnlocked)
                 tabControl.NavigateToText(initialUrl);
         });

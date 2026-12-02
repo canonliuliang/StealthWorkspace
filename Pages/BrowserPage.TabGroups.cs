@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using StealthWorkspace.Controls;
 using StealthWorkspace.Services;
 
@@ -7,94 +8,173 @@ namespace StealthWorkspace.Pages;
 
 public sealed partial class BrowserPage
 {
+    private bool _openingSiteGroup;
+    private bool IsGroupSession(SettingsService.BookmarkSession? session) => session != null &&
+        _isPageLoaded && !_isBurningAll && !_isUnloading && VaultService.Instance.IsUnlocked &&
+        ReferenceEquals(session, SettingsService.Instance.PersonalBookmarkSession);
+
     private async void TabGroups_Click(object sender, RoutedEventArgs args) => await ShowTabGroupsAsync(saveOnly: false);
 
     private async Task ShowTabGroupsAsync(bool saveOnly)
     {
-        var settings = SettingsService.Instance;
-        var session = settings.PersonalBookmarkSession;
-        if (session == null) return;
-        bool Current() => _isPageLoaded && !_isBurningAll && !_isUnloading && VaultService.Instance.IsUnlocked &&
-            ReferenceEquals(session, settings.PersonalBookmarkSession);
+        var session = SettingsService.Instance.PersonalBookmarkSession;
+        if (!IsGroupSession(session)) return;
         TabListFlyout.Hide();
-        var library = settings.GetBookmarkLibrary();
-        var groups = saveOnly ? [] : library.Folders.Where(f => f.IsTabGroup).OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
-        if (groups.Length > 0)
+        if (saveOnly)
         {
-            var picker = new ComboBox { Header = "已保存的标签组", ItemsSource = groups, SelectedIndex = 0,
-                HorizontalAlignment = HorizontalAlignment.Stretch };
-            var detail = new TextBlock { TextWrapping = TextWrapping.Wrap };
-            BookmarkItem[] Members() => picker.SelectedItem is BookmarkFolder group
-                ? library.Children(group.Id).OfType<BookmarkItem>().Where(t => SettingsService.IsGroupAddress(t.Url)).ToArray() : [];
-            var open = new ContentDialog { Title = "标签组", XamlRoot = XamlRoot,
-                PrimaryButtonText = "打开整组", SecondaryButtonText = "保存新组", CloseButtonText = "取消",
-                Content = new StackPanel { Spacing = 8, Children = { picker, detail } } };
-            void Update()
-            {
-                var tabs = Members();
-                open.IsPrimaryButtonEnabled = tabs.Length > 0;
-                detail.Text = $"共 {tabs.Length} 个网页。打开后先加载第一页，其余页面在选中时加载。";
-            }
-            picker.SelectionChanged += (_, _) => Update();
-            Update();
-            var action = await WorkspaceDialogs.ShowAsync(open, Current);
-            if (!Current()) return;
-            if (action == ContentDialogResult.Primary)
-            {
-                await OpenSavedGroupAsync(Members(), Current);
-                return;
-            }
-            if (action != ContentDialogResult.Secondary) return;
-        }
-
-        var tabsToSave = new List<BookmarkItem>();
-        foreach (var item in BrowserTabView.TabItems.OfType<TabViewItem>())
-        {
-            string url = TabAddress(item);
-            if (!SettingsService.IsGroupAddress(url)) continue;
-            tabsToSave.Add(new BookmarkItem { Title = item.Header?.ToString() ?? "", Url = url });
-        }
-        if (tabsToSave.Count == 0)
-        {
-            await WorkspaceDialogs.ShowAsync(new ContentDialog { XamlRoot = XamlRoot, Title = "还没有可保存的网页",
-                Content = "打开网页后，可在这里选择标签并命名保存。", CloseButtonText = "知道了" }, Current);
+            await EditWebsiteGroupAsync(null, includeOpen: true);
             return;
         }
-        var name = new TextBox { Header = "组名", PlaceholderText = "为这组网页命名", MaxLength = 200 };
-        var list = new ListView { ItemsSource = tabsToSave, SelectionMode = ListViewSelectionMode.Multiple,
-            MaxHeight = 240, ItemTemplate = (DataTemplate)Resources["GroupTabTemplate"] };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(list, "选择要保存的网页");
-        var hint = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        var save = new ContentDialog { Title = "保存标签组", XamlRoot = XamlRoot, CloseButtonText = "取消", DefaultButton = ContentDialogButton.Primary,
-            PrimaryButtonText = "保存", Content = new StackPanel { Spacing = 10, Children = { name, list, hint } } };
-        void Validate()
+        var shelf = new WebsiteGroupShelf();
+        var dialog = new ContentDialog { Content = shelf, XamlRoot = XamlRoot, CloseButtonText = "关闭" };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(dialog, "管理网站组");
+        (string? Id, bool Edit)? action = null;
+        shelf.Requested += (id, edit) => { action = (id, edit); dialog.Hide(); };
+        await WorkspaceDialogs.ShowAsync(dialog, () => IsGroupSession(session));
+        if (action is { } choice && IsGroupSession(session)) await DispatchGroupActionAsync(choice.Id, choice.Edit);
+    }
+
+    private async Task DispatchGroupActionAsync(string? id, bool edit)
+    {
+        var settings = SettingsService.Instance;
+        var session = settings.PersonalBookmarkSession;
+        if (!IsGroupSession(session)) return;
+        var library = settings.GetBookmarkLibrary();
+        var group = library.Folders.Find(f => f.Id == id && f.IsTabGroup);
+        if (id != null && group == null) return;
+        if (edit) { await EditWebsiteGroupAsync(group, includeOpen: false); return; }
+        if (group == null || _openingSiteGroup) return;
+        _openingSiteGroup = true;
+        try
         {
-            string title = name.Text.Trim();
-            bool exists = library.Folders.Any(f => f.ParentId == "" && string.Equals(f.Name, title, StringComparison.OrdinalIgnoreCase));
-            save.IsPrimaryButtonEnabled = title.Length > 0 && !exists && list.SelectedItems.Count > 0;
-            hint.Text = exists ? "收藏夹中已有同名文件夹，请换一个组名。" : $"已选 {list.SelectedItems.Count} 个网页，将加密保存到收藏夹。";
+            var members = library.Children(group.Id).OfType<BookmarkItem>().Where(t => SettingsService.IsGroupAddress(t.Url)).ToArray();
+            var (added, reused) = await OpenSavedGroupAsync(members, () => IsGroupSession(session));
+            if (IsGroupSession(session)) GroupNotice(group.Name, $"已打开 {added} 个网站，沿用 {reused} 个已有标签页。");
         }
-        name.TextChanged += (_, _) => Validate();
-        list.SelectionChanged += (_, _) => Validate();
-        save.Opened += (_, _) => { list.SelectAll(); Validate(); name.Focus(FocusState.Programmatic); };
-        Validate();
-        if (await WorkspaceDialogs.ShowAsync(save, Current) != ContentDialogResult.Primary || !Current()) return;
-        var selection = list.SelectedItems.Cast<BookmarkItem>().ToHashSet();
-        bool saved = settings.SaveTabGroup(session, name.Text, tabsToSave.Where(selection.Contains).ToArray());
+        finally { _openingSiteGroup = false; }
+    }
+
+    private async Task EditWebsiteGroupAsync(BookmarkFolder? group, bool includeOpen)
+    {
+        var settings = SettingsService.Instance;
+        var session = settings.PersonalBookmarkSession;
+        if (session == null || !IsGroupSession(session)) return;
+        bool Current() => IsGroupSession(session);
+        var library = settings.GetBookmarkLibrary();
+        var members = group == null ? [] : library.Children(group.Id).OfType<BookmarkItem>().ToArray();
+        if (members.Any(m => !SettingsService.IsGroupAddress(m.Url)))
+        {
+            GroupNotice("请先整理此组的收藏", "组内有无法安全打开的网址。请在收藏夹中修改后再编辑网站组。", error: true);
+            return;
+        }
+
+        var opened = new List<BookmarkItem>();
+        var icons = new Dictionary<string, ImageSource>(StringComparer.OrdinalIgnoreCase);
+        foreach (var tab in BrowserTabView.TabItems.OfType<TabViewItem>())
+        {
+            string url = TabAddress(tab);
+            if (!SettingsService.IsGroupAddress(url)) continue;
+            opened.Add(new BookmarkItem { Title = tab.Header?.ToString() ?? "", Url = url });
+            if (tab.Content is BrowserTabControl browser && browser.SiteIcon is { } icon)
+                icons[new Uri(url).GetLeftPart(UriPartial.Authority)] = icon;
+        }
+        ImageSource? Icon(string address) => SettingsService.IsGroupAddress(address)
+            ? icons.GetValueOrDefault(new Uri(address).GetLeftPart(UriPartial.Authority)) : null;
+        bool Taken(string name) => library.Folders.Any(f => f.Id != group?.Id && f.ParentId == (group?.ParentId ?? "") &&
+            string.Equals(name, f.Name, StringComparison.OrdinalIgnoreCase));
+        var editor = new WebsiteGroupEditor();
+        editor.SetGroup(group?.Name ?? "", includeOpen ? opened : members, opened, Icon, Taken);
+        var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = group == null ? "新建网站组" : "编辑网站组",
+            Content = editor, PrimaryButtonText = "保存", CloseButtonText = "取消",
+            SecondaryButtonText = group == null ? "" : "删除此组", IsPrimaryButtonEnabled = editor.CanSave };
+        editor.Changed += () => dialog.IsPrimaryButtonEnabled = editor.CanSave;
+        bool saved = false;
+        dialog.PrimaryButtonClick += async (_, args) =>
+        {
+            var deferral = args.GetDeferral();
+            try
+            {
+                if (editor.CanSave && Current())
+                {
+                    string name = editor.GroupTitle;
+                    var sites = editor.Snapshot();
+                    saved = await Task.Run(() => settings.SaveTabGroup(session, name, sites, group, members));
+                }
+                args.Cancel = !saved && Current();
+                if (args.Cancel) editor.ShowError("保存失败。请检查组名、磁盘空间，或重新打开编辑器以取得最新内容。");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Website group save: " + ex.GetType().Name);
+                args.Cancel = Current();
+                if (args.Cancel) editor.ShowError("无法写入网站组，原有数据已保留。");
+            }
+            finally { deferral.Complete(); }
+        };
+        var result = await WorkspaceDialogs.ShowAsync(dialog, Current);
         if (!Current()) return;
-        SessionNotice.Title = saved ? "标签组已保存" : "标签组保存失败";
-        SessionNotice.Message = saved ? "可从标签页菜单重新打开，也可以在收藏夹中整理。" : "请检查组名后重试。";
-        SessionNotice.Severity = saved ? InfoBarSeverity.Success : InfoBarSeverity.Error;
+        if (saved) { GroupNotice("网站组已保存", $"在新标签页点击「{editor.GroupTitle}」即可打开。"); return; }
+        if (result != ContentDialogResult.Secondary || group == null) return;
+        var confirm = new ContentDialog { XamlRoot = XamlRoot, Title = $"删除「{group.Name}」？",
+            Content = "组内收藏及子文件夹会一并删除。已经打开的标签页会保留。", PrimaryButtonText = "删除网站组",
+            CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close };
+        if (await WorkspaceDialogs.ShowAsync(confirm, Current) != ContentDialogResult.Primary || !Current()) return;
+        bool deleted = await Task.Run(() => settings.RemoveBookmarkEntry(session, group, library));
+        if (Current()) GroupNotice(deleted ? "网站组已删除" : "网站组未删除", deleted ? group.Name : "收藏内容可能已改变。请重新检查后再试。", !deleted);
+    }
+
+    private void GroupNotice(string title, string message, bool error = false)
+    {
+        SessionNotice.Title = title;
+        SessionNotice.Message = message;
+        SessionNotice.Severity = error ? InfoBarSeverity.Error : InfoBarSeverity.Informational;
         UiMotion.Open(SessionNotice);
     }
 
-    private async Task OpenSavedGroupAsync(IReadOnlyList<BookmarkItem> members, Func<bool> current)
+    private async Task<(int Added, int Reused)> OpenSavedGroupAsync(IReadOnlyList<BookmarkItem> members, Func<bool> current)
     {
-        for (int index = 0; index < members.Count && current(); index++)
+        TabViewItem? origin = BrowserTabView.SelectedItem as TabViewItem;
+        var blank = origin?.Content is BrowserTabControl { CanReuseBlankTab: true } fresh ? fresh : null;
+        bool foreground = blank != null || SettingsService.Instance.Data.ActivateNewBrowserTabs;
+        var existing = BrowserTabView.TabItems.OfType<TabViewItem>()
+            .GroupBy(t => BrowserAddress.PageKey.From(t.Content is BrowserTabControl b ? b.GroupMatchAddress : TabAddress(t)))
+            .ToDictionary(g => g.Key, g => new Queue<TabViewItem>(g));
+        TabViewItem? first = null;
+        int added = 0, reused = 0;
+        for (int i = 0; i < members.Count && current(); i++)
         {
-            if (CreateNewTab(select: index == 0, savedTab: members[index]) == null) return;
-            // Present the first page immediately and let lock/navigation input run between batches.
-            if (index % 8 == 0) await Task.Yield();
+            var member = members[i];
+            if (!SettingsService.IsGroupAddress(member.Url)) continue;
+            TabViewItem? item;
+            var key = BrowserAddress.PageKey.From(member.Url);
+            if (existing.TryGetValue(key, out var matches) && matches.TryDequeue(out var match) && BrowserTabView.TabItems.Contains(match))
+            {
+                item = match;
+                reused++;
+            }
+            else if (blank?.CanReuseBlankTab == true && ReferenceEquals(origin, BrowserTabView.SelectedItem))
+            {
+                blank.NavigateToText(member.Url);
+                blank = null;
+                item = origin;
+                added++;
+            }
+            else
+            {
+                item = CreateNewTab(select: foreground && first == null, savedTab: member);
+                if (item == null) break;
+                added++;
+            }
+            first ??= item;
+            if ((i + 1) % 8 == 0 && i + 1 < members.Count) await Task.Yield();
         }
+        if (current() && foreground && first != null && BrowserTabView.TabItems.Contains(first) &&
+            (ReferenceEquals(BrowserTabView.SelectedItem, origin) || ReferenceEquals(BrowserTabView.SelectedItem, first)))
+        {
+            BrowserTabView.SelectedItem = first;
+            if (blank != null && origin != null && !ReferenceEquals(first, origin) &&
+                origin.Content is BrowserTabControl { IsUnusedStartPage: true }) await CloseTabAsync(origin);
+        }
+        return (added, reused);
     }
 }

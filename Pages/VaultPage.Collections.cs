@@ -45,7 +45,7 @@ public sealed partial class VaultPage
                 CollectionSelector.ItemsSource = names;
             }
             CollectionSelector.SelectedItem = IsCollectionCurrent ? _collectionName : null;
-            CollectionSelector.Visibility = names.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            CollectionSelector.Visibility = names.Length == 0 || InExplorer ? Visibility.Collapsed : Visibility.Visible;
         }
         finally { _settingCollectionSelector = false; }
     }

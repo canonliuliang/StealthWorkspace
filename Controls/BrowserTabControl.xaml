@@ -205,6 +205,15 @@
                                                         </StackPanel>
                                                         <TextBlock Grid.Column="2" Text="已阻止" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                                     </Grid>
+                                                    <Expander Header="设备信息与跟踪防护" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                                        <StackPanel Spacing="8">
+                                                            <TextBlock x:Name="TrackerStatus" Style="{StaticResource StealthCaptionStyle}" TextWrapping="Wrap"/>
+                                                            <CheckBox x:Name="EmbeddedDevices" Content="允许本站的嵌入页面申请设备权限" Click="DeviceException_Click"/>
+                                                            <CheckBox x:Name="LocalFontAccess" Content="允许本站申请读取本机字体列表" Click="DeviceException_Click"/>
+                                                            <TextBlock Text="这两项例外仅对当前标签的本站有效。视频会议可能需要嵌入页面申请摄像头或麦克风，在线设计工具可能需要字体列表。" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}"/>
+                                                            <TextBlock Text="网站仍能看到连接 IP、浏览器语言和时区。登录账号也能关联访问；网页仍可观察画布和图形渲染结果。" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}"/>
+                                                        </StackPanel>
+                                                    </Expander>
                                                 </StackPanel>
                                             </ScrollViewer>
                                             <ScrollViewer x:Name="PanelCookie" Padding="14,10" Visibility="Collapsed" HorizontalScrollBarVisibility="Disabled">
@@ -539,8 +548,19 @@
         <Grid x:Name="BrowserBody" Grid.Row="2" SizeChanged="BrowserBody_SizeChanged">
             <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <!-- Keep native controls before WebView2's HWND provider in UIA traversal.
+                 ZIndex independently preserves the visual order of overlays. -->
+            <Border x:Name="ResourcePaneHost" Grid.Column="1" Visibility="Collapsed"
+                    BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="1,0,0,0"
+                    Background="{ThemeResource StealthSurfaceBrush}" />
+            <Grid Canvas.ZIndex="4" HorizontalAlignment="Right" Visibility="{Binding Visibility, ElementName=TopNavBar}">
+                <Grid x:Name="BookmarkBar" Visibility="Collapsed" HorizontalAlignment="Right"
+                      BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="1,0,0,0"
+                      Background="{ThemeResource StealthSurfaceBrush}">
+                    <Grid x:Name="BookmarkManagerHost" />
+                </Grid>
+            </Grid>
             <Grid x:Name="WebContentArea">
-            <Grid x:Name="BrowserHost" />
             <ProgressBar x:Name="BrowserProgressBar" VerticalAlignment="Top" Height="2" Canvas.ZIndex="10"
                          IsHitTestVisible="False" IsIndeterminate="True" Visibility="Collapsed" AutomationProperties.Name="正在加载网页" />
 
@@ -571,6 +591,7 @@
                                     <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE8B7;" FontSize="{StaticResource ToolbarIconSize}" /><TextBlock Text="下载文件夹" /></StackPanel>
                                 </Button>
                             </StackPanel>
+                            <local:WebsiteGroupShelf xmlns:local="using:StealthWorkspace.Controls" x:Name="StartSiteGroups" x:Load="False"/>
                             <TextBlock x:Name="StartMessage" Visibility="Collapsed" HorizontalAlignment="Center" Style="{StaticResource StealthCaptionStyle}" AutomationProperties.LiveSetting="Polite" />
                         </StackPanel>
                     </Grid>
@@ -609,17 +630,7 @@
                     </Button>
                 </Grid>
             </Border>
-        </Grid>
-
-            <Border x:Name="ResourcePaneHost" Grid.Column="1" Visibility="Collapsed"
-                    BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="1,0,0,0"
-                    Background="{ThemeResource StealthSurfaceBrush}" />
-            <Grid HorizontalAlignment="Right" Visibility="{Binding Visibility, ElementName=TopNavBar}">
-                <Grid x:Name="BookmarkBar" Visibility="Collapsed" HorizontalAlignment="Right"
-                      BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="1,0,0,0"
-                      Background="{ThemeResource StealthSurfaceBrush}">
-                    <Grid x:Name="BookmarkManagerHost" />
-                </Grid>
+            <Grid x:Name="BrowserHost" Canvas.ZIndex="-1" />
             </Grid>
         </Grid>
     </Grid>

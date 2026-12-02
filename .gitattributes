@@ -10,3 +10,5 @@
 *.mjs text eol=lf
 *.png binary
 *.ico binary
+licenses/*.htm binary
+licenses/*.rtf binary

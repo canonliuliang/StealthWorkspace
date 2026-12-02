@@ -53,6 +53,7 @@ public class CleanerItem : INotifyPropertyChanged
     public string IconGlyph { get; set; } = "\uE74D";
 
     public string Name { get; set; } = string.Empty;
+    public override string ToString() => Name;
 
     public string Description { get; set; } = string.Empty;
 

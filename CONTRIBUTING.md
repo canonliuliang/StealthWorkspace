@@ -10,4 +10,4 @@
 
 修改登录、站点数据或退出清理时，可用两个本地测试站点和全新测试库运行 `node tools/Test-LoginRetention.mjs <程序目录> <新的测试目录> --exercise-crash --exercise-clear-all --exercise-last-tab`，同时核对服务端登录状态与浏览器历史数据库。[场景和判定方法](docs/R161-DAILY-BROWSING.md)
 
-项目尚未选择开源许可证。公开可见不意味着任意使用、分发或再许可；在依赖、分发或贡献实质代码之前请与项目所有者确认授权。第三方组件保留各自许可证。
+提交原创贡献时，请确认你有权按本项目的 GPL-3.0-only 和 Windows 组件链接许可提供这些改动。引入第三方代码或素材时一并提供来源、适用许可和版权声明。[项目许可](LICENSE) · [链接许可](WINDOWS-LINKING-EXCEPTION.txt)

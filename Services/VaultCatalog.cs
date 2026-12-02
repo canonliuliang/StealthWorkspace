@@ -12,10 +12,14 @@ namespace StealthWorkspace.Services;
 internal sealed record CatalogSlot(string Salt, int Iterations, byte[] Body);
 internal sealed record VaultCatalog(int Version, string WebsiteAccountIdentity, CatalogSlot[] Slots, string[] Inventory, string[]? LegacyMedia = null)
 {
+    internal const int InitialVersion = 3;
+    internal const int MediaFoldersVersion = 4;
+    internal static bool Supports(int version) => version is InitialVersion or MediaFoldersVersion;
     private const int Prefix = 32; // nonce + tag + four encrypted length bytes
     private const int Frame = 28;  // nonce + tag
     private sealed record Space(List<VaultItem> Items, string RecoveryKey, string? ManagedSlot,
-        ImmutableList<BookmarkItem>? Bookmarks, ImmutableList<BookmarkFolder>? Folders, bool Migrated = false, bool UpgradeMedia = false);
+        ImmutableList<BookmarkItem>? Bookmarks, ImmutableList<BookmarkFolder>? Folders, bool Migrated = false, bool UpgradeMedia = false,
+        MediaDirectory? MediaDirectory = null);
 
     internal static string Proof(string name, long length) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(name.ToUpperInvariant() + "/" +
@@ -23,7 +27,7 @@ internal sealed record VaultCatalog(int Version, string WebsiteAccountIdentity, 
 
     internal void Validate()
     {
-        if (Version != 3 || !Guid.TryParseExact(WebsiteAccountIdentity, "N", out _) ||
+        if (!Supports(Version) || !Guid.TryParseExact(WebsiteAccountIdentity, "N", out _) ||
             Slots is not { Length: 2 } || Slots.Any(s => s == null || s.Salt?.Length != 32 ||
                 !s.Salt.All(Uri.IsHexDigit) || s.Iterations is < 10000 or > 10000000 || s.Body is not { Length: >= 4096 }) ||
             Slots[0].Body.Length != Slots[1].Body.Length || Inventory == null ||
@@ -32,7 +36,7 @@ internal sealed record VaultCatalog(int Version, string WebsiteAccountIdentity, 
             throw new InvalidDataException("保险箱目录封装无效。");
     }
 
-    internal VaultConfig LockedView() => new() { Version = 3, Envelope = this, WebsiteAccountIdentity = WebsiteAccountIdentity,
+    internal VaultConfig LockedView() => new() { Version = Version, Envelope = this, WebsiteAccountIdentity = WebsiteAccountIdentity,
         RealSaltHex = Slots[0].Salt, Iterations = Slots[0].Iterations,
         DecoySaltHex = Slots[1].Salt, DecoyIterations = Slots[1].Iterations };
 
@@ -95,6 +99,7 @@ internal sealed record VaultCatalog(int Version, string WebsiteAccountIdentity, 
         {
             config.RealHashHex = credential;
             config.Items = space.Items;
+            config.MediaDirectory = space.MediaDirectory ?? MediaDirectory.Empty;
             config.BookmarksMigrated = space.Migrated;
             config.Bookmarks = space.Bookmarks ?? [];
             config.BookmarkFolders = space.Folders ?? [];
@@ -103,6 +108,7 @@ internal sealed record VaultCatalog(int Version, string WebsiteAccountIdentity, 
             {
                 var peer = OpenSlot(1, space.ManagedSlot);
                 config.DecoyItems = peer.Items;
+                config.DecoyMediaDirectory = peer.MediaDirectory ?? MediaDirectory.Empty;
                 config.PeerNeedsMediaUpgrade = peer.UpgradeMedia;
             }
             else config.DecoySaltHex = "";
@@ -111,6 +117,7 @@ internal sealed record VaultCatalog(int Version, string WebsiteAccountIdentity, 
         {
             config.DecoyHashHex = credential;
             config.DecoyItems = space.Items;
+            config.DecoyMediaDirectory = space.MediaDirectory ?? MediaDirectory.Empty;
             config.OtherProofs = Inventory.Except(space.Items.Select(i => Proof(i.StoredFileName, i.FileSizeBytes))).ToArray();
         }
         // A restored backup can contain V1 payloads even if its catalog had no migration flag.
@@ -149,9 +156,9 @@ internal sealed record VaultCatalog(int Version, string WebsiteAccountIdentity, 
         bool secondaryOnly = config.OtherProofs != null;
         string? managed = config.DecoyHashHex.Length == 0 ? null : config.DecoyHashHex;
         var first = secondaryOnly ? previous!.Slots[0] : Seal(config.RealSaltHex, config.Iterations, 0,
-            config.RealHashHex, new(config.Items, config.RecoveryKey, managed, config.Bookmarks, config.BookmarkFolders, config.BookmarksMigrated, config.NeedsMediaUpgrade));
+            config.RealHashHex, new(config.Items, config.RecoveryKey, managed, config.Bookmarks, config.BookmarkFolders, config.BookmarksMigrated, config.NeedsMediaUpgrade, config.MediaDirectory));
         var second = managed != null ? Seal(config.DecoySaltHex, config.DecoyIterations, 1, managed,
-                new(config.DecoyItems, config.RecoveryKey, null, null, null, UpgradeMedia: secondaryOnly ? config.NeedsMediaUpgrade : config.PeerNeedsMediaUpgrade))
+                new(config.DecoyItems, config.RecoveryKey, null, null, null, UpgradeMedia: secondaryOnly ? config.NeedsMediaUpgrade : config.PeerNeedsMediaUpgrade, MediaDirectory: config.DecoyMediaDirectory))
             : new CatalogSlot(previous?.Slots[1].Salt ?? Convert.ToHexString(RandomNumberGenerator.GetBytes(16)),
                 previous?.Slots[1].Iterations ?? config.Iterations, []);
         int size = checked((Math.Max(first.Body.Length, second.Body.Length) + 4095) / 4096 * 4096);
@@ -164,7 +171,11 @@ internal sealed record VaultCatalog(int Version, string WebsiteAccountIdentity, 
             return slot with { Body = bytes };
         }
         var real = config.OtherProofs ?? config.Items.Select(i => Proof(i.StoredFileName, i.FileSizeBytes)).ToArray();
-        return new(3, identity, [Pad(first, size), Pad(second, size)],
+        // RC2.1.1 opens only envelope v3. Once folder metadata exists it must
+        // refuse the whole vault instead of dropping unknown fields on write.
+        int version = previous?.Version == MediaFoldersVersion || config.MediaDirectory.Folders.Count != 0 ||
+            config.DecoyMediaDirectory.Folders.Count != 0 ? MediaFoldersVersion : InitialVersion;
+        return new(version, identity, [Pad(first, size), Pad(second, size)],
             real.Concat(config.DecoyItems.Select(i => Proof(i.StoredFileName, i.FileSizeBytes))).Order(StringComparer.Ordinal).ToArray(),
             secondaryOnly && previous!.LegacyMedia is { Length: > 0 } pending
                 ? pending.Intersect(real, StringComparer.Ordinal).ToArray() : null);

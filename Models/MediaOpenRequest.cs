@@ -4,6 +4,8 @@ public sealed record VaultViewState(string Search, int FilterIndex, string? Sele
 {
     internal string? CollectionName { get; init; }
     internal long CollectionEpoch { get; init; }
+    internal bool FolderView { get; init; }
+    internal string? MediaFolderId { get; init; }
 }
 
 public sealed record MediaOpenRequest(VaultItem Item, IReadOnlyList<VaultItem> Items, VaultViewState? ReturnState);

@@ -84,13 +84,25 @@ try {
     $null = Run @{action='addBookmark';name='同名文章';url='https://fixture.invalid/other';parent='Root'}
     $matches = (Run @{action='list';query='同名文章'}).items
     Check 'duplicate titles have separate IDs and URL metadata' ($matches.Count -eq 2 -and $matches[0].id -cne $matches[1].id)
+    if (Get-Command winapp -ErrorAction SilentlyContinue) {
+        $inspection = & winapp ui inspect Rows -a $proc.Id --type List --depth 3 --json | Out-String
+        if ($LASTEXITCODE) { throw 'WinApp CLI could not inspect the native bookmark list.' }
+        [IO.File]::WriteAllText((Join-Path $dir 'winapp-bookmarks.json'), $inspection)
+        Check 'independent WinApp inspector sees both native rows' ($inspection.Contains($matches[0].id) -and $inspection.Contains($matches[1].id))
+    }
     $link = $matches | Where-Object url -ceq $url
     $null = Run @{action='edit';id=$link.id;name='已整理';parent='Root'}
     $moved = (Run @{action='list';query='已整理'}).items[0]
     Check 'moved entry retains its address' ($moved.url -ceq $url)
     $null = Run @{action='list';query='待读'}
-    Check 'move emptied the original folder' ((Run @{action='enter';id=$folder.id}).items.Count -eq 0)
+    $empty = Run @{action='enter';id=$folder.id}
+    Check 'empty folder distinguished from empty library' ($empty.items.Count -eq 0 -and $empty.emptyReason -ceq 'empty_folder' -and $empty.libraryTotal -eq 3)
+    $full = Run @{action='inventory'}
+    Check 'inventory sees all folders and links from inside an empty folder' ($full.total -eq 3 -and $url -cin $full.items.url)
     Check 'parent navigation returns to root' ((Run @{action='up'}).folder -ceq 'Root')
+    (Element 'AllLevels').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Check 'up exits the all-level view at the root' ((Run @{action='up'}).scope -ceq 'folder')
+    Check 'search reports its scope explicitly' ((Run @{action='list';query='已整理'}).scope -ceq 'search')
     Run @{action='open';url='file:///C:/'} 'invalid_request'
     $null = Run @{action='open';url=$url}
     $null = Await { $server.Pending() } 'HTTP navigation'
@@ -104,10 +116,14 @@ try {
         $stream.Write($bytes,0,$bytes.Length)
         Check 'WebView requested the submitted HTTP path' ($requestLine -clike 'GET /agent-read HTTP/*')
     } finally { $socket.Dispose() }
+    $title = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Agent fixture')
+    $tabType = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::TabItem)
+    $null = Await { $window.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($title, $tabType)) } 'native tab title after HTTP response'
+    Check 'native collection remains readable alongside the loaded WebView' ((Run @{action='inventory'}).total -eq 3)
     $null = Run @{action='lock'}
     Run @{action='edit';id=$moved.id;name='stale'} 'locked'
     $null = Run @{action='unlock';password=$decoy}
-    Check 'decoy cannot list primary bookmarks' ((Run @{action='list'}).items.Count -eq 0)
+    Check 'decoy cannot list primary bookmarks' ((Run @{action='inventory'}).emptyReason -ceq 'empty_library')
     $null = Run @{action='createFolder';name='临时条目'}
     $null = Run @{action='lock'}
     $null = Run @{action='unlock';password=$master}
@@ -131,6 +147,8 @@ try {
     $contents = Run @{action='enter';id=$lastFolder.id}
     Add-Content -LiteralPath $checks -Value ("target={0}, count={1}, entries={2}, expected={3}" -f $lastFolder.label,$contents.total,($contents.items | ConvertTo-Json -Compress),$url)
     Check 'unrealized destination accepts a move' ($contents.items.Count -eq 1 -and $contents.items[0].url -ceq $url)
+    $full = Run @{action='inventory'}
+    Check 'one call enumerates virtualized mixed-depth collection' ($full.total -eq 31 -and @($full.items | Where-Object url -ceq $url).Count -eq 1)
     Check 'bookmark row can open using browser preferences' ((Run @{action='openBookmark';id=$contents.items[0].id}).submitted)
     $client = [Diagnostics.ProcessStartInfo]::new((Get-Command pwsh -CommandType Application | Select-Object -First 1).Source)
     $client.UseShellExecute = $false
@@ -142,8 +160,23 @@ try {
     $jsonProcess.StandardInput.Close()
     $jsonReply = $jsonProcess.StandardOutput.ReadToEnd() | ConvertFrom-Json
     $jsonProcess.WaitForExit()
-    Check 'UTF-8 redirected input and output' ($jsonProcess.ExitCode -eq 0 -and $jsonReply.result.items[0].label.Contains('已整理'))
+    $stdinMatches = $jsonProcess.ExitCode -eq 0 -and $jsonReply.ok -and $jsonReply.result.items.Count -eq 1 -and
+        $jsonReply.result.items[0].id -ceq $contents.items[0].id -and $jsonReply.result.items[0].label.Contains('已整理')
+    if (!$stdinMatches) {
+        Add-Content -LiteralPath $checks -Value ("fixture stdin reply: " + ($jsonReply | ConvertTo-Json -Depth 5 -Compress))
+        Add-Content -LiteralPath $checks -Value ("expected native link ID: " + $contents.items[0].id)
+        foreach ($id in 'ManageBarBookmarks','BrowserAddressInput','CloseRail','Rows','Location','Count','AllLevels','Filter') {
+            $item = Element $id
+            if ($item) { Add-Content -LiteralPath $checks -Value ("fixture {0}: name={1}, status={2}, offscreen={3}" -f $id,$item.Current.Name,$item.Current.ItemStatus,$item.Current.IsOffscreen) }
+        }
+    }
+    Check 'UTF-8 redirected input and output after bookmark navigation' $stdinMatches
     $jsonProcess.Dispose()
+    if (Get-Command winapp -ErrorAction SilentlyContinue) {
+        $loadedInspection = & winapp ui inspect Rows -a $proc.Id --type List --depth 3 --json | Out-String
+        [IO.File]::WriteAllText((Join-Path $dir 'winapp-after-navigation.json'), $loadedInspection)
+        Check 'independent inspector sees a native bookmark while the second request is pending' ($LASTEXITCODE -eq 0 -and $loadedInspection.Contains($contents.items[0].id))
+    }
     $null = Run @{action='lock'}
 } finally {
     $server.Stop()

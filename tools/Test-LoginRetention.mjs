@@ -233,6 +233,11 @@ async function requireHistory(evidence, stage, expectation = 'clean', attempts =
 async function run(phase) {
   currentPhase = phase;
   const evidence = path.join(output, phase + '.txt');
+  async function confirmHistoryCheck() {
+    const staging = evidence + '.checked-writing';
+    await fs.writeFile(staging, runId, { flag: 'wx' });
+    await fs.rename(staging, evidence + '.checked');
+  }
   const child = spawn(executable, ['--ui-smoke', evidence, '--data-root', roots[phase === 'other' ? 'other' : 'main'],
     '--login-retention-test', phase, '--login-test-id', runId, '--login-test-port', String(port),
     ...(phase === 'lasttab' && retiredEnvironment ? ['--login-retired-environment'] : []),
@@ -248,7 +253,7 @@ async function run(phase) {
         try { locked = await fs.readFile(evidence + '.locked', 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
         if (locked === runId) {
           await requireHistory(evidence, 'locked before unlock');
-          await fs.writeFile(evidence + '.checked', runId, { flag: 'wx' });
+          await confirmHistoryCheck();
           complete = true;
         }
       }
@@ -263,7 +268,7 @@ async function run(phase) {
           } else {
             if (phase === 'lasttab') await requireHistory(evidence, 'before closing the last website', 'live', 120);
             else await requireHistory(evidence, 'after recovery, before orderly shutdown', 'recovered', 120);
-            await fs.writeFile(evidence + '.checked', runId, { flag: 'wx' });
+            await confirmHistoryCheck();
             complete = true;
           }
         }

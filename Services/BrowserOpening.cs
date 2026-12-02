@@ -1,6 +1,6 @@
 namespace StealthWorkspace.Services;
 
-internal enum BrowserTarget { Current, BackgroundTab, ForegroundTab, Window }
+internal enum BrowserTarget { Current, BackgroundTab, ForegroundTab, Window, BookmarkDefault }
 
 internal static class BrowserOpening
 {

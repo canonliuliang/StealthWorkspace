@@ -11,7 +11,7 @@
 <header><div class="shell bar"><a class="brand" href="./"><img alt="" src="assets/app-icon.svg" width="32" height="32">Stealth</a><nav aria-label="主导航">{{filmNav}}<a class="extra" href="#changes">更新</a><a class="nav-download" href="#download">下载</a></nav></div></header>
 <main id="main">
 <section class="intro"><div class="shell intro-grid">
-<div class="copy"><p class="eyebrow">Windows 11 私密浏览器</p><h1>从网页选图，<br>存进加密库。</h1><p class="lede">边浏览边挑选图片，将原图或页面提供的版本加密保存到本机收藏集。</p><div class="actions"><a class="primary" href="#download">下载 Windows 版</a>{{filmLink}}</div><p class="version">{{version}} <span aria-hidden="true">·</span> x64 / ARM64</p></div>
+<div class="copy"><p class="eyebrow">Windows 11 私密浏览器</p><h1>{{headline}}</h1><p class="lede">{{introduction}}</p><div class="actions"><a class="primary" href="#download">下载 Windows 版</a>{{filmLink}}</div><p class="version">{{version}} <span aria-hidden="true">·</span> x64 / ARM64</p></div>
 <figure class="product-shot">
   <picture>
     <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="release/rc100-preview-dark-detail.webp" width="780" height="624">
@@ -28,7 +28,7 @@
 </div></section>
 <section id="download" class="shell block"><div class="heading"><h2>下载 Windows 版</h2><p>{{version}} · <time datetime="{{dateTime}}">{{date}}</time></p></div>
 <div class="downloads">{{downloads}}</div>
-<details class="verify"><summary>如何选择版本与校验文件</summary><p>打开 Windows 设置中的「系统」，在「系统信息」里查看系统类型。Intel 或 AMD 的 64 位电脑选 x64，基于 ARM 的电脑选 ARM64。下载后完整解压 ZIP，再打开 StealthWorkspace.exe。</p><dl>{{hashes}}</dl><p><a href="{{checksums}}">下载 SHA-256 清单</a> · <a href="{{install}}">安装与升级指南</a></p></details></section>
+<div class="source-links">{{sourceLinks}}</div><details class="verify"><summary>如何选择版本与校验文件</summary><p>打开 Windows 设置中的「系统」，在「系统信息」里查看系统类型。Intel 或 AMD 的 64 位电脑选 x64，基于 ARM 的电脑选 ARM64。下载后完整解压 ZIP，再打开 StealthWorkspace.exe。</p><dl>{{hashes}}</dl><p><a href="{{checksums}}">下载 SHA-256 清单</a> · <a href="{{install}}">安装与升级指南</a></p></details></section>
 <section class="shell collection" id="collection" aria-labelledby="collection-title">
   <div class="collection-copy">
     <h2 id="collection-title">把这批图片存成一个收藏集</h2>

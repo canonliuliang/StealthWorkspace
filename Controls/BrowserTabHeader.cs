@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Automation;
 
 namespace StealthWorkspace.Controls;
 
@@ -30,6 +31,13 @@ internal static class BrowserTabHeader
     // template states on this item only when its interaction state changes.
     internal static void Configure(TabViewItem tab)
     {
+        AutomationProperties.SetAutomationId(tab, "BrowserTab." + Guid.NewGuid().ToString("N"));
+        AutomationProperties.SetName(tab, tab.Header?.ToString() ?? "新标签页");
+        tab.RegisterPropertyChangedCallback(TabViewItem.HeaderProperty, static (element, _) =>
+        {
+            var item = (TabViewItem)element;
+            AutomationProperties.SetName(item, item.Header?.ToString() ?? "新标签页");
+        });
         bool pointerInside = false;
         void Refresh()
         {

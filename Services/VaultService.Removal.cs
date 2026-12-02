@@ -211,6 +211,7 @@ public partial class VaultService
                 if (clearSlot)
                 {
                     candidate.DecoySaltHex = candidate.DecoyHashHex = "";
+                    candidate.DecoyMediaDirectory = Models.MediaDirectory.Empty;
                     candidate.DecoyIterations = 0;
                 }
                 try { SaveConfigOrThrow(candidate); }

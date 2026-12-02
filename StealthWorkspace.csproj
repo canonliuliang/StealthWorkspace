@@ -35,6 +35,7 @@
     <Content Include="Assets\AppIcon.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\AppIcon.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="tools\StealthAgent.ps1" Link="StealthAgent.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="LICENSE;WINDOWS-LINKING-EXCEPTION.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="docs\AGENT-ACCESS.md" Link="AGENT-ACCESS.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Manifest Include="$(ApplicationManifest)" />
   </ItemGroup>
@@ -61,6 +62,10 @@
     <PublishReadyToRun Condition="'$(Configuration)' == 'Release' or '$(Configuration)' == 'CoreValidation'">true</PublishReadyToRun>
     <PublishTrimmed>False</PublishTrimmed>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Windows SDK redistributables must remain identical to the vendor binaries. -->
+    <PublishReadyToRunExclude Include="Microsoft.Windows.SDK.NET.dll;WinRT.Runtime.dll" />
+  </ItemGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'CoreValidation'">
     <StartupObject>StealthWorkspace.Services.SelfTest</StartupObject>
     <DefineConstants>$(DefineConstants);CORE_VALIDATION</DefineConstants>

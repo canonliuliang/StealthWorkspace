@@ -169,6 +169,13 @@ public static partial class BrowserProfileManager
 
     private static IEnumerable<string> EnumerateProfileRoots()
     {
+        // Keep a diagnostic decoy's disposable profiles and stale-profile scan
+        // inside the same isolated workspace as the personal-space fixture.
+        if (SmokeTest.Enabled && AppPaths.HasDataRootOverride)
+        {
+            yield return Path.Combine(AppPaths.EnsureDataRoot(), "BrowserSessions");
+            yield break;
+        }
         // Browser cache/database IO should stay on the local disk even when the
         // executable, vault, or TEMP folder is redirected to a shared drive.
         string? local = null;

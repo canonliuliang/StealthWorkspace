@@ -8,6 +8,7 @@ namespace StealthWorkspace.Controls;
 public sealed partial class BrowserTabControl
 {
     internal Func<BookmarkManager>? SharedBookmarkRail { get; set; }
+    internal Func<string?, bool, Task>? GroupActionRequested { get; set; }
     private BookmarkLibrary? _barSnapshot;
     private SettingsService.BookmarkSession? _railSession;
     private BookmarkManager? _railManager;
@@ -31,6 +32,12 @@ public sealed partial class BrowserTabControl
     {
         if (_isDisposed || !_isSelected || !IsLoaded || BookmarkManagerHost == null) return;
         var settings = SettingsService.Instance;
+        if (StartSiteGroups == null && settings.PersonalBookmarkSession != null && GroupActionRequested != null &&
+            StartSurface.Visibility == Visibility.Visible && ReservedInitialUrl == null && _lastRequestedUrl == null && !_isInitializing)
+        {
+            if (FindName(nameof(StartSiteGroups)) is WebsiteGroupShelf shelf)
+                shelf.Requested += (id, edit) => { if (!_isDisposed && IsForegroundTab) _ = GroupActionRequested?.Invoke(id, edit); };
+        }
         var session = settings.ActiveBookmarkSession;
         if (!ReferenceEquals(_railSession, session))
         {
@@ -43,6 +50,7 @@ public sealed partial class BrowserTabControl
         var library = settings.GetBookmarkLibrary();
         bool changed = !Equals(_barSnapshot, library);
         bool expanded = session.RailExpanded == true;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(ManageBarBookmarks, expanded ? "expanded" : "collapsed");
         if (expanded && _resourcePane != null) CloseResourcePane();
         BookmarkBar.Width = Math.Min(ActualWidth, Math.Clamp(ActualWidth * 0.26, 264, 300));
         UiMotion.SetOverlayVisible(BookmarkBar, expanded, MotionCue.Drawer);

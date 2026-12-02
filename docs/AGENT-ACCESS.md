@@ -1,5 +1,13 @@
 # Stealth 本机无障碍接口 v1
 
+RC3.0.0 增加 `inventory`。需要知道「保险箱里有哪些收藏」时，解锁后直接发送 `{"action":"inventory"}`。它会打开原生收藏面板，遍历所有层级和虚拟化分页，返回当前空间的链接和文件夹，并恢复原来的视图范围和搜索词。收藏中途变化会返回 `collection_changed`，此时可重新读取。该操作随条目数增加而耗时，交互式浏览可以继续使用分页的 `list`。
+
+`list` 读取当前文件夹或筛选结果。`total` 是当前视图条目数，`libraryTotal` 是本空间的链接与文件夹总数，`emptyReason` 分别以 `empty_folder`、`no_matches` 和 `empty_library` 表示空目录、搜索无匹配和整库为空。锁页和未加载的界面不返回成功的空清单。没有本机工具执行能力的聊天客户端需要使用 Windows 上的工具桥接。
+
+用 Windows 原生 UIA 客户端时，`AllLevels` 采用 Toggle 模式，`Rows` 中的条目采用 ListItem 类型，`Count` 在列表更新时发送礼貌通知。标签通过 `BrowserTab.<会话内标识>` 和 SelectionItem 模式定位，名称与网页标题同步。网页与宿主控件分属不同 UIA 提供程序。[Microsoft UIA 虚拟化说明](https://learn.microsoft.com/windows/win32/winauto/uiauto-implementingitemcontainer)
+
+用外部 UIA 客户端复现过一种具体故障。打开网页后，客户端能读到收藏按钮的展开状态，却可能枚举不到同级的原生收藏面板。RC3.0.0 调整了 WebView2 与宿主面板的 UIA 枚举顺序。开发者可用 `tools/Test-AgentAccess.ps1` 在隔离空间复测网页加载前后、同名条目、嵌套目录及锁定后的访问。某次远端 Agent 报空的具体原因仍需结合当时的请求和返回值判断。
+
 从 RC2.1.0 开始，Windows 读屏器、桌面自动化工具和具有本机工具执行能力的 Agent 可以操作 Stealth 的锁页、地址栏与收藏夹。程序使用 Windows UI Automation（UIA）公开原生控件。安装目录中的 `StealthAgent.ps1` 将常用操作封装为 JSON 请求，支持已运行的 Stealth 主窗口。
 
 ## 接入一个桌面 Agent

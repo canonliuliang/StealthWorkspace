@@ -14,6 +14,8 @@
                  control templates, keyboard focus and system contrast stay intact. -->
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="WorkspaceMarkPlateBrush" Color="#152622" />
+                    <SolidColorBrush x:Key="WorkspaceMarkInkBrush" Color="#91E5CD" />
                     <SolidColorBrush x:Key="StealthCanvasBrush" Color="#F3F6F5" />
                     <SolidColorBrush x:Key="StealthSurfaceBrush" Color="#FAFCFB" />
                     <SolidColorBrush x:Key="StealthBrandBrush" Color="#096F59" />
@@ -34,6 +36,8 @@
                     <SolidColorBrush x:Key="TextOnAccentFillColorDisabledBrush" Color="#FFFFFF" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="WorkspaceMarkPlateBrush" Color="#91E5CD" />
+                    <SolidColorBrush x:Key="WorkspaceMarkInkBrush" Color="#152622" />
                     <SolidColorBrush x:Key="StealthCanvasBrush" Color="#111918" />
                     <SolidColorBrush x:Key="StealthSurfaceBrush" Color="#17211F" />
                     <SolidColorBrush x:Key="StealthBrandBrush" Color="#78DCC5" />
@@ -54,6 +58,8 @@
                     <SolidColorBrush x:Key="TextOnAccentFillColorDisabledBrush" Color="#102820" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="WorkspaceMarkPlateBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="WorkspaceMarkInkBrush" Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="StealthCanvasBrush" Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="StealthSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="StealthBrandBrush" Color="{ThemeResource SystemColorHighlightColor}" />
@@ -86,9 +92,9 @@
             <!-- The original aperture artwork shares geometry across the lock, browser and About surfaces. -->
             <ControlTemplate x:Key="WorkspaceBrandTemplate" TargetType="ContentControl">
                 <Viewbox>
-                    <Border Width="56" Height="56" CornerRadius="14" Background="{ThemeResource StealthBrandBrush}">
+                    <Border Width="56" Height="56" CornerRadius="14" Background="{ThemeResource WorkspaceMarkPlateBrush}">
                         <Path Width="29" Height="34" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
-                              Fill="{ThemeResource StealthOnBrandBrush}"
+                              Fill="{ThemeResource WorkspaceMarkInkBrush}"
                               Data="M320 224H704Q752 224 752 272V368H416V480H272V272Q272 224 320 224Z M704 800H320Q272 800 272 752V656H608V544H752V752Q752 800 704 800Z"/>
                     </Border>
                 </Viewbox>
@@ -98,7 +104,12 @@
             </Style>
             <Style x:Key="StealthPageTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}">
                 <Setter Property="FontSize" Value="28" />
-                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="AutomationProperties.HeadingLevel" Value="Level1" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <Style x:Key="StealthSectionTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+                <Setter Property="FontSize" Value="16" />
+                <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
                 <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
             <Style x:Key="StealthCaptionStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">

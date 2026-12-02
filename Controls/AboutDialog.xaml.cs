@@ -96,10 +96,16 @@ public sealed partial class AboutDialog : ContentDialog
                 });
             }
         }
-        if (AboutInfo.EmbeddedLicense().Length > 0) _documents.Add(new("AngleSharp · MIT", null));
         // Installer-owned license files are the only local documents this lock-screen view can open.
         try
         {
+            foreach (var (fileName, label) in new[] { ("LICENSE", "Stealth · GPL-3.0-only"), ("WINDOWS-LINKING-EXCEPTION.txt", "Windows 组件链接许可") })
+            {
+                var file = new FileInfo(Path.Combine(AppContext.BaseDirectory, fileName));
+                if (file.Exists && !file.Attributes.HasFlag(FileAttributes.ReparsePoint) && file.Length is > 0 and <= 4 * 1024 * 1024)
+                    _documents.Add(new(label, file.FullName));
+            }
+            if (AboutInfo.EmbeddedLicense().Length > 0) _documents.Add(new("AngleSharp · MIT", null));
             var root = new DirectoryInfo(Path.Combine(AppContext.BaseDirectory, "licenses"));
             if (root.Exists && !root.Attributes.HasFlag(FileAttributes.ReparsePoint))
             {
@@ -120,8 +126,9 @@ public sealed partial class AboutDialog : ContentDialog
     private static bool IsLicenseFile(FileInfo file)
     {
         string stem = Path.GetFileNameWithoutExtension(file.Name);
-        return (file.Extension.Equals(".txt", StringComparison.OrdinalIgnoreCase) || file.Extension.Equals(".md", StringComparison.OrdinalIgnoreCase)) &&
+        return (file.Extension.Length == 0 || file.Extension.Equals(".txt", StringComparison.OrdinalIgnoreCase) || file.Extension.Equals(".md", StringComparison.OrdinalIgnoreCase)) &&
             (stem.Equals("license", StringComparison.OrdinalIgnoreCase) || stem.Equals("notice", StringComparison.OrdinalIgnoreCase) ||
+             stem.Equals("sdk_license", StringComparison.OrdinalIgnoreCase) ||
              stem.Equals("third-party-notices", StringComparison.OrdinalIgnoreCase)) && file.Length is > 0 and <= 4 * 1024 * 1024;
     }
 

@@ -4,7 +4,8 @@ Stealth uses third-party components under their respective licenses and notices.
 
 | Component | Project / license information |
 | --- | --- |
-| .NET runtime | https://github.com/dotnet/runtime/blob/main/LICENSE.TXT and https://github.com/dotnet/runtime/blob/main/THIRD-PARTY-NOTICES.TXT |
+| .NET runtime | [MIT license and third-party notices](https://github.com/dotnet/runtime). Windows coreclr.dll and Microsoft.DiaSymReader.Native for the target architecture use the [Microsoft .NET Library License](licenses/Microsoft-DotNet-Library-License.htm). [Microsoft's per-file inventory](https://github.com/dotnet/core/blob/main/license-information-windows.md) |
+| Microsoft.Windows.SDK.NET.Ref 10.0.26100.57 | Microsoft.Windows.SDK.NET.dll and WinRT.Runtime.dll are Windows SDK redistributables. [Vendor license](licenses/Microsoft-Windows-SDK-License.rtf) · [Microsoft redistribution list](https://learn.microsoft.com/legal/windows-sdk/redist#microsoftwindowssdknetref) |
 | Windows App SDK / WinUI | https://github.com/microsoft/WindowsAppSDK and https://github.com/microsoft/microsoft-ui-xaml |
 | Windows SDK and build tools | Microsoft license terms supplied with the NuGet packages |
 | Microsoft Edge WebView2 | https://developer.microsoft.com/microsoft-edge/webview2/ |
@@ -12,6 +13,17 @@ Stealth uses third-party components under their respective licenses and notices.
 | System.Security.Cryptography.ProtectedData | https://github.com/dotnet/runtime |
 
 WebView2 Evergreen Runtime is installed and serviced separately by Microsoft; it is not embedded in the portable ZIP. System codecs remain Windows components. The original Stealth icon's provenance is recorded in `Assets/AppIcon.README.md` in the source repository.
+
+## Distribution with Stealth
+
+Original Stealth code is GPL-3.0-only with the additional Windows linking
+permission in WINDOWS-LINKING-EXCEPTION.txt. The Windows App SDK NuGet
+redistributables and Windows ML binaries remain under Microsoft terms. The
+WebView2 SDK package at 1.0.3719.77 includes a three-clause BSD notice.
+Evergreen is a separate Microsoft product. AngleSharp and the MIT-licensed .NET
+components retain their MIT notices. The package's licenses directory includes
+the corresponding vendor notices. GitHub and Windows marks on the project
+website retain their owners' rights; see website/BRAND-ASSETS.md.
 
 ## AngleSharp license
 

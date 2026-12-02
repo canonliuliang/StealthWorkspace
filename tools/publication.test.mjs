@@ -2,7 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { observe, publishedChangelog, releaseSnapshot, requireApproval } from './publication.mjs';
-import { makePublicRelease } from './public-pages.mjs';
+import { makePublicRelease, sourceLinks } from './public-pages.mjs';
+
+test('GPL downloads point to source and licensing at the binary commit', () => {
+  const commit = 'a'.repeat(40);
+  const links = sourceLinks({version:'RC3.0.0', commit});
+  assert.ok(links.includes('/archive/' + commit + '.zip'));
+  assert.ok(links.includes('/blob/' + commit + '/docs/LICENSING.md'));
+  assert.equal(sourceLinks({version:'RC2.1.1', commit}), '');
+});
 
 const version = 'RC1.0.100', commit = '3'.repeat(40);
 const repo = 'https://github.com/canonliuliang/StealthWorkspace';

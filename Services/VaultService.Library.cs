@@ -55,6 +55,7 @@ public partial class VaultService
     private async Task CommitSnapshotAsync(VaultConfig candidate, long epoch, CancellationToken token, Action? publishEdits = null, Func<bool>? stillCurrent = null)
     {
         string temp = _configPath + ".tmp";
+        string? upgradedFallback = null;
         // The mutation lease orders writers. Only the final rename and the in-memory
         // publication need to exclude Lock(); directory encryption and I/O run on a worker.
         try
@@ -64,6 +65,13 @@ public partial class VaultService
                 token.ThrowIfCancellationRequested();
                 var packed = VaultCatalog.Pack(candidate, WebsiteIdentityFor(candidate));
                 WriteCatalogTemp(temp, ProtectCatalog(packed));
+                if (candidate.Envelope is { Version: VaultCatalog.InitialVersion } previous && packed.Version == VaultCatalog.MediaFoldersVersion)
+                {
+                    // Preserve the last committed slots byte for byte. Mark their envelope
+                    // too, so an older client cannot use .bak while the primary is busy.
+                    upgradedFallback = _configBackupPath + ".upgrade.tmp";
+                    WriteCatalogTemp(upgradedFallback, ProtectCatalog(previous with { Version = packed.Version }));
+                }
                 return packed;
             }, token).ConfigureAwait(false);
             for (int attempt = 0; ; attempt++)
@@ -73,7 +81,7 @@ public partial class VaultService
                     token.ThrowIfCancellationRequested();
                     RequireUnlockEpoch(epoch);
                     if (stillCurrent?.Invoke() == false) throw new OperationCanceledException("收藏会话已结束。");
-                    if (TryPublishSnapshot(temp, attempt))
+                    if (TryPublishSnapshot(temp, attempt, upgradedFallback))
                     {
                         publishEdits?.Invoke();
                         candidate.Envelope = envelope;
@@ -85,12 +93,27 @@ public partial class VaultService
                 await Task.Delay(25 << attempt, token).ConfigureAwait(false);
             }
         }
-        finally { TryDelete(temp); }
+        finally
+        {
+            TryDelete(temp);
+            if (upgradedFallback != null) TryDelete(upgradedFallback);
+        }
     }
 
-    private bool TryPublishSnapshot(string temp, int attempt)
+    private bool TryPublishSnapshot(string temp, int attempt, string? upgradedFallback)
     {
-        try { PublishCatalog(temp); return true; }
+        try
+        {
+            if (upgradedFallback == null) PublishCatalog(temp);
+            else
+            {
+                // The rename of the primary is the commit point. If it is interrupted
+                // before then, the previous primary and previous-generation backup agree.
+                if (File.Exists(upgradedFallback)) File.Move(upgradedFallback, _configBackupPath, overwrite: true);
+                File.Move(temp, _configPath, overwrite: true);
+            }
+            return true;
+        }
         // A reader can briefly prevent deleting the primary or the previous backup.
         // ReplaceFileW leaves both original names intact after these errors.
         catch (IOException ex) when (attempt < 5 &&
@@ -103,10 +126,11 @@ public partial class VaultService
     internal sealed record BatchImportResult(int Imported, int OriginalsRetained, List<(string Path, Exception Error)> Failures);
 
     internal async Task<BatchImportResult> ImportBatchAsync(IReadOnlyList<string> paths, bool shred,
-        IProgress<(int Index, double Fraction)>? progress, CancellationToken token)
+        IProgress<(int Index, double Fraction)>? progress, CancellationToken token, string? mediaFolderId = null)
     {
         long epoch = CaptureUnlockEpoch();
         using var lease = await EnterMutationAsync(token).ConfigureAwait(false);
+        lock (_sync) RequireMediaFolder(mediaFolderId, epoch);
         var staged = new List<VaultItem>();
         var originals = new List<(string Path, SafeShred.FileIdentity Identity, VaultItem Item)>();
         var failures = new List<(string, Exception)>();
@@ -129,6 +153,7 @@ public partial class VaultService
                     var (item, _) = await ImportStreamCoreAsync(input, Path.GetFileName(full), epoch,
                         new InlineProgress(fraction => progress?.Report((index, fraction))), token, staged: staged).ConfigureAwait(false);
                     if (shred) originals.Add((full, identity, item));
+                    item.MediaFolderId = mediaFolderId;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -185,6 +210,7 @@ public partial class VaultService
         VaultConfig candidate;
         List<VaultItem> current;
         bool decoy;
+        DateTime modified = DateTime.UtcNow;
         lock (_sync)
         {
             token.ThrowIfCancellationRequested();
@@ -196,6 +222,7 @@ public partial class VaultService
             current = CurrentItemListLocked(decoy);
             var renamed = item.CopyForCatalog();
             renamed.OriginalFileName = name;
+            renamed.ModifiedUtc = modified;
             var items = current.Select(value => ReferenceEquals(value, item) ? renamed : value).ToList();
             candidate = _config!.Snapshot();
             if (decoy) candidate.DecoyItems = items; else candidate.Items = items;
@@ -203,6 +230,7 @@ public partial class VaultService
         await CommitSnapshotAsync(candidate, epoch, token, () =>
         {
             item.OriginalFileName = name;
+            item.ModifiedUtc = modified;
             if (decoy) candidate.DecoyItems = current; else candidate.Items = current;
         }).ConfigureAwait(false);
         OnUiContext(item.NotifyNameChanged);

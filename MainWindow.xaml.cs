@@ -337,6 +337,21 @@ public sealed partial class MainWindow : Window
 
             if (SmokeTest.ExperienceTest)
             {
+                if (arguments.Contains("--media-folder-audit"))
+                {
+                    NavigateToVault();
+                    var page = (VaultPage)NavFrame.Content;
+                    await page.CheckMediaExplorerAsync();
+                    for (int i = 0; i < 120 && NavFrame.Content is not PlayerPage { IsImageReady: true }; i++) await Task.Delay(50);
+                    if (NavFrame.Content is not PlayerPage { IsImageReady: true }) throw new InvalidOperationException("Folder image preview did not decode.");
+                    ReturnToVault(page.ExplorerAuditReturnState);
+                    for (int i = 0; i < 80 && NavFrame.Content is not VaultPage { IsLoaded: true }; i++) await Task.Delay(40);
+                    if (NavFrame.Content is not VaultPage restored || restored.CaptureViewState() is not { FolderView: true, MediaFolderId.Length: > 0 } ||
+                        restored.DisplayedItems.Count() != 2) throw new InvalidOperationException("Image preview lost folder navigation.");
+                    SmokeTest.Report("folder audit: folder queue and selection restored after image preview");
+                    SmokeTest.Report("experience complete");
+                    return;
+                }
                 NavigateToPage(typeof(BrowserPage), null, "browser", force: true);
                 await Task.Delay(400);
                 if (NavFrame.Content is not BrowserPage experienceBrowser || experienceBrowser.SmokeSelectedTab is not { } experienceTab)

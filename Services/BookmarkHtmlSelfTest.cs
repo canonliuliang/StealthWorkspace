@@ -202,6 +202,18 @@ internal static class BookmarkHtmlSelfTest
         bool rejected = !groupSettings.SaveTabGroup(groupSession, "research", tabs) &&
             !groupSettings.SaveTabGroup(groupSession, "private", [tabs[0], new() { Url = "https://u:p@example.test" }]) &&
             groupSettings.GetBookmarkLibrary().Folders.Count == 1;
+        var groupSnapshot = groupSettings.GetBookmarkLibrary();
+        var liveGroup = groupSnapshot.Folders.Single();
+        var liveMembers = groupSnapshot.Children(liveGroup.Id).OfType<BookmarkItem>().ToArray();
+        BookmarkItem[] reordered = [liveMembers[2], liveMembers[0], new() { Title = "Added", Url = "https://extra.test/" }];
+        bool updatedGroup = groupSettings.SaveTabGroup(groupSession, "Workspace", reordered, liveGroup, liveMembers);
+        var diskGroup = SelfTest.OpenFixtureSettings(Path.Combine(root, "saved-tab-groups"), null).GetBookmarkLibrary();
+        var changedGroup = diskGroup.Folders.Single();
+        report(updatedGroup && changedGroup.Id == liveGroup.Id && changedGroup.Name == "Workspace" &&
+            diskGroup.Children(changedGroup.Id).OfType<BookmarkItem>().Select(x => (x.Url, x.Title, x.CreatedAt))
+                .SequenceEqual(reordered.Select(x => (x.Url, x.Title, x.CreatedAt))) &&
+            !groupSettings.SaveTabGroup(groupSession, "Lost update", tabs, liveGroup, liveMembers),
+            "Website group atomic edit preserves identity, order and creation dates and rejects stale edits", "");
         groupSettings.SetBookmarkWorkspace(true);
         report(rejected && groupSettings.GetBookmarkLibrary().Folders.Count == 0 &&
             !groupSettings.SaveTabGroup(groupSession, "late", tabs) &&

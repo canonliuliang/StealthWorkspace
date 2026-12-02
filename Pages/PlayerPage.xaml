@@ -122,7 +122,7 @@
                     <Border Background="{ThemeResource StealthBrandSubtleBrush}" Width="64" Height="64" CornerRadius="{StaticResource OverlayCornerRadius}" HorizontalAlignment="Center">
                         <FontIcon Glyph="&#xE768;" FontSize="28" Foreground="{ThemeResource StealthBrandBrush}" />
                     </Border>
-                    <TextBlock Text="选择一份媒体开始" FontSize="24" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
+                    <TextBlock Text="选择一份媒体开始" Style="{StaticResource StealthPageTitleStyle}" TextAlignment="Center" />
                     <TextBlock Text="在媒体库中打开图片或视频，在这里专注观看。" Style="{StaticResource StealthCaptionStyle}" TextAlignment="Center" />
                     <Button x:Name="OpenLibraryButton" Content="打开媒体库" Click="OpenLibrary_Click" Style="{ThemeResource AccentButtonStyle}" HorizontalAlignment="Center" Padding="20,10" />
                 </StackPanel>

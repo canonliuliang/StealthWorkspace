@@ -1,0 +1,27 @@
+Stealth project license and additional permission
+
+Copyright (C) 2026 canonliuliang and the respective Stealth contributors.
+The copyright holders license the original Stealth program, its build scripts
+and its original documentation under the GNU General Public License, version
+3 only. The complete license is in LICENSE. The program comes without any
+warranty to the extent permitted by law.
+
+Additional permission under GNU GPL version 3, section 7
+
+For the Stealth material over which they hold copyright, the licensors give
+permission to link or combine that material with Microsoft's Windows App SDK
+and Windows App Runtime (including their Windows ML components), Windows SDK
+projections and redistributables, the .NET Windows runtime components
+coreclr.dll and Microsoft.DiaSymReader.Native for the target architecture
+under the Microsoft .NET Library License, and the Microsoft Edge WebView2
+SDK, loader and Runtime, over their published application interfaces, and to
+convey the resulting combination. Corresponding Source for that combination
+need not include the source of these Microsoft components. Each component
+remains subject to its own license. This permission does not grant rights
+in Microsoft's code, names or marks.
+
+The ordinary GPL obligations, including provision of Corresponding Source,
+continue to apply to the covered Stealth code and its modifications. Under
+section 7 a redistributor may remove this additional permission. Third-party
+code, notices, artwork and trademarks identified in THIRD-PARTY-NOTICES.md
+and website/BRAND-ASSETS.md retain their respective terms.

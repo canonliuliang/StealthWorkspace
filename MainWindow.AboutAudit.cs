@@ -50,6 +50,8 @@ public sealed partial class MainWindow
         await WaitAboutAsync(() => (popup = FindPopup()) is { IsLoaded: true }, "native About dialog from " + entry);
         var dialog = popup!;
         T Part<T>(string name) where T : FrameworkElement => (T)dialog.FindName(name);
+        if (entry == "LockAboutButton")
+            await CheckAboutThemesAsync(dialog, (FrameworkElement)page.XamlRoot.Content, Part<ContentControl>("AboutBrand"));
         RequireAbout(Part<TextBlock>("VersionText").Text == AppInfo.DisplayVersion &&
             Part<TextBlock>("BuildTimeText").Text.Contains(AboutInfo.LocalTime(AppInfo.BuildTimeUtc), StringComparison.Ordinal) &&
             Part<TextBlock>("PublicationStatus").Text == AboutInfo.Status && Part<TextBlock>("LatestPublicText").Text.Contains(AboutInfo.LatestPublic),
@@ -87,7 +89,14 @@ public sealed partial class MainWindow
         Part<Expander>("LegalSection").IsExpanded = true;
         var licenses = Part<ComboBox>("LicensePicker");
         await WaitAboutAsync(() => licenses.Items.Count > 0, "bundled legal notices");
-        licenses.SelectedIndex = 0;
+        foreach (var (document, marker) in new[] { ("Stealth · GPL-3.0-only", "GNU GENERAL PUBLIC LICENSE"),
+            ("Windows 组件链接许可", "WebView2") })
+        {
+            RequireAbout(licenses.Items.Contains(document), "document listed: " + document);
+            licenses.SelectedItem = document;
+            await WaitAboutAsync(() => Part<TextBox>("LicenseText").Text.Contains(marker, StringComparison.OrdinalIgnoreCase), "read " + document);
+        }
+        licenses.SelectedItem = "AngleSharp · MIT";
         await WaitAboutAsync(() => Part<TextBox>("LicenseText").Text.Contains("Copyright (c) 2013") &&
             Part<TextBox>("LicenseText").Text.Contains("THE SOFTWARE IS PROVIDED"), "offline AngleSharp license text");
         RequireAbout(Part<StackPanel>("DependencyLinks").Children.OfType<HyperlinkButton>().Count() >= 5 &&
@@ -97,6 +106,39 @@ public sealed partial class MainWindow
         var close = FindAboutPart<Button>(dialog, "CloseButton") ?? throw new InvalidOperationException("About dialog close button missing.");
         MediaAcceptance.Invoke(close);
         await WaitAboutAsync(() => FindPopup() == null, "dismiss to " + entry);
+    }
+
+    private static async Task CheckAboutThemesAsync(AboutDialog dialog, FrameworkElement host, ContentControl brand)
+    {
+        var original = host.RequestedTheme;
+        const uint getIcon = 0x007F; // WM_GETICON / ICON_BIG
+        nint systemIcon = NativeMethods.SendMessage(CurrentHandle, getIcon, 1, 0);
+        bool contrast = new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
+        try
+        {
+            foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
+            {
+                host.RequestedTheme = theme;
+                await WaitAboutAsync(() => dialog.ActualTheme == theme, "live dialog theme " + theme);
+                await Task.Delay(220);
+                byte[] pixels = await UiCapture.PixelsAsync(brand);
+                int mint = 0, graphite = 0;
+                for (int i = 0; i < pixels.Length; i += 4)
+                {
+                    if (pixels[i + 3] != 255) continue;
+                    if (pixels[i] == 0xCD && pixels[i + 1] == 0xE5 && pixels[i + 2] == 0x91) mint++;
+                    if (pixels[i] == 0x22 && pixels[i + 1] == 0x26 && pixels[i + 2] == 0x15) graphite++;
+                }
+                if (!contrast)
+                    RequireAbout(Math.Min(mint, graphite) > pixels.Length / 80 && (mint > graphite) == (theme == ElementTheme.Dark),
+                        "rendered internal brand colors " + theme);
+                RequireAbout(systemIcon != 0 && NativeMethods.SendMessage(CurrentHandle, getIcon, 1, 0) == systemIcon,
+                    "native window icon stays fixed in " + theme);
+                await UiCapture.SaveAsync(dialog, $"about-{theme}.png");
+            }
+            SmokeTest.Report($"about: viewport {host.ActualWidth:0} × {host.ActualHeight:0} DIP, rasterization scale {host.XamlRoot.RasterizationScale:0.##}");
+        }
+        finally { host.RequestedTheme = original; }
     }
 
     private static T? FindAboutPart<T>(DependencyObject? node, string? name = null) where T : FrameworkElement
