@@ -268,13 +268,13 @@ public sealed partial class SettingsPage : Page
             BossKeyToggle.IsOn = false;
             _isLoaded = true;
             ShowInfo(BossKeyService.Instance.LastBossKeyError, InfoBarSeverity.Error);
-            MainWindow.Current?.RefreshStatusBadge();
+            MainWindow.Current?.RefreshWorkspaceStatus();
             return;
         }
 
         SettingsService.Instance.Data.BossKeyEnabled = requested;
         SavePreferences();
-        MainWindow.Current?.RefreshStatusBadge();
+        MainWindow.Current?.RefreshWorkspaceStatus();
     }
 
     private void BossKeyActionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)

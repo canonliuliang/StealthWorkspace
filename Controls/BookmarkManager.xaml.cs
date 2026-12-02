@@ -3,12 +3,23 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Input;
 using StealthWorkspace.Services;
+using System.Runtime.CompilerServices;
 using Windows.System;
 
 namespace StealthWorkspace.Controls;
 
 public sealed record BookmarkManagerEntry(object Value, string Title, string ParentPath)
 {
+    // Link records have no persistent ID. Keep their UI references stable through
+    // sorting/filtering without retaining links or putting URLs into identifiers.
+    private sealed class LinkId { internal readonly string Value = "BookmarkLink." + Guid.NewGuid().ToString("N"); }
+    private static readonly ConditionalWeakTable<BookmarkItem, LinkId> LinkIds = new();
+    public string RowId => Value is BookmarkFolder folder ? "BookmarkFolder." + folder.Id :
+        LinkIds.GetValue((BookmarkItem)Value, static _ => new LinkId()).Value;
+    public string EditId => "Edit." + RowId;
+    public string AccessibleName => (Value is BookmarkFolder ? "文件夹，" : "链接，") + Title +
+        (ParentPath.Length == 0 ? "" : "，" + ParentPath);
+    public string EditLabel => "编辑或移动" + AccessibleName;
     public string Glyph => Value is BookmarkFolder ? "\uE8B7" : "\uE71B";
     public string Hint => Value is BookmarkItem { ContainsLoginInfo: false } b ? b.Url : Title;
     public Visibility FolderVisibility => Value is BookmarkFolder ? Visibility.Visible : Visibility.Collapsed;
@@ -21,6 +32,7 @@ public sealed partial class BookmarkManager : UserControl
 {
     internal sealed record Destination(string Id, string Name)
     {
+        internal string AutomationId => Id.Length == 0 ? "Destination.Root" : "Destination.BookmarkFolder." + Id;
         public override string ToString() => Name;
     }
 
@@ -147,7 +159,8 @@ public sealed partial class BookmarkManager : UserControl
         ToolTipService.SetToolTip(Location, searching ? "搜索全部文件夹" : library.PathName(_current));
         IEnumerable<object> entries = searching
             ? library.Folders.Where(f => f.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).Cast<object>()
-                .Concat(_filter.Filter(library.Items, query))
+                .Concat(_filter.Filter(library.Items, query).Where(link =>
+                    !link.ContainsLoginInfo || link.DisplayHost.Contains(query, StringComparison.OrdinalIgnoreCase)))
             : library.Children(_current);
         var paths = new Dictionary<string, string>();
         string ParentPath(string parentId)
@@ -170,6 +183,9 @@ public sealed partial class BookmarkManager : UserControl
             Rows.ScrollIntoView(anchor, ScrollIntoViewAlignment.Leading);
         }
         Count.Text = rows.Count.ToString("N0");
+        AutomationProperties.SetSizeOfSet(Rows, rows.Count);
+        AutomationProperties.SetItemStatus(Count, query);
+        AutomationProperties.SetItemStatus(Location, _current.Length == 0 ? "Root" : "BookmarkFolder." + _current);
         Empty.Text = searching ? "没有找到匹配的收藏" : folder == null ? "还没有收藏" : "这个文件夹还没有收藏";
         EmptyImport.Visibility = !searching && folder == null && _session!.Temporary == false ? Visibility.Visible : Visibility.Collapsed;
         EmptyState.Visibility = rows.Count == 0 && !Editing ? Visibility.Visible : Visibility.Collapsed;
@@ -226,6 +242,22 @@ public sealed partial class BookmarkManager : UserControl
             OpenLink?.Invoke(link.Url, BrowserOpening.Gesture(Down(VirtualKey.Control), Down(VirtualKey.Shift), BrowserOpening.Bookmark));
         }
         else BeginEdit(row.Value);
+    }
+
+    private void RowContainer_Changing(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        var entry = args.InRecycleQueue ? null : args.Item as BookmarkManagerEntry;
+        AutomationProperties.SetAutomationId(args.ItemContainer, entry?.RowId ?? "");
+        AutomationProperties.SetName(args.ItemContainer, entry?.AccessibleName ?? "");
+        AutomationProperties.SetHelpText(args.ItemContainer, entry?.Hint ?? "");
+        AutomationProperties.SetItemStatus(args.ItemContainer, entry?.Value is BookmarkItem { ContainsLoginInfo: false } link ? link.Url : "");
+        AutomationProperties.SetPositionInSet(args.ItemContainer, entry == null ? 0 : (int)args.ItemIndex + 1);
+        AutomationProperties.SetSizeOfSet(args.ItemContainer, entry == null ? 0 : sender.Items.Count);
+    }
+
+    private void EditEntry_Click(object sender, RoutedEventArgs args)
+    {
+        if (sender is Button { Tag: BookmarkManagerEntry entry } && Rows.Items.Contains(entry)) BeginEdit(entry.Value);
     }
 
     private static bool Down(VirtualKey key) => Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key)
@@ -405,6 +437,7 @@ public sealed partial class BookmarkManager : UserControl
     {
         _dismissFeedbackOnNavigation = success;
         Feedback.Text = value;
+        AutomationProperties.SetItemStatus(Feedback, success ? "success" : "message");
         Feedback.Visibility = Visibility.Visible;
     }
 

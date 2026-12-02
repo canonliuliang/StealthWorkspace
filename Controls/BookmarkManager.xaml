@@ -54,7 +54,8 @@
             <TextBlock x:Name="Count" Grid.Column="2" FontSize="12" Margin="0,0,4,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
         </Grid>
         <Grid Grid.Row="4">
-            <ListView x:Name="Rows" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="Row_Click" KeyDown="Rows_KeyDown"
+            <ListView x:Name="Rows" AutomationProperties.AutomationId="Rows" SelectionMode="Single" IsItemClickEnabled="True"
+                      ContainerContentChanging="RowContainer_Changing" ItemClick="Row_Click" KeyDown="Rows_KeyDown"
                       HorizontalContentAlignment="Stretch" AutomationProperties.Name="收藏列表">
                 <ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions>
                 <ListView.ItemContainerStyle><Style TargetType="ListViewItem">
@@ -72,13 +73,18 @@
                                 <MenuFlyoutItem Text="编辑或移动…" Tag="{x:Bind}" Click="Edit_Click"/>
                                 <MenuFlyoutItem Text="删除…" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Tag="{x:Bind}" Click="Remove_Click"/>
                             </MenuFlyout></Grid.ContextFlyout>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <FontIcon Glyph="{x:Bind Glyph}" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                 <TextBlock Text="{x:Bind Title}" FontSize="13" TextTrimming="CharacterEllipsis"/>
                                 <TextBlock Text="{x:Bind ParentPath}" Visibility="{x:Bind DetailVisibility}" FontSize="11" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                             </StackPanel>
-                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="{StaticResource AuxiliaryIconSize}" Visibility="{x:Bind FolderVisibility}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <Button Grid.Column="2" Tag="{x:Bind}" Click="EditEntry_Click" MinWidth="28" MinHeight="28" Padding="4"
+                                    Style="{ThemeResource SubtleButtonStyle}" ToolTipService.ToolTip="编辑或移动"
+                                    AutomationProperties.Name="{x:Bind EditLabel}" AutomationProperties.AutomationId="{x:Bind EditId}">
+                                <FontIcon Glyph="&#xE70F;" FontSize="{StaticResource AuxiliaryIconSize}"/>
+                            </Button>
+                            <FontIcon Grid.Column="3" Glyph="&#xE76C;" FontSize="{StaticResource AuxiliaryIconSize}" Visibility="{x:Bind FolderVisibility}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                         </Grid>
                     </DataTemplate>
                 </ListView.ItemTemplate>
@@ -92,11 +98,11 @@
                     <TextBlock x:Name="EditorHeading" FontWeight="SemiBold" FontSize="15"/>
                     <TextBox x:Name="EntryName" Header="名称" MaxLength="200"/>
                     <TextBox x:Name="Address" Header="网址" PlaceholderText="https://" Visibility="Collapsed"/>
-                    <ComboBox x:Name="ParentFolder" Header="保存到" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"/>
+                    <local:BookmarkDestinationBox x:Name="ParentFolder" Header="保存到" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"/>
                     <Grid ColumnSpacing="6">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                         <Button x:Name="Save" Content="保存" Style="{ThemeResource AccentButtonStyle}" Click="Save_Click" />
-                        <Button Grid.Column="1" HorizontalAlignment="Left" Content="取消" Click="CancelEdit_Click" />
+                        <Button Grid.Column="1" AutomationProperties.AutomationId="CancelBookmarkEdit" HorizontalAlignment="Left" Content="取消" Click="CancelEdit_Click" />
                         <Button Grid.Column="2" x:Name="Delete" Content="删除" Style="{StaticResource DestructiveButtonStyle}" Click="Delete_Click" />
                     </Grid>
                 </StackPanel>

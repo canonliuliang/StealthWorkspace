@@ -59,4 +59,6 @@ Intel 和 AMD 电脑选 **Windows x64**，骁龙等 Windows on Arm 电脑选 **W
 
 项目使用 C#、WinUI 3 和 WebView2。在 Windows 上按 `global.json` 安装 .NET SDK，运行 `dotnet build` 和 `dotnet run`。项目源码公开，尚未指定开源许可证。
 
+RC2.1.0 起，读屏器和本机 Agent 可通过 Windows UI Automation 解锁、打开网页和整理收藏。PowerShell 工具随程序提供。[接入示例和接口参考](docs/AGENT-ACCESS.md)
+
 [开发说明](docs/DEVELOPMENT.md) · [构建与验证](docs/VALIDATION.md) · [更新记录](CHANGELOG.md) · [故障排查](docs/TROUBLESHOOTING.md) · [问题反馈](https://github.com/canonliuliang/StealthWorkspace/issues) · [安全报告](SECURITY.md)

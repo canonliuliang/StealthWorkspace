@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Navigation;
@@ -47,12 +48,13 @@ public sealed partial class MainWindow : Window
     private bool _shutdownStarted;
     private bool _shutdownComplete;
     private int _pendingResidueCount;
+    private NavigationViewItem? _cleanerItem;
 
     public MainWindow()
     {
         Current = this;
         InitializeComponent();
-        VaultWork.Changed += RefreshStatusBadge;
+        VaultWork.Changed += RefreshWorkspaceStatus;
 
         try
         {
@@ -159,7 +161,6 @@ public sealed partial class MainWindow : Window
         _rootLoaded = true;
         _layoutRoot = RootGrid.XamlRoot;
         _layoutRoot.Changed += ShellRoot_Changed;
-        TitleActions.SizeChanged += TitleActions_SizeChanged;
         _layoutWindow = AppWindow;
         _layoutWindow.Changed += ShellWindow_Changed;
         UpdateTitleLayout();
@@ -418,12 +419,12 @@ public sealed partial class MainWindow : Window
                 if (NavFrame.Content is not VaultPage vaultPage) throw new InvalidOperationException("媒体库未加载。");
                 var import = vaultPage.ImportFilesAsync(new[] { fixture });
                 NavigateToPage(typeof(SettingsPage), null, null, force: true);
-                if (NavFrame.Content is not SettingsPage || !VaultWork.IsBusy || !StatusProgress.IsActive)
+                if (NavFrame.Content is not SettingsPage || !VaultWork.IsBusy || _cleanerItem?.InfoBadge == null)
                     throw new InvalidOperationException("切换页面后导入任务或窗口进度不可见。");
                 using (var conflict = VaultWork.TryBegin("测试冲突任务"))
                     if (conflict != null) throw new InvalidOperationException("导入期间启动了冲突任务。");
                 var result = await import;
-                if (!StatusBadge.IsEnabled || VaultWork.IsBusy || _pageNavigationBlocked)
+                if (_cleanerItem?.IsEnabled != true || VaultWork.IsBusy || _pageNavigationBlocked)
                     throw new InvalidOperationException("导入结束后工作区仍显示忙碌。");
                 SmokeTest.Report("vault: import survived navigation, showed window progress and blocked conflicting work");
                 if (result.Imported != 1 || result.Failed != 0 || !File.Exists(fixture))
@@ -536,7 +537,7 @@ public sealed partial class MainWindow : Window
             var flyout = new Flyout { Content = new TextBlock { Text = "测试" } };
             var flyoutOpened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             flyout.Opened += (_, _) => flyoutOpened.TrySetResult();
-            flyout.ShowAt(StatusBadge);
+            flyout.ShowAt(QuickLockButton);
             await flyoutOpened.Task.WaitAsync(TimeSpan.FromSeconds(5));
             ShowCamouflage();
             await Task.Delay(300);
@@ -682,7 +683,7 @@ public sealed partial class MainWindow : Window
             if (_navigation != null)
                 _navigation.PaneDisplayMode = cfg.IsCompactNav ? NavigationViewPaneDisplayMode.LeftCompact : NavigationViewPaneDisplayMode.Auto;
 
-            RefreshStatusBadge();
+            RefreshWorkspaceStatus();
         }
         catch (Exception ex)
         {
@@ -715,7 +716,7 @@ public sealed partial class MainWindow : Window
             if (residue <= 0) return;
 
             _pendingResidueCount = residue;
-            RefreshStatusBadge();
+            RefreshWorkspaceStatus();
         }
         catch (Exception ex)
         {
@@ -739,41 +740,29 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    internal void RefreshStatusBadge()
+    internal void RefreshWorkspaceStatus()
     {
-        if (_shutdownStarted || _windowClosed || StatusBadge.Visibility != Visibility.Visible) return;
+        if (_shutdownStarted || _windowClosed || _isLocked || _cleanerItem == null) return;
         var work = VaultWork.Current;
-        bool busy = work != null && !_isLocked;
-        StatusShield.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
-        StatusProgress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
-        StatusProgress.IsActive = busy;
-        StatusBadge.IsEnabled = !_pageNavigationBlocked && !busy;
-
-        (string label, string hint) = ("隐私清理", "查看可清理的本地文件与上次清理结果");
-        if (busy && work != null)
+        string? status = null;
+        if (work != null)
         {
             string taskName = SettingsService.Instance.Data.CamouflageIndex > 0 ? "处理中" : work.Label;
-            label = work.Token.IsCancellationRequested ? "任务正在结束"
+            status = work.Token.IsCancellationRequested ? "任务正在结束"
                 : work.Percent is int percent ? $"{taskName} {percent}%" : taskName;
-            hint = label;
         }
         else if (SettingsService.Instance.ReadDeferred)
-            (label, hint) = ("设置暂时只读", "设置文件暂不可访问。解除占用后重启，即可读取并保存最新设置。");
+            status = "设置文件暂不可访问。解除占用后重启，即可读取并保存最新设置。";
         else if (_pendingResidueCount > 0)
-            (label, hint) = ("系统缩略图缓存", $"Windows 资源管理器有 {_pendingResidueCount} 个缩略图缓存文件。点击查看清理选项。");
+            status = $"Windows 资源管理器有 {_pendingResidueCount} 个缩略图缓存文件。";
         else if (!BossKeyService.Instance.IsBossKeyEnabled && SettingsService.Instance.Data.BossKeyEnabled)
-            (label, hint) = ("老板键未注册", BossKeyService.Instance.LastBossKeyError);
+            status = BossKeyService.Instance.LastBossKeyError;
         else if (SettingsService.Instance.LoadFailed)
-            (label, hint) = ("设置未能读取", "本次启动使用默认配置。");
-        StatusBadgeText.Text = label;
-        ToolTipService.SetToolTip(StatusBadge, hint);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(StatusBadge, busy ? label : $"{label}，打开痕迹清理");
-    }
-
-    private void StatusBadge_Tapped(object sender, RoutedEventArgs e)
-    {
-        if (_isLocked) return;
-        NavigateToPage(typeof(CleanerPage), null, "cleaner", force: true);
+            status = "设置未能读取，本次启动使用默认配置。";
+        if (status == null) _cleanerItem.InfoBadge = null;
+        else (_cleanerItem.InfoBadge ??= new InfoBadge()).Value = work?.Percent ?? -1;
+        AutomationProperties.SetHelpText(_cleanerItem, status ?? "");
+        ToolTipService.SetToolTip(_cleanerItem, status ?? "痕迹清理");
     }
 
     #endregion
@@ -846,11 +835,6 @@ public sealed partial class MainWindow : Window
     #endregion
 
     #region Boss key
-
-    private void QuickBossKey_Click(object sender, RoutedEventArgs e)
-    {
-        BossKeyService.Instance.TriggerBossKey();
-    }
 
     private void OnBossKeyPressed()
     {
@@ -1116,7 +1100,13 @@ public sealed partial class MainWindow : Window
                 _navigation.IsPaneVisible = false;
             }
             AppTitleBar.IsPaneToggleButtonVisible = false;
-            StatusBadge.Visibility = Visibility.Collapsed;
+            AutomationProperties.SetItemStatus(QuickLockButton, "locked");
+            if (_cleanerItem != null)
+            {
+                _cleanerItem.InfoBadge = null;
+                AutomationProperties.SetHelpText(_cleanerItem, "");
+                ToolTipService.SetToolTip(_cleanerItem, null);
+            }
 
             if (NavFrame.CurrentSourcePageType != typeof(LockPage))
             {
@@ -1172,8 +1162,8 @@ public sealed partial class MainWindow : Window
         _isLocked = false;
         RefreshIdleDeadline();
         AppTitleBar.IsPaneToggleButtonVisible = true;
-        StatusBadge.Visibility = Visibility.Visible;
-        RefreshStatusBadge();
+        AutomationProperties.SetItemStatus(QuickLockButton, "unlocked");
+        RefreshWorkspaceStatus();
 
         string startPage = SettingsService.Instance.Data.DefaultStartPage;
         switch (startPage)
@@ -1219,16 +1209,17 @@ public sealed partial class MainWindow : Window
             CompactModeThresholdWidth = 500,
             OpenPaneLength = 224
         };
-        static NavigationViewItem Item(string label, string tag, string glyph) => new()
+        static NavigationViewItem Item(string label, string tag, string glyph)
         {
-            Content = label,
-            Tag = tag,
-            Icon = new FontIcon { Glyph = glyph }
-        };
+            var item = new NavigationViewItem { Content = label, Tag = tag, Icon = new FontIcon { Glyph = glyph } };
+            AutomationProperties.SetAutomationId(item, "Nav." + tag);
+            return item;
+        }
         navigation.MenuItems.Add(Item("浏览器", "browser", "\uE774"));
         navigation.MenuItems.Add(Item("媒体库", "vault", "\uE8B7"));
         navigation.MenuItems.Add(Item("播放器", "player", "\uE768"));
-        navigation.MenuItems.Add(Item("痕迹清理", "cleaner", "\uE74D"));
+        _cleanerItem = Item("痕迹清理", "cleaner", "\uE74D");
+        navigation.MenuItems.Add(_cleanerItem);
         navigation.SelectionChanged += NavView_SelectionChanged;
         Grid.SetRow(navigation, 1);
         WorkspaceContent.Children.Add(navigation);
@@ -1245,7 +1236,6 @@ public sealed partial class MainWindow : Window
             foreach (var item in _navigation.MenuItems.OfType<NavigationViewItem>()) item.IsEnabled = !blocked;
             if (_navigation.SettingsItem is NavigationViewItem settings) settings.IsEnabled = !blocked;
         }
-        RefreshStatusBadge();
     }
 
     private void SelectMenuItem(string tag)
@@ -1294,7 +1284,7 @@ public sealed partial class MainWindow : Window
             if (pageType == typeof(CleanerPage))
             {
                 _pendingResidueCount = 0;
-                RefreshStatusBadge();
+                RefreshWorkspaceStatus();
             }
         }
         catch (Exception ex)
@@ -1432,12 +1422,11 @@ public sealed partial class MainWindow : Window
         if (AppTitleBar != null)
         {
             AppTitleBar.Title = newTitle;
-            if (VaultWork.IsBusy) RefreshStatusBadge();
+            if (VaultWork.IsBusy) RefreshWorkspaceStatus();
         }
     }
 
     private void ShellRoot_Changed(XamlRoot sender, XamlRootChangedEventArgs args) => UpdateTitleLayout();
-    private void TitleActions_SizeChanged(object sender, SizeChangedEventArgs args) => UpdateTitleLayout();
     private void ShellWindow_Changed(AppWindow sender, AppWindowChangedEventArgs args)
     {
         if (args.DidSizeChange || args.DidPresenterChange || args.DidPositionChange) UpdateTitleLayout();
@@ -1454,8 +1443,8 @@ public sealed partial class MainWindow : Window
         if (ExtendsContentIntoTitleBar && !fullScreen && caption.PreferredHeightOption != preferred)
             caption.PreferredHeightOption = preferred;
         double inset = ExtendsContentIntoTitleBar ? caption.RightInset / _layoutRoot.RasterizationScale : 0;
-        TitleActions.Margin = new Thickness(0, 0, inset, 0);
-        browser?.SetCaptionSpace(integrated, TitleActions.ActualWidth + inset);
+        QuickLockButton.Margin = new Thickness(0, 0, inset, 0);
+        browser?.SetCaptionSpace(integrated, QuickLockButton.Width + inset);
         TitleBarRow.Height = new GridLength(fullScreen || integrated ? 0 : 44);
         Grid.SetRow(TitleBarHost, integrated ? 1 : 0);
         TitleBarHost.Height = integrated ? 32 : 44;
@@ -1555,7 +1544,6 @@ public sealed partial class MainWindow : Window
             try { _idleTimer.Stop(); } catch { }
             RootGrid.ActualThemeChanged -= RootGrid_ActualThemeChanged;
             if (_layoutRoot != null) _layoutRoot.Changed -= ShellRoot_Changed;
-            TitleActions.SizeChanged -= TitleActions_SizeChanged;
             if (_layoutWindow != null) _layoutWindow.Changed -= ShellWindow_Changed;
             _layoutRoot = null;
             _layoutWindow = null;
@@ -1626,7 +1614,7 @@ public sealed partial class MainWindow : Window
         // so pending WebView initialization/disposal can finish instead of blocking it.
         var dispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         _windowClosed = true;
-        VaultWork.Changed -= RefreshStatusBadge;
+        VaultWork.Changed -= RefreshWorkspaceStatus;
         SmokeTest.Report("Window Closed 事件已触发");
         try { await ShutdownWorkspaceAsync(); }
         finally

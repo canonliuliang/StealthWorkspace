@@ -39,9 +39,8 @@ public sealed partial class MainWindow
         }
         if (tab?.FindName("AddressPrivacyShield") is not PrivacyShield addressShield ||
             tab.FindName("SiteShieldBtn") is not Button addressButton ||
-            StatusShield.Visibility != Visibility.Visible || !StatusBadge.IsEnabled ||
-            !AutomationProperties.GetName(StatusBadge).Contains("清理") || AutomationProperties.GetName(addressButton) != "站点隐私")
-            throw new InvalidOperationException("Both privacy buttons must be present, enabled and named.");
+            !addressButton.IsEnabled || AutomationProperties.GetName(addressButton) != "站点隐私")
+            throw new InvalidOperationException("The site privacy button must be enabled and named.");
 
         bool systemContrast = new AccessibilitySettings().HighContrast;
         SmokeTest.Report($"shield audit: operating system contrast mode={systemContrast}, scale={RootGrid.XamlRoot.RasterizationScale}");
@@ -51,9 +50,7 @@ public sealed partial class MainWindow
             // Native button brushes animate across theme changes even without custom page motion.
             await Task.Delay(400);
             await UiCapture.SaveAsync(RootGrid, $"new-tab-{mode}.png");
-            await UiCapture.SaveAsync(StatusBadge, $"title-entry-{mode}.png");
             await UiCapture.SaveAsync(addressButton, $"address-entry-{mode}.png");
-            await UiCapture.SaveAsync(StatusShield, $"title-shield-{mode}.png");
             await UiCapture.SaveAsync(addressShield, $"address-shield-{mode}.png");
         }
 
@@ -62,22 +59,20 @@ public sealed partial class MainWindow
             RootGrid.RequestedTheme = theme;
             await Capture(theme.ToString().ToLowerInvariant());
             if (!systemContrast)
-                foreach (var shield in new[] { StatusShield, addressShield })
+            {
+                byte[] pixels = await UiCapture.PixelsAsync(addressShield);
+                int ink = 0, clear = 0;
+                for (int i = 0; i < pixels.Length; i += 4)
                 {
-                    byte[] pixels = await UiCapture.PixelsAsync(shield);
-                    int ink = 0, clear = 0;
-                    for (int i = 0; i < pixels.Length; i += 4)
-                    {
-                        if (pixels[i+3] < 16) clear++;
-                        else if (pixels[i+3] > 72) ink++;
-                    }
-                    if (!shield.Compact || ink < 12 || clear < pixels.Length / 8)
-                        throw new InvalidOperationException($"Toolbar shield lost its outline in {theme}.");
+                    if (pixels[i+3] < 16) clear++;
+                    else if (pixels[i+3] > 72) ink++;
                 }
+                if (!addressShield.Compact || ink < 12 || clear < pixels.Length / 8)
+                    throw new InvalidOperationException($"Toolbar shield lost its outline in {theme}.");
+            }
         }
 
         RootGrid.RequestedTheme = ElementTheme.Light;
-        StatusShield.PreviewSystemContrast();
         addressShield.PreviewSystemContrast();
         await Capture(systemContrast ? "system-high-contrast" : "system-color-preview");
         if (!File.Exists(fixture)) await CheckBookmarkPaneAsync(tab);

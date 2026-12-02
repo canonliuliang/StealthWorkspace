@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using StealthWorkspace.Controls;
@@ -12,6 +13,7 @@ namespace StealthWorkspace.Pages;
 public sealed partial class LockPage : Page
 {
     private bool _busy;
+    private int _failedUnlocks;
     private CancellationTokenSource? _cooldownCts;
     private CancellationTokenSource? _restoreCts;
 
@@ -190,6 +192,8 @@ public sealed partial class LockPage : Page
         }
         finally
         {
+            if (!VaultService.Instance.IsUnlocked)
+                AutomationProperties.SetItemStatus(UnlockButton, "failed." + ++_failedUnlocks);
             SetBusy(false, string.Empty);
         }
     }

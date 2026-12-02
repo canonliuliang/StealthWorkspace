@@ -5,7 +5,6 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:local="using:StealthWorkspace"
-    xmlns:controls="using:StealthWorkspace.Controls"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     Title="StealthWorkspace"
     mc:Ignorable="d">
@@ -37,46 +36,12 @@
                 </TitleBar.IconSource>
             </TitleBar>
 
-            <!-- Quiet TitleBar Quick Actions -->
-            <StackPanel x:Name="TitleActions" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                <!-- Calm Ready Indicator (click = open trace cleaner when residue found) -->
-                <Button x:Name="StatusBadge" Visibility="Collapsed" MinHeight="32"
-                        Style="{ThemeResource SubtleButtonStyle}"
-                        Background="Transparent"
-                        BorderBrush="Transparent"
-                        BorderThickness="1"
-                        CornerRadius="{StaticResource ControlCornerRadius}"
-                        Padding="8,3"
-                        Click="StatusBadge_Tapped"
-                        AutomationProperties.Name="工作区状态，打开痕迹清理"
-                        ToolTipService.ToolTip="查看工作区状态与痕迹清理">
-                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                        <Grid Width="16" Height="16">
-                            <controls:PrivacyShield x:Name="StatusShield" Compact="True" />
-                            <ProgressRing x:Name="StatusProgress" Width="15" Height="15" IsActive="False" Visibility="Collapsed" />
-                        </Grid>
-                        <TextBlock x:Name="StatusBadgeText" Text="隐私清理" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontWeight="Medium" />
-                    </StackPanel>
-                </Button>
-
-                <!-- Quick Boss Key (Subtle & Quiet) -->
-                <Button Click="QuickBossKey_Click"
-                        AutomationProperties.Name="隐藏工作区"
-                        Style="{ThemeResource SubtleButtonStyle}"
-                        ToolTipService.ToolTip="老板键避险 (Ctrl + Alt + B)"
-                        Width="32" Height="32" Padding="0">
-                    <FontIcon Glyph="&#xED1A;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </Button>
-
-                <!-- Quick Lock -->
-                <Button Click="QuickLockBtn_Click"
-                        AutomationProperties.Name="锁定工作区"
-                        Style="{ThemeResource SubtleButtonStyle}"
-                        ToolTipService.ToolTip="锁定工作区"
-                        Width="32" Height="32" Padding="0">
-                    <FontIcon Glyph="&#xE72E;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </Button>
-            </StackPanel>
+            <Button x:Name="QuickLockButton" Grid.Column="1" VerticalAlignment="Center" Click="QuickLockBtn_Click"
+                    AutomationProperties.AutomationId="LockWorkspace" AutomationProperties.Name="锁定工作区"
+                    AutomationProperties.ItemStatus="locked" ToolTipService.ToolTip="锁定工作区"
+                    Style="{ThemeResource SubtleButtonStyle}" Width="32" Height="32" Padding="0">
+                <FontIcon Glyph="&#xE72E;" FontSize="{StaticResource ToolbarIconSize}" />
+            </Button>
         </Grid>
 
         <Frame x:Name="NavFrame" Grid.Row="1" IsEnabled="False" Navigated="NavFrame_Navigated" />

@@ -377,7 +377,7 @@
                         </Button>
 
                         <!-- Column 1: URL Text Box -->
-                        <AutoSuggestBox x:Name="UrlTextBox"
+                        <AutoSuggestBox x:Name="UrlTextBox" Loaded="AddressBar_Loaded"
                                  Grid.Column="1"
                                  PlaceholderText="搜索或输入网址"
                                  ToolTipService.ToolTip="输入网址或搜索词，输入 @标签 或 @tabs 查找此窗口的标签"
@@ -396,9 +396,11 @@
                                  Padding="4,6"
                                  FontSize="14"
                                  VerticalAlignment="Center" ItemTemplate="{StaticResource AddressSuggestionTemplate}" />
-
-
-
+                        <Button Grid.Column="2" AutomationProperties.AutomationId="OpenAddress" AutomationProperties.Name="转到输入的地址"
+                                ToolTipService.ToolTip="转到输入的地址 (Enter)" Click="OpenAddress_Click"
+                                Style="{ThemeResource SubtleButtonStyle}" Width="32" Height="32" Padding="0">
+                            <FontIcon Glyph="&#xE72A;" FontSize="{StaticResource ToolbarIconSize}"/>
+                        </Button>
                     </Grid>
                 </Border>
 
@@ -408,7 +410,7 @@
                             Width="32" Height="32" Padding="0" ToolTipService.ToolTip="查看被拦截的弹窗">
                         <FontIcon Glyph="&#xE8A7;" FontSize="{StaticResource ToolbarIconSize}" />
                     </Button>
-                    <Button x:Name="ManageBarBookmarks" Width="32" Height="32" Padding="0" Click="ManageBookmarks_Click"
+                    <Button x:Name="ManageBarBookmarks" AutomationProperties.AutomationId="ManageBarBookmarks" Width="32" Height="32" Padding="0" Click="ManageBookmarks_Click"
                             Style="{ThemeResource SubtleButtonStyle}" AutomationProperties.Name="收藏夹" ToolTipService.ToolTip="收藏夹">
                         <FontIcon Glyph="&#xE728;" FontSize="{StaticResource ToolbarIconSize}" />
                     </Button>

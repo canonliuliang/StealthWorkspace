@@ -28,13 +28,14 @@
 
                 <!-- Existing vault -->
                 <StackPanel x:Name="UnlockPanel" Spacing="16" Visibility="Collapsed">
-                    <PasswordBox x:Name="UnlockPasswordBox"
+                    <PasswordBox x:Name="UnlockPasswordBox" AutomationProperties.AutomationId="UnlockPasswordBox"
+                                 AutomationProperties.Name="访问密码"
                                  Header="密码"
                                  PlaceholderText="请输入访问密码"
                                  PasswordRevealMode="Peek"
                                  KeyDown="UnlockPasswordBox_KeyDown" />
 
-                    <Button x:Name="UnlockButton"
+                    <Button x:Name="UnlockButton" AutomationProperties.AutomationId="UnlockButton"
                             Content="解锁"
                             Style="{ThemeResource AccentButtonStyle}"
                             HorizontalAlignment="Stretch"

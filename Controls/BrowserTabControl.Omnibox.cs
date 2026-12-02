@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using StealthWorkspace.Models;
@@ -10,6 +11,7 @@ public sealed partial class BrowserTabControl
 {
     private BrowserAddressSuggestions.EditSession? _addressEdit;
     private bool _addressHasUserInput;
+    private int _addressSubmissions;
     internal event Action<string>? FindOpenTabRequested;
 
     private static bool TryReadScope(string input, string prefix, out string query)
@@ -49,6 +51,12 @@ public sealed partial class BrowserTabControl
     }
 
     private void SelectAddressText() => FindAddressEditor(UrlTextBox)?.SelectAll();
+
+    private void AddressBar_Loaded(object sender, RoutedEventArgs args)
+    {
+        if (FindAddressEditor(UrlTextBox) is { } editor)
+            AutomationProperties.SetAutomationId(editor, "BrowserAddressInput");
+    }
 
     private bool IsAddressBarFocused =>
         UrlTextBox.FocusState != FocusState.Unfocused ||
@@ -90,15 +98,27 @@ public sealed partial class BrowserTabControl
     }
 
     private void AddressQuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+        => SubmitAddressQuery(args.QueryText, args.ChosenSuggestion as BrowserAddressSuggestion);
+
+    private void OpenAddress_Click(object sender, RoutedEventArgs args)
+    {
+        if (_isDisposed || !IsForegroundTab || MainWindow.Current?.CanOpenBrowserWindow != true) return;
+        // A UIA Value write can reach the template editor before AutoSuggestBox.Text.
+        string text = FindAddressEditor(UrlTextBox)?.Text ?? UrlTextBox.Text;
+        if (string.IsNullOrWhiteSpace(text)) return;
+        SubmitAddressQuery(text, null);
+        AutomationProperties.SetItemStatus((Button)sender, "submitted." + ++_addressSubmissions);
+    }
+
+    private void SubmitAddressQuery(string query, BrowserAddressSuggestion? suggestion)
     {
         _addressEdit = null;
         _addressHasUserInput = false;
-        sender.IsSuggestionListOpen = false;
-        var suggestion = args.ChosenSuggestion as BrowserAddressSuggestion;
-        string input = suggestion?.Input ?? args.QueryText;
+        UrlTextBox.IsSuggestionListOpen = false;
+        string input = suggestion?.Input ?? query;
         if (TryReadTabScope(input, out var tabQuery))
         {
-            sender.Text = DisplayAddress(CurrentUrl);
+            UrlTextBox.Text = DisplayAddress(CurrentUrl);
             if (IsForegroundTab && !_isDisposed) FindOpenTabRequested?.Invoke(tabQuery);
             return;
         }
