@@ -219,6 +219,11 @@ internal static class VaultWebResourceSelfTest
             Require(reopened.ApplyUnlock(reopened.VerifyPassword(Password)));
             Require(reopened.VisibleItems.Single(item => item.Id == local.Id).MediaType == "Audio" &&
                 reopened.VisibleItems.Single(item => item.Id == sameSize.Id).MediaType == "Document");
+            var sheet = reopened.VisibleItems.Single(item => item.Id == sameSize.Id);
+            await Task.WhenAll(reopened.MediaUpgrade, reopened.RenameItemAsync(sheet, "legacy-sheet.xlsx"));
+            var persisted = SelfTest.LegacyFixtureCatalog(File.ReadAllBytes(catalog), Password);
+            Require(!persisted.NeedsMediaUpgrade && persisted.Items.Single(item => item.Id == sheet.Id).OriginalFileName == "legacy-sheet.xlsx");
+            // Fault injection takes over the staging path only after all real catalog writers finish.
             Directory.CreateDirectory(catalog + ".tmp");
             try
             {
