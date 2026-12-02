@@ -49,6 +49,7 @@ public sealed partial class BrowserTabControl
     private void CoreWebView2_ContextMenuRequested(CoreWebView2 sender, CoreWebView2ContextMenuRequestedEventArgs args)
     {
         if (_isDisposed || _retainedForDownloads) return;
+        CoreWebView2ContextMenuItem? imageSave = null;
         try
         {
             var target = args.ContextMenuTarget;
@@ -62,7 +63,13 @@ public sealed partial class BrowserTabControl
                 AddVideoDownloadCommand(sender, args, mainFrame ? target.SourceUri : null);
                 return;
             }
-            if (target.Kind != CoreWebView2ContextMenuTargetKind.Image || string.IsNullOrEmpty(target.SourceUri) || !mainFrame) return;
+            if (target.Kind != CoreWebView2ContextMenuTargetKind.Image) return;
+            if (string.IsNullOrEmpty(target.SourceUri) || !mainFrame)
+            {
+                imageSave = args.MenuItems.FirstOrDefault(item => item.Name == "saveImageAs");
+                if (imageSave != null) args.MenuItems.Remove(imageSave);
+                return;
+            }
             _contextImageSource = target.SourceUri;
             _contextImageDocument = sender.Source;
             if (_imageReaderMenuItem == null)
@@ -72,12 +79,12 @@ public sealed partial class BrowserTabControl
                 _imageSaveMenuItem = sender.Environment.CreateContextMenuItem("加密保存到媒体库", null, CoreWebView2ContextMenuItemKind.Command);
                 _imageSaveMenuItem.CustomItemSelected += ImageSaveMenuItem_Selected;
             }
-            args.MenuItems.Insert(0, _imageSaveMenuItem!);
+            imageSave = _imageSaveMenuItem;
             args.MenuItems.Insert(0, _imageReaderMenuItem);
             if (SmokeTest.Enabled) SmokeTest.Report("image context: inserted reader command; count=" + args.MenuItems.Count);
         }
         catch (Exception ex) { AppLog.Warn("Image context menu: " + ex.GetType().Name); }
-        finally { PrependLinkCommands(sender, args); }
+        finally { PrependTabCommands(sender, args, imageSave); }
     }
 
     private void ImageSaveMenuItem_Selected(CoreWebView2ContextMenuItem sender, object args)

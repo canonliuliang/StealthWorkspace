@@ -107,7 +107,7 @@ public sealed partial class BrowserTabControl : UserControl
     public event Action<string>? TitleChanged;
     internal event Action? DocumentAddressChanged;
     public event Action<bool>? AudioPlayingChanged;
-    public event Action<string, bool>? NewTabRequested;
+    public event Action<string?, bool>? NewTabRequested;
     internal Func<BrowserTarget, Task<BrowserTabControl?>>? PopupRequested;
     internal Func<string?, Task<BrowserTabControl?>>? WindowRequested;
     internal event Action? CloseRequested;
@@ -1864,6 +1864,8 @@ public sealed partial class BrowserTabControl : UserControl
         Canvas.SetZIndex(outgoing, 0);
         Canvas.SetZIndex(incoming, 1);
         _privacySectionIndex = index;
+        if (selection == PermissionsSection && PrivacyFlyout.IsOpen) PermissionShield.PlaySweep();
+        else PermissionShield.StopSweep();
         UiMotion.SetOverlayVisible(outgoing, false, fromRight ? MotionCue.FromLeft : MotionCue.FromRight);
         UiMotion.SetOverlayVisible(incoming, true, fromRight ? MotionCue.FromRight : MotionCue.FromLeft);
         if (selection == CookiesSection)
@@ -1882,6 +1884,7 @@ public sealed partial class BrowserTabControl : UserControl
 
     private void PrivacyFlyout_Closed(object? sender, object e)
     {
+        PermissionShield.StopSweep();
         _focusHistoryOnOpen = false;
         _permissionPanelOrigin = null;
         ClearCookieRows();

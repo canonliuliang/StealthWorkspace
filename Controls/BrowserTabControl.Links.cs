@@ -6,7 +6,7 @@ namespace StealthWorkspace.Controls;
 
 public sealed partial class BrowserTabControl
 {
-    private CoreWebView2ContextMenuItem? _linkWindowCommand, _linkTabCommand, _linkMenuSeparator;
+    private CoreWebView2ContextMenuItem? _linkWindowCommand, _linkTabCommand, _blankTabCommand, _linkMenuSeparator;
     private Uri? _contextLink;
     private ulong _contextLinkDocument;
     internal void RequestTabClose() => CloseRequested?.Invoke();
@@ -39,35 +39,46 @@ public sealed partial class BrowserTabControl
             ShowBrowserError("无法打开独立窗口", "请检查窗口的显示保护设置，然后重试。");
     }
 
-    private void PrependLinkCommands(CoreWebView2 core, CoreWebView2ContextMenuRequestedEventArgs args)
+    private void PrependTabCommands(CoreWebView2 core, CoreWebView2ContextMenuRequestedEventArgs args, CoreWebView2ContextMenuItem? imageSave)
     {
         try
         {
             _contextLink = null;
-            if (!args.ContextMenuTarget.HasLinkUri || !TryCreateWebUri(args.ContextMenuTarget.LinkUri, out var link) || link == null) return;
             var items = args.MenuItems;
-            for (int i = items.Count - 1; i >= 0; i--)
-                if (items[i].Name is "openLinkInNewWindow" or "openLinkInNewTab") items.RemoveAt(i);
-            _contextLink = link;
+            if (args.ContextMenuTarget.HasLinkUri && TryCreateWebUri(args.ContextMenuTarget.LinkUri, out _contextLink))
+            {
+                for (int i = items.Count - 1; i >= 0; i--)
+                    if (items[i].Name is "openLinkInNewWindow" or "openLinkInNewTab") items.RemoveAt(i);
+            }
             _contextLinkDocument = _imageDocumentId;
             if (_linkWindowCommand == null)
             {
                 _linkWindowCommand = core.Environment.CreateContextMenuItem("在新窗口打开链接", null, CoreWebView2ContextMenuItemKind.Command);
                 _linkTabCommand = core.Environment.CreateContextMenuItem("在新标签页打开链接", null, CoreWebView2ContextMenuItemKind.Command);
+                _blankTabCommand = core.Environment.CreateContextMenuItem("新建标签页", null, CoreWebView2ContextMenuItemKind.Command);
+                _blankTabCommand.CustomItemSelected += BlankTabSelected;
                 _linkMenuSeparator = core.Environment.CreateContextMenuItem("", null, CoreWebView2ContextMenuItemKind.Separator);
                 _linkWindowCommand.CustomItemSelected += LinkWindowSelected;
                 _linkTabCommand.CustomItemSelected += LinkTabSelected;
             }
-            if (items.Count > 0 && items[0].Kind != CoreWebView2ContextMenuItemKind.Separator)
-                items.Insert(0, _linkMenuSeparator!);
-            items.Insert(0, _linkTabCommand!);
-            items.Insert(0, _linkWindowCommand);
+            int index = 0;
+            items.Insert(index++, _contextLink != null ? _linkTabCommand! : _blankTabCommand!);
+            if (imageSave != null) items.Insert(index++, imageSave);
+            if (_contextLink != null) items.Insert(index++, _linkWindowCommand);
+            if (index < items.Count && items[index].Kind != CoreWebView2ContextMenuItemKind.Separator)
+                items.Insert(index, _linkMenuSeparator!);
         }
         catch (Exception ex) { AppLog.Warn("Link context menu: " + ex.GetType().Name); }
     }
 
     private void LinkWindowSelected(CoreWebView2ContextMenuItem sender, object args) => OpenContextLink(BrowserTarget.Window);
     private void LinkTabSelected(CoreWebView2ContextMenuItem sender, object args) => OpenContextLink(BrowserOpening.NewTab);
+
+    private void BlankTabSelected(CoreWebView2ContextMenuItem sender, object args)
+    {
+        if (!_isDisposed && !_retainedForDownloads && !_privacyCoverActive && _contextLinkDocument == _imageDocumentId &&
+            BrowserDownloadPath.IsCurrentWorkspace(_workspace)) NewTabRequested?.Invoke(null, false);
+    }
 
     private void OpenContextLink(BrowserTarget target)
     {
@@ -83,7 +94,8 @@ public sealed partial class BrowserTabControl
     {
         if (_linkWindowCommand != null) _linkWindowCommand.CustomItemSelected -= LinkWindowSelected;
         if (_linkTabCommand != null) _linkTabCommand.CustomItemSelected -= LinkTabSelected;
-        _linkWindowCommand = _linkTabCommand = _linkMenuSeparator = null;
+        if (_blankTabCommand != null) _blankTabCommand.CustomItemSelected -= BlankTabSelected;
+        _linkWindowCommand = _linkTabCommand = _blankTabCommand = _linkMenuSeparator = null;
         _contextLink = null;
     }
 }
