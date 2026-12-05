@@ -189,6 +189,30 @@ public static class SelfTest
                 "Huge image decode remains within 64 MiB pixel budget and preserves aspect");
             Report(VaultImageDecoder.GetDecodeSize(800, 12000, 400, 16 * 1024 * 1024).Height == 400,
                 "Gallery thumbnails stay small for long images");
+            {
+                // Built-in SkiaSharp WebP fallback (works even on Windows without WebP Image Extensions)
+                byte[] animWebp = Convert.FromBase64String(
+                    "UklGRrwAAABXRUJQVlA4WAoAAAASAAAACwAACwAAQU5JTQYAAAAAAAAAAgBBTk1GKAAAAAAAAAAAAAsAAAsAAIQDAAJWUDhMDwAAAC8LwAIABxD9j/4HIqL/AQBBTk1GKAAAAAIAAAIAAAIAAAIAALAEAABWUDhMDwAAAC8CgAAABxDR//4HIqL/AQBBTk1GMAAAAAAAAAAAAAYAAAYAANwFAAJWUDhMFwAAAC8GgAEQDxDzH/MfDIUAAqBIvInof8D/AA==");
+                using var msAnim = new MemoryStream(animWebp);
+                using var openedWebp = SkiaImageFallback.TryOpen(msAnim);
+                bool animOk = openedWebp != null &&
+                              openedWebp.EncodedFormat == SkiaSharp.SKEncodedImageFormat.Webp &&
+                              openedWebp.OrientedPixelWidth == 12 &&
+                              openedWebp.OrientedPixelHeight == 12 &&
+                              openedWebp.FrameCount == 3;
+                if (animOk && openedWebp != null)
+                {
+                    using var f0 = openedWebp.DecodeFrameToSoftwareBitmap(0, 400, 16 * 1024 * 1024, Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied);
+                    using var f1 = openedWebp.DecodeFrameToSoftwareBitmap(1, 400, 16 * 1024 * 1024, Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied);
+                    using var f2 = openedWebp.DecodeFrameToSoftwareBitmap(2, 400, 16 * 1024 * 1024, Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied);
+                    animOk = f0.PixelWidth == 12 && f0.PixelHeight == 12 && f1.PixelWidth == 12 && f2.PixelWidth == 12;
+                }
+                Report(animOk, "Built-in SkiaSharp fallback decodes multi-frame WebP without Windows codec");
+
+                using var msBad = new MemoryStream(Encoding.ASCII.GetBytes("not a valid image payload"));
+                using var badOpened = SkiaImageFallback.TryOpen(msBad);
+                Report(badOpened == null, "Built-in SkiaSharp fallback rejects non-image bytes safely");
+            }
             using (var reservedOne = BrowserDownloadPath.Reserve(testRoot, "same-name.bin"))
             using (var reservedTwo = BrowserDownloadPath.Reserve(testRoot, "same-name.bin"))
             {

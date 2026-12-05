@@ -251,29 +251,30 @@ public sealed partial class PlayerPage : Page
                     {
                         string ext = (item.FileExtension ?? string.Empty).ToLowerInvariant();
                         openedImage = await VaultImageDecoder.OpenAsync(item, imageLoad.Token);
-                        if (ext is ".gif" or ".webp")
+                        bool isWebp = ext == ".webp" || openedImage.Skia?.EncodedFormat == SkiaSharp.SKEncodedImageFormat.Webp;
+                        if (isWebp && openedImage.FrameCount > 1)
                         {
-                            var random = openedImage.Stream;
-                            var decoder = openedImage.Decoder;
-                            animateWebp = ext == ".webp" && decoder.FrameCount > 1;
-                            if (ext == ".gif" && decoder.FrameCount > 1)
+                            animateWebp = true;
+                        }
+                        else if (ext == ".gif" && !openedImage.IsSkiaFallback && openedImage.FrameCount > 1)
+                        {
+                            var random = openedImage.Stream!;
+                            var decoder = openedImage.Decoder!;
+                            random.Seek(0);
+                            var size = VaultImageDecoder.GetDecodeSize(decoder.OrientedPixelWidth, decoder.OrientedPixelHeight, 16384, 16 * 1024 * 1024);
+                            var anim = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage
                             {
-                                random.Seek(0);
-                                var size = VaultImageDecoder.GetDecodeSize(decoder.OrientedPixelWidth, decoder.OrientedPixelHeight, 16384, 16 * 1024 * 1024);
-                                var anim = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage
-                                {
-                                    AutoPlay = true, DecodePixelWidth = (int)size.Width, DecodePixelHeight = (int)size.Height
-                                };
-                                await anim.SetSourceAsync(random).AsTask(imageLoad.Token);
-                                animatedBitmap = anim;
-                                animatedWidth = (int)size.Width;
-                                animatedHeight = (int)size.Height;
-                            }
+                                AutoPlay = true, DecodePixelWidth = (int)size.Width, DecodePixelHeight = (int)size.Height
+                            };
+                            await anim.SetSourceAsync(random).AsTask(imageLoad.Token);
+                            animatedBitmap = anim;
+                            animatedWidth = (int)size.Width;
+                            animatedHeight = (int)size.Height;
                         }
 
                         if (animatedBitmap == null)
                         {
-                            bitmap = await VaultImageDecoder.DecodeAsync(openedImage.Decoder, 16384, imageLoad.Token);
+                            bitmap = await VaultImageDecoder.DecodeAsync(openedImage, 16384, imageLoad.Token);
                         }
                     }
                     finally { _loadGate.Release(); }
@@ -290,7 +291,7 @@ public sealed partial class PlayerPage : Page
                 }
                 _imagePixelWidth = animatedBitmap != null ? animatedWidth : bitmap!.Value.Width;
                 _imagePixelHeight = animatedBitmap != null ? animatedHeight : bitmap!.Value.Height;
-                _originalPixelWidth = openedImage!.Decoder.OrientedPixelWidth;
+                _originalPixelWidth = openedImage!.OrientedPixelWidth;
                 _imageLayout = _preferredImageLayout ?? (_imagePixelHeight >= _imagePixelWidth * 2.0 ? ImageLayoutMode.Width : ImageLayoutMode.Window);
                 ImageViewer.Source = (ImageSource?)animatedBitmap ?? bitmap!.Value.Source;
                 if (animateWebp)

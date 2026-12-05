@@ -10,6 +10,7 @@ Stealth uses third-party components under their respective licenses and notices.
 | Windows SDK and build tools | Microsoft license terms supplied with the NuGet packages |
 | Microsoft Edge WebView2 | https://developer.microsoft.com/microsoft-edge/webview2/ |
 | AngleSharp, used to read bookmark HTML locally | https://github.com/AngleSharp/AngleSharp/blob/ce77086cb6637b466268ed8003f079039a85d602/LICENSE |
+| SkiaSharp, used as a built-in WebP and fallback image decoder | https://github.com/mono/SkiaSharp/blob/main/LICENSE.md |
 | System.Security.Cryptography.ProtectedData | https://github.com/dotnet/runtime |
 
 WebView2 Evergreen Runtime is installed and serviced separately by Microsoft; it is not embedded in the portable ZIP. System codecs remain Windows components. The original Stealth icon's provenance is recorded in `Assets/AppIcon.README.md` in the source repository.

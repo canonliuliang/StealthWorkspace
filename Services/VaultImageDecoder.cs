@@ -9,11 +9,40 @@ internal static class VaultImageDecoder
 {
     internal readonly record struct DecodedImage(SoftwareBitmapSource Source, int Width, int Height);
 
-    internal sealed class OpenedImage(Stream input, IRandomAccessStream stream, BitmapDecoder decoder) : IDisposable
+    internal sealed class OpenedImage : IDisposable
     {
-        internal IRandomAccessStream Stream { get; } = stream;
-        internal BitmapDecoder Decoder { get; } = decoder;
-        public void Dispose() { try { Stream.Dispose(); } finally { input.Dispose(); } }
+        internal OpenedImage(SkiaImageFallback.OpenedSkiaImage skia)
+        {
+            Skia = skia;
+        }
+
+        private readonly Stream? _input;
+        private readonly IRandomAccessStream? _stream;
+
+        internal OpenedImage(Stream input, IRandomAccessStream stream, BitmapDecoder decoder)
+        {
+            _input = input;
+            _stream = stream;
+            Decoder = decoder;
+        }
+
+        internal IRandomAccessStream? Stream => _stream;
+        internal BitmapDecoder? Decoder { get; }
+        internal SkiaImageFallback.OpenedSkiaImage? Skia { get; }
+        internal bool IsSkiaFallback => Skia != null;
+        internal uint OrientedPixelWidth => Skia?.OrientedPixelWidth ?? Decoder!.OrientedPixelWidth;
+        internal uint OrientedPixelHeight => Skia?.OrientedPixelHeight ?? Decoder!.OrientedPixelHeight;
+        internal uint FrameCount => Skia?.FrameCount ?? Decoder!.FrameCount;
+
+        public void Dispose()
+        {
+            try { Skia?.Dispose(); }
+            finally
+            {
+                try { _stream?.Dispose(); }
+                finally { _input?.Dispose(); }
+            }
+        }
     }
 
     internal static Task<OpenedImage> OpenAsync(VaultItem item, CancellationToken token) => Task.Run(async () =>
@@ -26,14 +55,43 @@ internal static class VaultImageDecoder
             stream = input.AsRandomAccessStream();
             return new OpenedImage(input, stream, await BitmapDecoder.CreateAsync(stream).AsTask(token).ConfigureAwait(false));
         }
-        catch { stream?.Dispose(); input.Dispose(); throw; }
+        catch (Exception wicEx) when (!token.IsCancellationRequested)
+        {
+            // Read via Skia BEFORE disposing stream, since AsRandomAccessStream().Dispose() closes input.
+            var skia = SkiaImageFallback.TryOpen(input);
+            try { stream?.Dispose(); } finally { input.Dispose(); }
+            if (skia != null)
+                return new OpenedImage(skia);
+            throw new InvalidDataException($"无法解码图片（0x{wicEx.HResult:X8}）。", wicEx);
+        }
+        catch
+        {
+            try { stream?.Dispose(); } finally { input.Dispose(); }
+            throw;
+        }
     }, token);
 
     internal static async Task<DecodedImage> DecodeAsync(VaultItem item, uint maxEdge, CancellationToken cancellationToken,
         ulong maxPixels = 16 * 1024 * 1024)
     {
         using var image = await OpenAsync(item, cancellationToken);
-        return await DecodeAsync(image.Decoder, maxEdge, cancellationToken, maxPixels);
+        return await DecodeAsync(image, maxEdge, cancellationToken, maxPixels);
+    }
+
+    internal static async Task<DecodedImage> DecodeAsync(OpenedImage opened, uint maxEdge, CancellationToken token,
+        ulong maxPixels = 16 * 1024 * 1024)
+    {
+        if (opened.Skia is { } skia)
+        {
+            SoftwareBitmap bitmap = await Task.Run(() =>
+            {
+                token.ThrowIfCancellationRequested();
+                return skia.DecodeFrameToSoftwareBitmap(0, maxEdge, maxPixels, BitmapAlphaMode.Premultiplied);
+            }, token);
+            int width = bitmap.PixelWidth, height = bitmap.PixelHeight;
+            return new(await CreateSourceAsync(bitmap, token), width, height);
+        }
+        return await DecodeAsync(opened.Decoder!, maxEdge, token, maxPixels);
     }
 
     internal static async Task<DecodedImage> DecodeAsync(BitmapDecoder decoder, uint maxEdge, CancellationToken token,

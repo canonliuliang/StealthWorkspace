@@ -20,24 +20,50 @@ public sealed partial class PlayerPage
         CancellationToken token = lifetime.Token;
         try
         {
-            var decoder = opened.Decoder;
-            uint repeats = await ReadWebpPropertyAsync(decoder.BitmapContainerProperties, "/anim/LoopCount", token);
+            if (opened.Skia is { } skia)
+            {
+                uint repeats = skia.LoopCount;
+                uint frameCount = skia.FrameCount;
+                uint index = 0, completed = 0;
+                uint maxEdge = Math.Max(width, height);
+                while (true)
+                {
+                    uint duration = skia.GetFrameDurationMs((int)index);
+                    await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(duration, 10u)), token);
+                    if (++index == frameCount)
+                    {
+                        if (++completed == repeats && repeats != 0) break;
+                        index = 0;
+                    }
+                    int nextIdx = (int)index;
+                    var pixels = await Task.Run(() =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        return skia.DecodeFrameToSoftwareBitmap(nextIdx, maxEdge, 16 * 1024 * 1024, BitmapAlphaMode.Premultiplied);
+                    }, token);
+                    await VaultImageDecoder.SetPixelsAsync(source, pixels, token);
+                }
+                return;
+            }
+
+            var decoder = opened.Decoder!;
+            uint wicRepeats = await ReadWebpPropertyAsync(decoder.BitmapContainerProperties, "/anim/LoopCount", token);
             var transform = new BitmapTransform { ScaledWidth = width, ScaledHeight = height, InterpolationMode = BitmapInterpolationMode.Fant };
-            uint index = 0, completed = 0;
-            var frame = await decoder.GetFrameAsync(index).AsTask(token);
+            uint wicIndex = 0, wicCompleted = 0;
+            var frame = await decoder.GetFrameAsync(wicIndex).AsTask(token);
             while (true)
             {
                 // Wait on the displayed frame, including the final frame of a finite loop.
                 uint duration = await ReadWebpPropertyAsync(frame.BitmapProperties, "/anmf/FrameDuration", token);
                 await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(duration, 10u)), token);
-                if (++index == decoder.FrameCount)
+                if (++wicIndex == decoder.FrameCount)
                 {
-                    if (++completed == repeats && repeats != 0) break;
-                    index = 0;
+                    if (++wicCompleted == wicRepeats && wicRepeats != 0) break;
+                    wicIndex = 0;
                 }
                 var pixels = await Task.Run(async () =>
                 {
-                    frame = await decoder.GetFrameAsync(index).AsTask(token).ConfigureAwait(false);
+                    frame = await decoder.GetFrameAsync(wicIndex).AsTask(token).ConfigureAwait(false);
                     return await frame.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
                         transform, ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb).AsTask(token).ConfigureAwait(false);
                 }, token);
