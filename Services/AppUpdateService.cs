@@ -41,12 +41,27 @@ public sealed record AppUpdateInfo(
     long? PackageSizeBytes,
     string? InstallerUrl,
     string? InstallerSha256,
-    string SourceName)
+    string SourceName,
+    string? DirectPackageUrl = null)
 {
     public bool CanAutoApply =>
         !string.IsNullOrWhiteSpace(PackageUrl) &&
         AppUpdateService.IsValidSha256Hex(PackageSha256);
 }
+
+public enum OneClickUpdateStatus
+{
+    UpToDate = 0,
+    ReadyToApply = 1,
+    ManualDownloadRequired = 2
+}
+
+public sealed record OneClickUpdateResult(
+    OneClickUpdateStatus Status,
+    string CurrentVersion,
+    AppUpdateInfo? Latest,
+    StagedAppUpdate? Staged,
+    string Message);
 
 public sealed record AppUpdateCheckResult(
     bool UpdateAvailable,
@@ -396,6 +411,50 @@ public sealed class AppUpdateService
         }
     }
 
+    public async Task<OneClickUpdateResult> OneClickUpdateAsync(
+        IProgress<AppUpdateProgress>? progress = null,
+        CancellationToken ct = default)
+    {
+        if (StagedUpdate != null && AppUpdateVersion.IsNewer(StagedUpdate.Info.Version, _currentVersion))
+        {
+            return new OneClickUpdateResult(
+                OneClickUpdateStatus.ReadyToApply,
+                _currentVersion,
+                StagedUpdate.Info,
+                StagedUpdate,
+                $"新版本 {StagedUpdate.Info.Version} 已就绪，正在重启完成更新…");
+        }
+
+        var check = await CheckForUpdatesAsync(silent: false, ct);
+        if (!check.UpdateAvailable || check.Latest == null)
+        {
+            return new OneClickUpdateResult(
+                OneClickUpdateStatus.UpToDate,
+                _currentVersion,
+                check.Latest,
+                null,
+                check.Summary);
+        }
+
+        if (!check.Latest.CanAutoApply)
+        {
+            return new OneClickUpdateResult(
+                OneClickUpdateStatus.ManualDownloadRequired,
+                _currentVersion,
+                check.Latest,
+                null,
+                check.Summary);
+        }
+
+        var staged = await DownloadAndStageUpdateAsync(check.Latest, progress, ct);
+        return new OneClickUpdateResult(
+            OneClickUpdateStatus.ReadyToApply,
+            _currentVersion,
+            check.Latest,
+            staged,
+            $"新版本 {check.Latest.Version} 已校验通过，正在重启并完成升级…");
+    }
+
     public async Task<StagedAppUpdate> DownloadAndStageUpdateAsync(
         AppUpdateInfo info,
         IProgress<AppUpdateProgress>? progress = null,
@@ -405,7 +464,11 @@ public sealed class AppUpdateService
         if (!info.CanAutoApply || string.IsNullOrWhiteSpace(info.PackageUrl) || string.IsNullOrWhiteSpace(info.PackageSha256))
             throw new InvalidOperationException("该版本缺少完整的 SHA-256 校验信息，请前往发布页手动下载安装包。");
 
-        Uri packageUri = ValidateUpdateUrl(info.PackageUrl, _allowLoopbackHttp);
+        Uri primaryUri = ValidateUpdateUrl(info.PackageUrl, _allowLoopbackHttp);
+        Uri? fallbackUri = !string.IsNullOrWhiteSpace(info.DirectPackageUrl) &&
+                           !string.Equals(info.DirectPackageUrl.Trim(), info.PackageUrl.Trim(), StringComparison.OrdinalIgnoreCase)
+            ? ValidateUpdateUrl(info.DirectPackageUrl, _allowLoopbackHttp)
+            : null;
         string expectedSha = info.PackageSha256.Trim().ToLowerInvariant();
 
         await _gate.WaitAsync(ct);
@@ -417,54 +480,22 @@ public sealed class AppUpdateService
         {
             State = AppUpdateState.Downloading;
             StatusMessage = $"正在下载 {info.Version} 更新包…";
-            ReportProgress(progress, "正在连接更新服务器…", 0, info.PackageSizeBytes, 0.02);
+            ReportProgress(progress, $"发现新版本 {info.Version}，正在连接更新服务器…", 0, info.PackageSizeBytes, 0.02);
 
             SafeFileSystem.EnsureWorkspaceDirectory(_updatesRoot);
             CleanupStaleStages(_updatesRoot, keepStageRoot: null);
             Directory.CreateDirectory(stageRoot);
 
-            using (var req = new HttpRequestMessage(HttpMethod.Get, packageUri))
-            using (var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct))
+            try
             {
-                if (!resp.IsSuccessStatusCode)
-                    throw new HttpRequestException($"下载更新包失败（HTTP {(int)resp.StatusCode}）。");
-
-                long? totalBytes = resp.Content.Headers.ContentLength ?? info.PackageSizeBytes;
-                if (totalBytes.HasValue && totalBytes.Value > MaxPackageBytes)
-                    throw new InvalidDataException("更新包大小超出安全限制。");
-
-                await using var netStream = await resp.Content.ReadAsStreamAsync(ct);
-                await using var fileStream = new FileStream(zipPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-                using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-
-                byte[] buffer = new byte[81920];
-                long received = 0;
-                long lastReportTick = 0;
-
-                while (true)
-                {
-                    int read = await netStream.ReadAsync(buffer, ct);
-                    if (read == 0) break;
-                    received += read;
-                    if (received > MaxPackageBytes)
-                        throw new InvalidDataException("更新包大小超出安全限制。");
-
-                    hasher.AppendData(buffer, 0, read);
-                    await fileStream.WriteAsync(buffer.AsMemory(0, read), ct);
-
-                    long nowTick = Environment.TickCount64;
-                    if (nowTick - lastReportTick >= 120 || (totalBytes.HasValue && received == totalBytes.Value))
-                    {
-                        lastReportTick = nowTick;
-                        double frac = totalBytes is > 0 ? Math.Clamp(received / (double)totalBytes.Value * 0.80, 0.02, 0.80) : 0.40;
-                        ReportProgress(progress, FormatDownloadText(received, totalBytes), received, totalBytes, frac);
-                    }
-                }
-
-                await fileStream.FlushAsync(ct);
-                string actualSha = Convert.ToHexString(hasher.GetHashAndReset()).ToLowerInvariant();
-                if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(actualSha), Encoding.ASCII.GetBytes(expectedSha)))
-                    throw new InvalidDataException("更新包 SHA-256 完整性校验失败，已自动丢弃该下载文件。");
+                await DownloadAndVerifyFileAsync(primaryUri, zipPath, info.PackageSizeBytes, expectedSha, progress, ct);
+            }
+            catch (Exception ex) when (fallbackUri != null && ex is HttpRequestException or IOException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                AppLog.Warn($"主下载通道失败 ({ex.GetType().Name})，自动切换备用直连源重试。");
+                try { if (File.Exists(zipPath)) File.Delete(zipPath); } catch { }
+                ReportProgress(progress, "主通道繁忙，正在切换备用下载通道…", 0, info.PackageSizeBytes, 0.03);
+                await DownloadAndVerifyFileAsync(fallbackUri, zipPath, info.PackageSizeBytes, expectedSha, progress, ct);
             }
 
             ReportProgress(progress, "校验通过，正在解压更新包…", 0, null, 0.86);
@@ -476,7 +507,7 @@ public sealed class AppUpdateService
             StagedUpdate = staged;
             AvailableUpdate = info;
             State = AppUpdateState.ReadyToRestart;
-            StatusMessage = $"新版本 {info.Version} 已下载并校验完成，点击“立即重启完成更新”即可生效。";
+            StatusMessage = $"新版本 {info.Version} 已下载并校验完成，正在准备重启更新…";
             ReportProgress(progress, StatusMessage, 1, 1, 1.0);
             NotifyStateChanged();
             return staged;
@@ -487,7 +518,7 @@ public sealed class AppUpdateService
             if (ex is OperationCanceledException)
             {
                 State = AppUpdateState.UpdateAvailable;
-                StatusMessage = "已取消下载更新。";
+                StatusMessage = "已取消更新下载。";
             }
             else
             {
@@ -501,6 +532,57 @@ public sealed class AppUpdateService
         {
             _gate.Release();
         }
+    }
+
+    private async Task DownloadAndVerifyFileAsync(
+        Uri packageUri,
+        string zipPath,
+        long? declaredSize,
+        string expectedSha,
+        IProgress<AppUpdateProgress>? progress,
+        CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, packageUri);
+        using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!resp.IsSuccessStatusCode)
+            throw new HttpRequestException($"下载更新包失败（HTTP {(int)resp.StatusCode}）。");
+
+        long? totalBytes = resp.Content.Headers.ContentLength ?? declaredSize;
+        if (totalBytes.HasValue && totalBytes.Value > MaxPackageBytes)
+            throw new InvalidDataException("更新包大小超出安全限制。");
+
+        await using var netStream = await resp.Content.ReadAsStreamAsync(ct);
+        await using var fileStream = new FileStream(zipPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+
+        byte[] buffer = new byte[81920];
+        long received = 0;
+        long lastReportTick = 0;
+
+        while (true)
+        {
+            int read = await netStream.ReadAsync(buffer, ct);
+            if (read == 0) break;
+            received += read;
+            if (received > MaxPackageBytes)
+                throw new InvalidDataException("更新包大小超出安全限制。");
+
+            hasher.AppendData(buffer, 0, read);
+            await fileStream.WriteAsync(buffer.AsMemory(0, read), ct);
+
+            long nowTick = Environment.TickCount64;
+            if (nowTick - lastReportTick >= 120 || (totalBytes.HasValue && received == totalBytes.Value))
+            {
+                lastReportTick = nowTick;
+                double frac = totalBytes is > 0 ? Math.Clamp(received / (double)totalBytes.Value * 0.80, 0.02, 0.80) : 0.40;
+                ReportProgress(progress, FormatDownloadText(received, totalBytes), received, totalBytes, frac);
+            }
+        }
+
+        await fileStream.FlushAsync(ct);
+        string actualSha = Convert.ToHexString(hasher.GetHashAndReset()).ToLowerInvariant();
+        if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(actualSha), Encoding.ASCII.GetBytes(expectedSha)))
+            throw new InvalidDataException("更新包 SHA-256 完整性校验失败，已自动丢弃该下载文件。");
     }
 
     public bool LaunchApplyUpdateAndRequestExit()
@@ -650,6 +732,7 @@ public sealed class AppUpdateService
         var notes = ParseNotes(root);
 
         string? pkgUrl = null;
+        string? directPkgUrl = null;
         string? pkgSha = null;
         long? pkgSize = null;
         string? installerUrl = null;
@@ -661,6 +744,7 @@ public sealed class AppUpdateService
             pkg.ValueKind == JsonValueKind.Object)
         {
             pkgUrl = GetString(pkg, "url");
+            directPkgUrl = GetString(pkg, "directUrl") ?? GetString(pkg, "upstreamUrl");
             pkgSha = GetString(pkg, "sha256");
             if (pkg.TryGetProperty("sizeBytes", out var sz) && sz.TryGetInt64(out long bytes) && bytes > 0)
                 pkgSize = bytes;
@@ -668,6 +752,7 @@ public sealed class AppUpdateService
             installerSha = GetString(pkg, "installerSha256");
 
             if (!string.IsNullOrWhiteSpace(pkgUrl)) ValidateUpdateUrl(pkgUrl, _allowLoopbackHttp);
+            if (!string.IsNullOrWhiteSpace(directPkgUrl)) ValidateUpdateUrl(directPkgUrl, _allowLoopbackHttp);
             if (!string.IsNullOrWhiteSpace(installerUrl)) ValidateUpdateUrl(installerUrl, _allowLoopbackHttp);
         }
 
@@ -683,7 +768,8 @@ public sealed class AppUpdateService
             PackageSizeBytes: pkgSize,
             InstallerUrl: installerUrl,
             InstallerSha256: installerSha,
-            SourceName: "Stealth Cloud");
+            SourceName: "Stealth Cloud",
+            DirectPackageUrl: directPkgUrl);
     }
 
     private async Task<AppUpdateInfo?> FetchGitHubLatestAsync(string apiUrl, CancellationToken ct)

@@ -179,6 +179,11 @@ internal static class AppUpdateSelfTest
                     {
                         WriteResponse(ctx.Response, 200, "application/zip", wrongArchZip);
                     }
+                    else if (path == "/pkg/proxy-502.zip")
+                    {
+                        ctx.Response.StatusCode = 502;
+                        ctx.Response.Close();
+                    }
                     else
                     {
                         ctx.Response.StatusCode = 404;
@@ -264,6 +269,56 @@ internal static class AppUpdateSelfTest
             report(fallbackCheck.UpdateAvailable && fallbackCheck.Latest?.SourceName == "GitHub Releases" &&
                    fallbackCheck.Latest.CanAutoApply && fallbackCheck.Latest.PackageSha256 == goodSha,
                 "AppUpdateService falls back to GitHub Releases API and loads SHA256SUMS.txt",
+                string.Empty);
+
+            // One-click update flow (check + download + verify + extract in one call) + directUrl failover on proxy 502
+            primaryReturns404 = false;
+            var oneClickSvc = new AppUpdateService(
+                http,
+                baseUrl + "/v1/updates/latest.json",
+                baseUrl + "/github/latest",
+                currentVersion: "RC3.4.0",
+                runtimeIdentifier: "win-arm64",
+                updatesRoot: Path.Combine(updateWork, "oneclick-stage"),
+                allowLoopbackHttp: true);
+            var oneClickRes = await oneClickSvc.OneClickUpdateAsync();
+            report(oneClickRes.Status == OneClickUpdateStatus.ReadyToApply &&
+                   oneClickRes.Staged != null &&
+                   File.ReadAllText(Path.Combine(oneClickRes.Staged.AppDirectory, "StealthWorkspace.exe")) == "NEW-EXE-RC3.5.0",
+                "AppUpdateService OneClickUpdateAsync checks, downloads, verifies and stages in a single step",
+                string.Empty);
+
+            var upToDateSvc = new AppUpdateService(
+                http,
+                baseUrl + "/v1/updates/latest.json",
+                baseUrl + "/github/latest",
+                currentVersion: "RC3.5.0",
+                runtimeIdentifier: "win-arm64",
+                updatesRoot: Path.Combine(updateWork, "uptodate-stage"),
+                allowLoopbackHttp: true);
+            var upToDateRes = await upToDateSvc.OneClickUpdateAsync();
+            report(upToDateRes.Status == OneClickUpdateStatus.UpToDate && upToDateRes.Staged == null,
+                "AppUpdateService OneClickUpdateAsync reports UpToDate when already on latest version",
+                string.Empty);
+
+            var failoverInfo = check.Latest! with
+            {
+                PackageUrl = baseUrl + "/pkg/proxy-502.zip",
+                DirectPackageUrl = baseUrl + "/pkg/good.zip",
+                PackageSha256 = goodSha
+            };
+            var failoverSvc = new AppUpdateService(
+                http,
+                baseUrl + "/v1/updates/latest.json",
+                baseUrl + "/github/latest",
+                currentVersion: "RC3.4.0",
+                runtimeIdentifier: "win-arm64",
+                updatesRoot: Path.Combine(updateWork, "failover-stage"),
+                allowLoopbackHttp: true);
+            var failoverStaged = await failoverSvc.DownloadAndStageUpdateAsync(failoverInfo);
+            report(failoverSvc.State == AppUpdateState.ReadyToRestart &&
+                   File.ReadAllText(Path.Combine(failoverStaged.AppDirectory, "StealthWorkspace.exe")) == "NEW-EXE-RC3.5.0",
+                "AppUpdateService fails over to DirectPackageUrl when primary proxy returns HTTP 502",
                 string.Empty);
 
             // 5. Native C# Self-Updater atomic swap, portable WorkspaceData preservation, and rollback

@@ -776,6 +776,39 @@ public sealed partial class MainWindow : Window
         else (_cleanerItem.InfoBadge ??= new InfoBadge()).Value = work?.Percent ?? -1;
         AutomationProperties.SetHelpText(_cleanerItem, status ?? "");
         ToolTipService.SetToolTip(_cleanerItem, status ?? "痕迹清理");
+        RefreshSettingsUpdateBadge();
+    }
+
+    private void OnAppUpdateStateChanged()
+    {
+        if (_shutdownStarted || _windowClosed) return;
+        if (DispatcherQueue.HasThreadAccess) RefreshSettingsUpdateBadge();
+        else DispatcherQueue.TryEnqueue(RefreshSettingsUpdateBadge);
+    }
+
+    private void RefreshSettingsUpdateBadge()
+    {
+        if (_navigation?.SettingsItem is not NavigationViewItem settingsItem) return;
+        if (_shutdownStarted || _windowClosed || _isLocked || SmokeTest.Enabled || VaultService.Instance.IsDecoyMode)
+        {
+            settingsItem.InfoBadge = null;
+            ToolTipService.SetToolTip(settingsItem, null);
+            return;
+        }
+        var svc = AppUpdateService.Instance;
+        bool hasUpdate = svc.State is AppUpdateState.UpdateAvailable or AppUpdateState.ReadyToRestart &&
+                         svc.AvailableUpdate is { } info &&
+                         AppUpdateVersion.IsNewer(info.Version, AppInfo.ProductVersion);
+        if (hasUpdate)
+        {
+            (settingsItem.InfoBadge ??= new InfoBadge()).Value = -1;
+            ToolTipService.SetToolTip(settingsItem, $"发现新版本 {svc.AvailableUpdate!.Version}，点击前往设置一键更新");
+        }
+        else
+        {
+            settingsItem.InfoBadge = null;
+            ToolTipService.SetToolTip(settingsItem, null);
+        }
     }
 
     #endregion
@@ -1123,6 +1156,7 @@ public sealed partial class MainWindow : Window
                 AutomationProperties.SetHelpText(_cleanerItem, "");
                 ToolTipService.SetToolTip(_cleanerItem, null);
             }
+            RefreshSettingsUpdateBadge();
 
             if (NavFrame.CurrentSourcePageType != typeof(LockPage))
             {
@@ -1250,6 +1284,8 @@ public sealed partial class MainWindow : Window
         WorkspaceContent.Children.Add(navigation);
         _navigation = navigation;
         navigation.ApplyTemplate();
+        AppUpdateService.Instance.StateChanged -= OnAppUpdateStateChanged;
+        AppUpdateService.Instance.StateChanged += OnAppUpdateStateChanged;
     }
 
     internal void SetPageNavigationBlocked(Page owner, bool blocked)
@@ -1676,6 +1712,7 @@ public sealed partial class MainWindow : Window
         var dispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         _windowClosed = true;
         VaultWork.Changed -= RefreshWorkspaceStatus;
+        AppUpdateService.Instance.StateChanged -= OnAppUpdateStateChanged;
         SmokeTest.Report("Window Closed 事件已触发");
         try { await ShutdownWorkspaceAsync(); }
         finally

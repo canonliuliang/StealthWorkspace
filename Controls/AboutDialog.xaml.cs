@@ -144,18 +144,30 @@ public sealed partial class AboutDialog : ContentDialog
 
     private async void CheckUpdate_Click(object sender, RoutedEventArgs args)
     {
-        if (AppUpdateService.Instance.IsBusy) return;
+        var svc = AppUpdateService.Instance;
+        if (svc.IsBusy) return;
         _updateCts?.Cancel();
         _updateCts?.Dispose();
-        _updateCts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        _updateCts = new CancellationTokenSource();
+        var progress = new Progress<AppUpdateProgress>(_ => RefreshAboutUpdateUi());
         try
         {
-            await AppUpdateService.Instance.CheckForUpdatesAsync(silent: false, _updateCts.Token);
+            var result = await svc.OneClickUpdateAsync(progress, _updateCts.Token);
+            if (result.Status == OneClickUpdateStatus.ReadyToApply)
+            {
+                RefreshAboutUpdateUi();
+                await Task.Delay(900, _updateCts.Token);
+                if (svc.LaunchApplyUpdateAndRequestExit())
+                {
+                    Hide();
+                    MainWindow.Current?.RequestCloseForUpdate();
+                }
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            AboutUpdateStatus.Text = "检查更新失败：" + ex.Message;
+            AboutUpdateStatus.Text = "自动更新失败：" + ex.Message;
             AboutUpdateStatus.Visibility = Visibility.Visible;
         }
         finally { RefreshAboutUpdateUi(); }

@@ -51,15 +51,15 @@ public sealed partial class SettingsPage
             AppUpdateState.Checking => "检查中",
             AppUpdateState.UpToDate => $"已是最新 · {AppInfo.DisplayVersion}",
             AppUpdateState.UpdateAvailable => $"新版本 {info?.Version}",
-            AppUpdateState.Downloading => "下载中",
-            AppUpdateState.ReadyToRestart => $"待重启 · {svc.StagedUpdate?.Info.Version}",
-            AppUpdateState.Error => "检查异常",
+            AppUpdateState.Downloading => "自动下载中",
+            AppUpdateState.ReadyToRestart => $"就绪 · {svc.StagedUpdate?.Info.Version}",
+            AppUpdateState.Error => "更新异常",
             _ => $"{AppInfo.DisplayVersion} · {AppUpdateService.ResolveCurrentRuntimeIdentifier()}"
         };
 
         UpdateStatusText.Text = !string.IsNullOrWhiteSpace(svc.StatusMessage)
             ? svc.StatusMessage
-            : $"当前版本 {AppInfo.DisplayVersion}（{AppUpdateService.ResolveCurrentRuntimeIdentifier()}）。支持应用内自动检查、SHA-256 校验与原子升级，升级时保留全部加密数据。";
+            : $"当前版本 {AppInfo.DisplayVersion}（{AppUpdateService.ResolveCurrentRuntimeIdentifier()}）。点一下下方按钮即可自动检查、下载校验并重启完成升级，保留全部加密数据。";
 
         UpdateNotesPanel.Children.Clear();
         if (state is AppUpdateState.UpdateAvailable or AppUpdateState.Downloading or AppUpdateState.ReadyToRestart &&
@@ -84,23 +84,25 @@ public sealed partial class SettingsPage
         bool busy = svc.IsBusy;
         bool hasNewer = info != null && AppUpdateVersion.IsNewer(info.Version, AppInfo.ProductVersion);
 
+        CheckUpdateBtn.Content = state switch
+        {
+            AppUpdateState.Checking => "正在检查更新…",
+            AppUpdateState.Downloading => "正在下载更新…",
+            AppUpdateState.UpdateAvailable when hasNewer && info!.CanAutoApply => $"一键更新至 {info.Version}",
+            _ => "检查并自动更新"
+        };
         CheckUpdateBtn.IsEnabled = !busy;
         CheckUpdateBtn.Visibility = state == AppUpdateState.ReadyToRestart ? Visibility.Collapsed : Visibility.Visible;
-
-        DownloadUpdateBtn.Visibility = state is AppUpdateState.UpdateAvailable or AppUpdateState.Error && hasNewer && info!.CanAutoApply
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        DownloadUpdateBtn.IsEnabled = !busy;
 
         RestartUpdateBtn.Visibility = state == AppUpdateState.ReadyToRestart && svc.StagedUpdate != null
             ? Visibility.Visible
             : Visibility.Collapsed;
 
-        OpenReleasePageBtn.Visibility = hasNewer && !string.IsNullOrWhiteSpace(info?.ReleaseUrl)
+        OpenReleasePageBtn.Visibility = hasNewer && !info!.CanAutoApply && !string.IsNullOrWhiteSpace(info.ReleaseUrl)
             ? Visibility.Visible
             : Visibility.Collapsed;
 
-        CancelUpdateBtn.Visibility = state == AppUpdateState.Downloading ? Visibility.Visible : Visibility.Collapsed;
+        CancelUpdateBtn.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
 
         if (state == AppUpdateState.Downloading)
         {
@@ -136,52 +138,44 @@ public sealed partial class SettingsPage
 
     private async void CheckUpdate_Click(object sender, RoutedEventArgs e)
     {
-        if (AppUpdateService.Instance.IsBusy) return;
-        _updateCts?.Cancel();
-        _updateCts?.Dispose();
-        _updateCts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
-        try
-        {
-            var result = await AppUpdateService.Instance.CheckForUpdatesAsync(silent: false, _updateCts.Token);
-            ShowInfo(result.Summary, result.UpdateAvailable ? InfoBarSeverity.Informational : InfoBarSeverity.Success);
-        }
-        catch (OperationCanceledException)
-        {
-            ShowInfo("已取消检查更新。", InfoBarSeverity.Informational);
-        }
-        catch (Exception ex)
-        {
-            ShowInfo("检查更新失败：" + ex.Message, InfoBarSeverity.Warning);
-        }
-        finally
-        {
-            RefreshAppUpdateUi();
-        }
-    }
-
-    private async void DownloadUpdate_Click(object sender, RoutedEventArgs e)
-    {
         var svc = AppUpdateService.Instance;
-        var info = svc.AvailableUpdate;
-        if (svc.IsBusy || info == null) return;
+        if (svc.IsBusy) return;
 
         _updateCts?.Cancel();
         _updateCts?.Dispose();
         _updateCts = new CancellationTokenSource();
         var progress = new Progress<AppUpdateProgress>(_ => RefreshAppUpdateUi());
+
         try
         {
-            await svc.DownloadAndStageUpdateAsync(info, progress, _updateCts.Token);
-            ShowInfo($"新版本 {info.Version} 已校验完成，点击“立即重启完成更新”即可完成升级。", InfoBarSeverity.Success);
+            var result = await svc.OneClickUpdateAsync(progress, _updateCts.Token);
+            if (result.Status == OneClickUpdateStatus.UpToDate)
+            {
+                ShowInfo(result.Message, InfoBarSeverity.Success);
+            }
+            else if (result.Status == OneClickUpdateStatus.ManualDownloadRequired)
+            {
+                ShowInfo(result.Message, InfoBarSeverity.Informational);
+            }
+            else if (result.Status == OneClickUpdateStatus.ReadyToApply)
+            {
+                ShowInfo(result.Message, InfoBarSeverity.Success);
+                RefreshAppUpdateUi();
+                await Task.Delay(900, _updateCts.Token);
+                if (svc.LaunchApplyUpdateAndRequestExit())
+                {
+                    MainWindow.Current?.RequestCloseForUpdate();
+                }
+            }
         }
         catch (OperationCanceledException)
         {
-            ShowInfo("已取消更新下载。", InfoBarSeverity.Informational);
+            ShowInfo("已取消自动更新。", InfoBarSeverity.Informational);
         }
         catch (Exception ex)
         {
-            AppLog.Error("下载更新包失败", ex);
-            ShowInfo("下载更新失败：" + ex.Message, InfoBarSeverity.Error);
+            AppLog.Error("一键自动更新失败", ex);
+            ShowInfo("自动更新失败：" + ex.Message, InfoBarSeverity.Warning);
         }
         finally
         {

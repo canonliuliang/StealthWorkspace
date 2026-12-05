@@ -10,6 +10,9 @@ const LOCKOUT_SECONDS = 300;
 const BLOB_NAME_RE = /^[A-Za-z0-9._-]{1,128}\.svault$/i;
 const HEX_RE = /^[0-9a-fA-F]+$/;
 
+const ALLOWED_RELEASE_PREFIX = "https://github.com/canonliuliang/StealthWorkspace/releases/download/";
+const VALID_UPDATE_RIDS = new Set(["win-x64", "win-arm64"]);
+
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
@@ -316,10 +319,57 @@ export default {
         return json({
           ok: true,
           service: "stealth-cloud-sync",
-          version: 2,
+          version: 3,
           storage: env.SYNC_R2 ? "r2" : "d1",
           maxBlobBytes: env.SYNC_R2 ? 0 : MAX_D1_BLOB_BYTES,
           updatesFeed: true,
+          updatesProxy: true,
+        });
+      }
+
+      // --- Accelerated release package streaming proxy (strictly locked to official GitHub releases) ---
+      if ((path.startsWith("/v1/updates/download/") || path.startsWith("/v1/updates/installer/")) && (method === "GET" || method === "HEAD")) {
+        const isInstaller = path.startsWith("/v1/updates/installer/");
+        const rid = path.slice(isInstaller ? "/v1/updates/installer/".length : "/v1/updates/download/".length).trim().toLowerCase();
+        if (!VALID_UPDATE_RIDS.has(rid)) {
+          return errorJson("不支持的目标架构。", 400, "invalid_runtime");
+        }
+        const row = await env.SYNC_DB.prepare(
+          "SELECT manifest_json FROM app_releases WHERE channel = 'latest'"
+        ).first();
+        if (!row || !row.manifest_json) {
+          return errorJson("尚未发布在线更新清单。", 404, "no_release");
+        }
+        let manifest;
+        try { manifest = JSON.parse(row.manifest_json); } catch { return errorJson("更新清单解析失败。", 500, "invalid_manifest"); }
+        const pkg = manifest?.packages?.[rid];
+        const upstreamUrl = isInstaller
+          ? (pkg?.installerUpstreamUrl || pkg?.installerUrl)
+          : (pkg?.directUrl || pkg?.upstreamUrl || pkg?.url);
+        if (typeof upstreamUrl !== "string" || !upstreamUrl.startsWith(ALLOWED_RELEASE_PREFIX)) {
+          return errorJson("当前版本未配置合法的官方发行包上游地址。", 404, "no_upstream_asset");
+        }
+        const upstreamResp = await fetch(upstreamUrl, {
+          method,
+          redirect: "follow",
+          headers: { "user-agent": "StealthWorkspace-UpdateProxy/3" },
+        });
+        if (!upstreamResp.ok) {
+          return errorJson(`上游发行包拉取失败（HTTP ${upstreamResp.status}）。`, 502, "upstream_error");
+        }
+        const headers = new Headers();
+        headers.set("content-type", isInstaller ? "application/vnd.microsoft.portable-executable" : "application/zip");
+        const contentLen = upstreamResp.headers.get("content-length");
+        if (contentLen) headers.set("content-length", contentLen);
+        const expectedSha = isInstaller ? pkg?.installerSha256 : pkg?.sha256;
+        if (expectedSha) headers.set("x-stealth-sha256", expectedSha);
+        headers.set("cache-control", "public, max-age=300");
+        headers.set("x-content-type-options", "nosniff");
+        const filename = upstreamUrl.split("/").pop() || (isInstaller ? `Stealth-Setup-${rid}.exe` : `Stealth-${rid}.zip`);
+        headers.set("content-disposition", `attachment; filename="${filename.replace(/[^A-Za-z0-9._-]/g, "_")}"`);
+        return new Response(method === "HEAD" ? null : upstreamResp.body, {
+          status: 200,
+          headers,
         });
       }
 
@@ -362,14 +412,16 @@ export default {
           if (body?.packages && typeof body.packages === "object") {
             for (const [rid, pkg] of Object.entries(body.packages)) {
               if (!pkg || typeof pkg !== "object") continue;
-              if (pkg.url && (typeof pkg.url !== "string" || !pkg.url.startsWith("https://"))) {
-                return errorJson(`架构 ${rid} 的下载链接必须使用 HTTPS。`, 400);
+              for (const urlField of ["url", "directUrl", "upstreamUrl", "installerUrl", "installerUpstreamUrl"]) {
+                if (pkg[urlField] && (typeof pkg[urlField] !== "string" || !pkg[urlField].startsWith("https://"))) {
+                  return errorJson(`架构 ${rid} 的 ${urlField} 必须使用 HTTPS。`, 400);
+                }
               }
               if (pkg.sha256 && (typeof pkg.sha256 !== "string" || pkg.sha256.length !== 64 || !HEX_RE.test(pkg.sha256))) {
                 return errorJson(`架构 ${rid} 的 SHA-256 格式无效。`, 400);
               }
-              if (pkg.installerUrl && (typeof pkg.installerUrl !== "string" || !pkg.installerUrl.startsWith("https://"))) {
-                return errorJson(`架构 ${rid} 的安装包链接必须使用 HTTPS。`, 400);
+              if (pkg.installerSha256 && (typeof pkg.installerSha256 !== "string" || pkg.installerSha256.length !== 64 || !HEX_RE.test(pkg.installerSha256))) {
+                return errorJson(`架构 ${rid} 的安装包 SHA-256 格式无效。`, 400);
               }
             }
           }
