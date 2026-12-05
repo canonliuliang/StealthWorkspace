@@ -23,6 +23,8 @@ public sealed partial class SettingsPage : Page
     public SettingsPage()
     {
         InitializeComponent();
+        SettingsAboutVersion.Text = AboutInfo.VersionSummary;
+        SettingsSearch.RegisterPropertyChangedCallback(TextBox.TextProperty, (_, _) => ApplySettingsFilter());
         var find = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.F, Modifiers = Windows.System.VirtualKeyModifiers.Control };
         find.Invoked += (_, e) =>
         {
@@ -134,6 +136,7 @@ public sealed partial class SettingsPage : Page
             DecoyPwdBtn.Content = hasDecoy ? "修改诱饵密码" : "设置诱饵密码";
             ClearDecoyBtn.IsEnabled = hasDecoy;
         }
+        RefreshCloudSyncUi();
         IndexVisibleSettings();
     }
 

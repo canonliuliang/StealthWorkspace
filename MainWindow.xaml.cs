@@ -1200,6 +1200,25 @@ public sealed partial class MainWindow : Window
                 NavigateToVault();
                 break;
         }
+
+        if (!SmokeTest.Enabled && !VaultService.Instance.IsDecoyMode)
+        {
+            var (syncConfig, _) = Services.CloudSync.CloudSyncService.Instance.LoadProfile();
+            if (syncConfig.IsConfigured && syncConfig.AutoSyncOnUnlock)
+            {
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await Services.CloudSync.CloudSyncService.Instance.SyncAsync(Services.CloudSync.CloudSyncMode.SmartMerge);
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.Warn($"解锁后后台云同步未完成（{ex.GetType().Name}）：{ex.Message}");
+                    }
+                });
+            }
+        }
     }
 
     #endregion

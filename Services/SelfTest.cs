@@ -606,6 +606,8 @@ public static class SelfTest
             catch (Exception ex) { Report(false, "Security audit regression", ex.ToString()); }
             try { await BackupSelfTest.RunAsync(testRoot, Report); }
             catch (Exception ex) { Report(false, "Backup/restore regression", ex.ToString()); }
+            try { await CloudSync.CloudSyncSelfTest.RunAsync(testRoot, Report); }
+            catch (Exception ex) { Report(false, "CloudSync regression", ex.ToString()); }
             await AppLog.FlushAsync(TimeSpan.FromSeconds(5));
             try { Directory.Delete(testRoot, recursive: true); } catch { }
         }

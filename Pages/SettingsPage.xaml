@@ -44,6 +44,37 @@
           </StackPanel>
         </StackPanel>
       </Border>
+      <Border x:Name="CloudSyncSection" Visibility="Collapsed" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+        <StackPanel Spacing="10">
+          <Grid ColumnSpacing="10">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <FontIcon Glyph="&#xE753;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+              <TextBlock Text="零知识云端同步 (BYOS)" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+            </StackPanel>
+            <Border Grid.Column="1" Background="{ThemeResource StealthBrandSubtleBrush}" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
+              <TextBlock x:Name="CloudSyncBadgeText" Text="未配置" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}" />
+            </Border>
+          </Grid>
+          <TextBlock x:Name="CloudSyncStatusText" Text="支持 Cloudflare R2、S3 兼容存储与 WebDAV。收藏夹、网站组与加密保险库均在本机完成端到端加密后再上传。" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}" />
+          <ProgressBar x:Name="CloudSyncProgressBar" Minimum="0" Maximum="100" Value="0" Visibility="Collapsed" AutomationProperties.Name="云端同步进度" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button x:Name="CloudSyncNowBtn" Content="立即同步" Style="{ThemeResource AccentButtonStyle}" Click="CloudSyncNow_Click" IsEnabled="False" />
+            <Button x:Name="CloudSyncConfigBtn" Content="配置云端存储" Click="CloudSyncConfig_Click" />
+            <DropDownButton x:Name="CloudSyncMoreBtn" Content="更多" IsEnabled="False">
+              <DropDownButton.Flyout>
+                <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                  <MenuFlyoutItem Text="强制上传覆盖云端" Click="CloudSyncForceUpload_Click" />
+                  <MenuFlyoutItem Text="强制从云端覆盖本机" Click="CloudSyncForceDownload_Click" />
+                  <MenuFlyoutSeparator />
+                  <MenuFlyoutItem Text="断开并清除本机凭据" Click="CloudSyncDisconnect_Click" />
+                </MenuFlyout>
+              </DropDownButton.Flyout>
+            </DropDownButton>
+            <Button x:Name="CloudSyncCancelBtn" Content="停止" Click="CloudSyncCancel_Click" Visibility="Collapsed" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
       <!-- GROUP 1: 硬件防窥与显示保护 -->
       <Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="屏幕捕获与显示保护">
         <Expander.Header>

@@ -11,13 +11,17 @@ public sealed partial class SettingsPage
     private readonly List<(FrameworkElement Section, List<SettingCard> Cards)> _searchSections = [];
     private readonly Dictionary<Expander, bool> _expandedBeforeSearch = new();
 
-    private void IndexVisibleSettings()
+    private void IndexVisibleSettings(bool preserveSearch = false)
     {
         _searchSections.Clear();
-        if (!_isLoaded) SettingsSearch.Text = string.Empty;
+        if (!_isLoaded && !preserveSearch) SettingsSearch.Text = string.Empty;
         bool decoy = Services.VaultService.Instance.IsDecoyMode;
         _searchSections.Add((SettingsAboutButton, [new(SettingsAboutButton, $"关于 Stealth {SettingsAboutVersion.Text} 版本 构建 开发者 诊断 更新日志 版权 开源 许可证 官网 反馈 GitHub")]));
-        if (!decoy) _searchSections.Add((BackupSection, [new(BackupSection, ReadControlText(BackupSection))]));
+        if (!decoy)
+        {
+            _searchSections.Add((BackupSection, [new(BackupSection, ReadControlText(BackupSection))]));
+            _searchSections.Add((CloudSyncSection, [new(CloudSyncSection, ReadControlText(CloudSyncSection) + " 云同步 R2 S3 WebDAV 收藏夹 保险库 零知识")]));
+        }
         foreach (var group in SettingsSections.Children.OfType<Expander>())
         {
             if (group == VaultSecuritySection && decoy || group.Content is not StackPanel panel) continue;
@@ -64,7 +68,12 @@ public sealed partial class SettingsPage
 
     private void ApplySettingsFilter()
     {
-        if (_searchSections.Count == 0) return;
+        if (_searchSections.Count == 0)
+        {
+            if (SettingsAboutButton == null) return;
+            IndexVisibleSettings(preserveSearch: true);
+            return;
+        }
         string query = SettingsSearch.Text.Trim();
         int matches = 0;
         foreach (var (section, cards) in _searchSections)

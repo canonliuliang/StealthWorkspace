@@ -491,6 +491,29 @@ public sealed partial class LockPage : Page
         finally { _restoreCts = null; SetBusy(false, string.Empty); }
     }
 
+    private async void RestoreCloud_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy || XamlRoot == null) return;
+        var config = await Controls.CloudSyncConfigDialog.ShowAsync(XamlRoot, null, restoreMode: true);
+        if (config == null || !IsLoaded) return;
+
+        using var restore = _restoreCts = new CancellationTokenSource();
+        SetBusy(true, "正在连接云端并拉取保险箱…");
+        var progress = new Progress<Services.CloudSync.CloudSyncProgress>(p =>
+        {
+            if (IsLoaded) BusyText.Text = p.Message;
+        });
+        try
+        {
+            var result = await Services.CloudSync.CloudSyncService.Instance.RestoreFromCloudAsync(config, progress, restore.Token);
+            CheckVaultState();
+            ShowMessage(result.Summary, InfoBarSeverity.Success);
+        }
+        catch (OperationCanceledException) when (restore.IsCancellationRequested) { }
+        catch (Exception ex) { ShowMessage("云端恢复失败：" + ex.Message, InfoBarSeverity.Error); }
+        finally { _restoreCts = null; SetBusy(false, string.Empty); }
+    }
+
     private void ShowMessage(string message, InfoBarSeverity severity, Control? focusTarget = null)
     {
         var messageBar = MsgInfoBar ?? (InfoBar)FindName(nameof(MsgInfoBar));

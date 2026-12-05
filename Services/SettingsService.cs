@@ -169,6 +169,24 @@ public partial class SettingsService
             if (ReferenceEquals(session, _bookmarkSession)) LoadPrivateLibrary(session!);
     }
 
+    internal void ReloadPrivateBookmarksFromVault()
+    {
+        BookmarkSession? session;
+        lock (_workspaceGate)
+        {
+            session = _bookmarkSession;
+            if (session == null || session.Temporary || !_vault.IsUnlocked || _vault.IsDecoyMode) return;
+        }
+        lock (_saveGate)
+        {
+            if (ReferenceEquals(session, _bookmarkSession))
+            {
+                LoadPrivateLibrary(session);
+            }
+        }
+        NotifySettingsChanged();
+    }
+
     public AppSettingsData Data { get; private set; }
 
     /// <summary>True when the persisted settings file existed but could not be read.</summary>
