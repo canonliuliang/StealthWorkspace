@@ -45,7 +45,7 @@ jobs:
           [[ "$EVENT_NAME" == workflow_dispatch && "$REPOSITORY" == canonliuliang/StealthWorkspace && "$SOURCE_REF" == refs/heads/main ]]
           [[ "$RELEASE_VERSION" =~ ^RC(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           [[ "$REVIEWED_COMMIT" =~ ^[0-9a-f]{40}$ && "$AUTHORIZATION" == "PUBLISH $RELEASE_VERSION@$REVIEWED_COMMIT" ]]
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ inputs.version }}
           fetch-depth: 0
@@ -83,7 +83,7 @@ jobs:
           gh release download "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$output"
           echo "ae00cd545bf117f55d3183035607deaa69d725f600be2126f4ab801760979bc4  $output/$name" | sha256sum --check
       - name: Check out the website presentation for this deployment
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           path: artifacts/site-presentation
@@ -109,7 +109,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.reviewed_commit }}
           sparse-checkout: tools/public-pages.mjs

@@ -25,7 +25,7 @@ jobs:
           [[ "$RELEASE_PRODUCT_VERSION" =~ ^RC(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           [[ "$REVIEWED" =~ ^[0-9a-f]{40}$ ]]
           [[ "$APPROVAL" == "PUBLISH $RELEASE_PRODUCT_VERSION@$REVIEWED" ]]
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {ref: 'refs/tags/${{ inputs.version }}', fetch-depth: 0, persist-credentials: false}
       - name: Verify reviewed source, recorded local tag and default branch ancestry
         run: |
@@ -38,7 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions: {contents: write}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {ref: 'refs/tags/${{ inputs.version }}', fetch-depth: 0, persist-credentials: false}
       - name: Open or resume the approved GitHub release
         env: {GH_TOKEN: '${{ github.token }}'}
@@ -60,7 +60,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {ref: 'refs/tags/${{ inputs.version }}', fetch-depth: 0, persist-credentials: false}
       - name: Read the reviewed SDK version
         id: sdk
@@ -99,7 +99,7 @@ jobs:
     permissions: {contents: write}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {ref: 'refs/tags/${{ inputs.version }}', fetch-depth: 0, persist-credentials: false}
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: {pattern: 'reviewed-*', path: 'artifacts/reviewed'}
@@ -111,7 +111,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions: {contents: write}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {ref: 'refs/tags/${{ inputs.version }}', fetch-depth: 0, persist-credentials: false}
       - env: {GH_TOKEN: '${{ github.token }}'}
         run: node tools/publication.mjs readme --version "$RELEASE_PRODUCT_VERSION" --commit "$REVIEWED" --authorization "$APPROVAL"
@@ -129,7 +129,7 @@ jobs:
     env:
       HAS_PERSONAL_SITE: ${{ secrets.PERSONAL_SITE_TOKEN != '' }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {ref: 'refs/tags/${{ inputs.version }}', fetch-depth: 0, persist-credentials: false}
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: {name: publication-snapshot, path: '${{ runner.temp }}/publication'}
@@ -142,7 +142,7 @@ jobs:
         with: {name: personal-publication-materials, path: artifacts/materials, retention-days: 14, overwrite: true}
       - name: Check out the explicitly configured personal site
         if: env.HAS_PERSONAL_SITE == 'true'
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: canonliuliang/liu-digital-space
           token: ${{ secrets.PERSONAL_SITE_TOKEN }}
@@ -165,7 +165,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {ref: 'refs/tags/${{ inputs.version }}', fetch-depth: 0, persist-credentials: false}
       - name: Verify live endpoints and both downloaded ZIP files
         env: {GH_TOKEN: '${{ github.token }}'}
