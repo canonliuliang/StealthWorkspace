@@ -24,8 +24,12 @@ public enum CleanerCategory
     RecycleBin,
     TempFiles,
     CrashDumpsAndWer,
+    DirectXShaderCache,
+    WinInetCache,
+    PowerShellHistory,
     Clipboard,
     DnsCache,
+    StaleWorkspaceSessions,
     IsolatedDownloads
 }
 
@@ -59,7 +63,7 @@ public class CleanerItem : INotifyPropertyChanged
 
     /// <summary>是否勾选清理（与 CheckBox 双向绑定）。</summary>
     public bool CanClean => AccessNote.Length == 0;
-    internal string AccessNote => AppPaths.HasDataRootOverride && Category is not (CleanerCategory.TempFiles or CleanerCategory.IsolatedDownloads) && Enum.IsDefined(Category)
+    internal string AccessNote => AppPaths.HasDataRootOverride && Category is not (CleanerCategory.TempFiles or CleanerCategory.IsolatedDownloads or CleanerCategory.StaleWorkspaceSessions) && Enum.IsDefined(Category)
         ? "测试空间仅处理测试目录中的文件。"
         : CleanerAccess.IsRestricted && CleanerAccess.RequiresStandardDesktop(Category)
             ? "当前窗口受限，无法修改此系统类别。" : string.Empty;
@@ -93,6 +97,14 @@ public class CleanerItem : INotifyPropertyChanged
         : (DetectedCount > 0 ? $"{DetectedCount} 条记录" : "—");
 
     public bool HasDetails => PreviewEntries.Count > 0;
+
+    public Microsoft.UI.Xaml.Visibility DetailsVisibility => HasDetails
+        ? Microsoft.UI.Xaml.Visibility.Visible
+        : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    public Microsoft.UI.Xaml.Visibility QuickCleanVisibility => CanClean && (DetectedCount > 0 || !IsSizeKnown)
+        ? Microsoft.UI.Xaml.Visibility.Visible
+        : Microsoft.UI.Xaml.Visibility.Collapsed;
 
     internal void ApplyScanResult(CleanerItem result)
     {
@@ -221,6 +233,31 @@ public class CleanerService
             },
             new()
             {
+                Category = CleanerCategory.DirectXShaderCache,
+                GroupName = "文件与存储缓存",
+                IconGlyph = "\uE7F4",
+                Name = "DirectX 与显卡着色器缓存",
+                Description = "清理 %LOCALAPPDATA%\\D3DSCache 与 DirectX 着色器缓存（系统按需自动重建，正被占用的文件自动跳过）"
+            },
+            new()
+            {
+                Category = CleanerCategory.WinInetCache,
+                GroupName = "文件与存储缓存",
+                IconGlyph = "\uE774",
+                Name = "Windows 网络与应用缓存 (INetCache)",
+                Description = "清理系统 WinINet 与传统桌面应用留下的网页及资源缓存，减少磁盘占用与访问痕迹"
+            },
+            new()
+            {
+                Category = CleanerCategory.PowerShellHistory,
+                GroupName = "系统使用痕迹",
+                IconGlyph = "\uE756",
+                Name = "PowerShell 命令行历史记录",
+                Description = "清理 PSReadLine 保存的历史命令文件 (ConsoleHost_history.txt)，防止敏感路径或命令残留（默认不勾选）",
+                IsSelected = false
+            },
+            new()
+            {
                 Category = CleanerCategory.Clipboard,
                 GroupName = "网络与剪贴板",
                 IconGlyph = "\uE77F",
@@ -236,6 +273,14 @@ public class CleanerService
                 Name = "系统 DNS 解析缓存",
                 Description = "调用系统接口刷新并清空本机域名解析缓存 (DnsFlushResolverCache)",
                 IsSizeKnown = false
+            },
+            new()
+            {
+                Category = CleanerCategory.StaleWorkspaceSessions,
+                GroupName = "应用沙箱",
+                IconGlyph = "\uE912",
+                Name = "残留的旧浏览器会话目录",
+                Description = "清理 Stealth 异常退出后可能遗留的非活动浏览器临时会话目录（自动保护当前运行中的会话与登录数据）"
             },
             new()
             {
@@ -355,8 +400,12 @@ public class CleanerService
                         CleanerCategory.RecycleBin => CleanRecycleBin(item, cancellationToken),
                         CleanerCategory.TempFiles => CleanTemp(item, options.DeepCleanTemp, options.SecureShredFiles, cancellationToken),
                         CleanerCategory.CrashDumpsAndWer => CleanCrashDumpsAndWer(item, options.SecureShredFiles, cancellationToken),
+                        CleanerCategory.DirectXShaderCache => CleanDirectXShaderCache(item, options.SecureShredFiles, cancellationToken),
+                        CleanerCategory.WinInetCache => CleanWinInetCache(item, options.SecureShredFiles, cancellationToken),
+                        CleanerCategory.PowerShellHistory => CleanPowerShellHistory(item, options.SecureShredFiles, cancellationToken),
                         CleanerCategory.Clipboard => await CleanClipboardAsync(item, uiContext, cancellationToken).ConfigureAwait(false),
                         CleanerCategory.DnsCache => CleanDns(item),
+                        CleanerCategory.StaleWorkspaceSessions => CleanStaleWorkspaceSessions(item, options.SecureShredFiles, cancellationToken),
                         CleanerCategory.IsolatedDownloads => CleanIsolatedDownloads(item, options.SecureShredFiles, workspace, cancellationToken),
                         _ => CreateResult(item, "未知类别，已跳过", item.DetectedCount, item.DetectedSizeBytes, outcome: CleanOutcome.Skipped)
                     };
@@ -396,8 +445,12 @@ public class CleanerService
             CleanerCategory.RecycleBin => ScanRecycleBin(source),
             CleanerCategory.TempFiles => ScanTemp(source, options.DeepCleanTemp, cancellationToken),
             CleanerCategory.CrashDumpsAndWer => ScanCrashDumpsAndWer(source, cancellationToken),
+            CleanerCategory.DirectXShaderCache => ScanDirectXShaderCache(source, cancellationToken),
+            CleanerCategory.WinInetCache => ScanWinInetCache(source, cancellationToken),
+            CleanerCategory.PowerShellHistory => ScanPowerShellHistory(source, cancellationToken),
             CleanerCategory.Clipboard => CreateResult(source, "可直接清空（无法预先统计大小）", 0, 0, false),
             CleanerCategory.DnsCache => CreateResult(source, "可直接刷新（无法预先统计缓存条目）", 0, 0, false),
+            CleanerCategory.StaleWorkspaceSessions => ScanStaleWorkspaceSessions(source, cancellationToken),
             CleanerCategory.IsolatedDownloads => ScanIsolatedDownloads(source, workspace, cancellationToken),
             _ => CreateResult(source, "未知类别，已跳过", 0, 0)
         };
@@ -543,6 +596,64 @@ public class CleanerService
 
         long size = SumFileSizes(files, cancellationToken);
         return CreateResult(source, $"已发现 {files.Count} 个沙箱隔离下载文件", files.Count, size, true, BuildPreviewList(files), CleanState(failures > 0, false));
+    }
+
+    private static CleanerItem ScanDirectXShaderCache(CleanerItem source, CancellationToken cancellationToken)
+    {
+        List<string> files = EnumerateDirectXShaderFiles(out int failures, cancellationToken);
+        if (files.Count == 0)
+            return CreateResult(source, failures > 0 ? "着色器缓存目录部分内容无法访问" : "无需清理（未发现着色器缓存文件）", 0, 0, outcome: CleanState(failures > 0, false));
+        long size = SumFileSizes(files, cancellationToken);
+        return CreateResult(source, $"已发现 {files.Count} 个着色器缓存文件", files.Count, size, true, BuildPreviewList(files), CleanState(failures > 0, false));
+    }
+
+    private static CleanerItem ScanWinInetCache(CleanerItem source, CancellationToken cancellationToken)
+    {
+        List<string> files = EnumerateWinInetCacheFiles(out int failures, cancellationToken);
+        if (files.Count == 0)
+            return CreateResult(source, failures > 0 ? "网络缓存目录部分内容无法访问" : "无需清理（未发现网络缓存文件）", 0, 0, outcome: CleanState(failures > 0, false));
+        long size = SumFileSizes(files, cancellationToken);
+        return CreateResult(source, $"已发现 {files.Count} 个网络缓存文件", files.Count, size, true, BuildPreviewList(files), CleanState(failures > 0, false));
+    }
+
+    private static CleanerItem ScanPowerShellHistory(CleanerItem source, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string? path = GetPowerShellHistoryPath();
+        if (string.IsNullOrEmpty(path) || !File.Exists(path))
+            return CreateResult(source, "无需清理（未发现 PowerShell 历史记录文件）", 0, 0, outcome: CleanOutcome.NothingToClean);
+        try
+        {
+            var info = new FileInfo(path);
+            if (info.Length == 0)
+                return CreateResult(source, "无需清理（PowerShell 历史记录为空）", 0, 0, outcome: CleanOutcome.NothingToClean);
+            int lines = 0;
+            using (var reader = new StreamReader(path))
+            {
+                while (reader.ReadLine() != null) lines++;
+            }
+            return CreateResult(source, $"已发现 PowerShell 历史文件（约 {lines} 条命令）", 1, info.Length, true, new[] { path });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return CreateResult(source, "无法读取 PowerShell 历史文件", 0, 0, outcome: CleanOutcome.Failed);
+        }
+    }
+
+    private static CleanerItem ScanStaleWorkspaceSessions(CleanerItem source, CancellationToken cancellationToken)
+    {
+        List<string> dirs = EnumerateStaleWorkspaceSessionDirs(cancellationToken);
+        if (dirs.Count == 0)
+            return CreateResult(source, "无需清理（没有残留的旧浏览器会话目录）", 0, 0, outcome: CleanOutcome.NothingToClean);
+        var files = new List<string>();
+        int failures = 0;
+        foreach (string dir in dirs)
+        {
+            files.AddRange(SafeFileSystem.EnumerateFiles(dir, true, out int f, cancellationToken: cancellationToken));
+            failures += f;
+        }
+        long size = SumFileSizes(files, cancellationToken);
+        return CreateResult(source, $"已发现 {dirs.Count} 个残留会话目录（共 {files.Count} 个文件）", dirs.Count, size, true, BuildPreviewList(dirs), CleanState(failures > 0, false));
     }
 
     // ---------------------------------------------------------------------
@@ -907,6 +1018,90 @@ public class CleanerService
 
         string status = BuildBatchStatus("沙箱隔离下载文件", deleted, skipped, failed, accessDenied, remainingCount, enumerationFailures > 0);
         return CreateResult(source, status, remainingCount, remainingSize, true, BuildPreviewList(remainingFiles), CleanState(failed + enumerationFailures + refreshFailures > 0, skipped > 0));
+    }
+
+    private static CleanerItem CleanDirectXShaderCache(CleanerItem source, bool shred, CancellationToken cancellationToken)
+    {
+        List<string> files = EnumerateDirectXShaderFiles(out int enumerationFailures, cancellationToken);
+        if (files.Count == 0)
+            return CreateResult(source, enumerationFailures > 0 ? "着色器缓存目录无法完整访问" : "无需清理（未发现着色器缓存文件）", 0, 0, outcome: enumerationFailures > 0 ? CleanOutcome.Failed : CleanOutcome.NothingToClean);
+
+        DeleteFilesBatch(files, shred, out int deleted, out int skipped, out int failed, out int accessDenied, cancellationToken);
+        List<string> remainingFiles = EnumerateDirectXShaderFiles(out int refreshFailures, cancellationToken);
+        int remainingCount = refreshFailures > 0 ? Math.Max(0, files.Count - deleted) : remainingFiles.Count;
+        long remainingSize = SumFileSizes(remainingFiles, cancellationToken);
+        string status = BuildBatchStatus("着色器缓存文件", deleted, skipped, failed, accessDenied, remainingCount, enumerationFailures > 0);
+        return CreateResult(source, status, remainingCount, remainingSize, true, BuildPreviewList(remainingFiles), CleanState(failed + enumerationFailures + refreshFailures > 0, skipped > 0));
+    }
+
+    private static CleanerItem CleanWinInetCache(CleanerItem source, bool shred, CancellationToken cancellationToken)
+    {
+        List<string> files = EnumerateWinInetCacheFiles(out int enumerationFailures, cancellationToken);
+        if (files.Count == 0)
+            return CreateResult(source, enumerationFailures > 0 ? "网络缓存目录无法完整访问" : "无需清理（未发现网络缓存文件）", 0, 0, outcome: enumerationFailures > 0 ? CleanOutcome.Failed : CleanOutcome.NothingToClean);
+
+        DeleteFilesBatch(files, shred, out int deleted, out int skipped, out int failed, out int accessDenied, cancellationToken);
+        List<string> remainingFiles = EnumerateWinInetCacheFiles(out int refreshFailures, cancellationToken);
+        int remainingCount = refreshFailures > 0 ? Math.Max(0, files.Count - deleted) : remainingFiles.Count;
+        long remainingSize = SumFileSizes(remainingFiles, cancellationToken);
+        string status = BuildBatchStatus("网络缓存文件", deleted, skipped, failed, accessDenied, remainingCount, enumerationFailures > 0);
+        return CreateResult(source, status, remainingCount, remainingSize, true, BuildPreviewList(remainingFiles), CleanState(failed + enumerationFailures + refreshFailures > 0, skipped > 0));
+    }
+
+    private static CleanerItem CleanPowerShellHistory(CleanerItem source, bool shred, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string? path = GetPowerShellHistoryPath();
+        if (string.IsNullOrEmpty(path) || !File.Exists(path))
+            return CreateResult(source, "无需清理（未发现 PowerShell 历史记录文件）", 0, 0, outcome: CleanOutcome.NothingToClean);
+
+        if (TryDeleteOrShred(path, shred, out bool isBusy, out bool denied))
+            return CreateResult(source, shred ? "已粉碎删除 PowerShell 历史文件" : "已清空 PowerShell 历史记录", 0, 0, true);
+
+        long remainSize = 0;
+        try { remainSize = new FileInfo(path).Length; } catch { }
+        string reason = isBusy ? "PowerShell 历史文件正被占用，已跳过" : denied ? "权限不足，无法删除 PowerShell 历史文件" : "删除 PowerShell 历史文件失败";
+        return CreateResult(source, reason, 1, remainSize, true, new[] { path }, isBusy ? CleanOutcome.Skipped : CleanOutcome.Failed);
+    }
+
+    private static CleanerItem CleanStaleWorkspaceSessions(CleanerItem source, bool shred, CancellationToken cancellationToken)
+    {
+        List<string> dirs = EnumerateStaleWorkspaceSessionDirs(cancellationToken);
+        if (dirs.Count == 0)
+            return CreateResult(source, "无需清理（没有残留的旧浏览器会话目录）", 0, 0, outcome: CleanOutcome.NothingToClean);
+
+        int removedDirs = 0;
+        int skippedDirs = 0;
+        int failedDirs = 0;
+        foreach (string dir in dirs)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                var files = SafeFileSystem.EnumerateFiles(dir, true, out _, cancellationToken: cancellationToken);
+                DeleteFilesBatch(files, shred, out _, out int skippedFiles, out int failedFiles, out _, cancellationToken);
+                if (skippedFiles == 0 && failedFiles == 0)
+                {
+                    try { Directory.Delete(dir, recursive: true); } catch { }
+                }
+                if (!Directory.Exists(dir)) removedDirs++;
+                else if (skippedFiles > 0) skippedDirs++;
+                else failedDirs++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                skippedDirs++;
+            }
+        }
+
+        List<string> remaining = EnumerateStaleWorkspaceSessionDirs(cancellationToken);
+        long remainingSize = 0;
+        foreach (string dir in remaining)
+            remainingSize += SumFileSizes(SafeFileSystem.EnumerateFiles(dir, true, out _, cancellationToken: cancellationToken), cancellationToken);
+        string status = removedDirs > 0
+            ? $"已清理 {removedDirs} 个残留会话目录" + (remaining.Count > 0 ? $"，保留 {remaining.Count} 个" : "")
+            : $"保留 {remaining.Count} 个正在使用或无法删除的会话目录";
+        return CreateResult(source, status, remaining.Count, remainingSize, true, BuildPreviewList(remaining), CleanState(failedDirs > 0, skippedDirs > 0));
     }
 
     private static async Task<CleanerItem> CleanClipboardAsync(CleanerItem source, SynchronizationContext? uiContext, CancellationToken cancellationToken)
@@ -1501,6 +1696,132 @@ public class CleanerService
         }
 
         return files;
+    }
+
+    private static List<string> EnumerateDirectXShaderFiles(out int enumerationFailures, CancellationToken cancellationToken)
+    {
+        enumerationFailures = 0;
+        var files = new List<string>();
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrEmpty(localAppData)) return files;
+
+        string[] dirs =
+        {
+            Path.Combine(localAppData, "D3DSCache"),
+            Path.Combine(localAppData, "Microsoft", "DirectX Shader Cache")
+        };
+        foreach (string dir in dirs)
+        {
+            files.AddRange(SafeFileSystem.EnumerateFiles(dir, true, out int failures, cancellationToken: cancellationToken));
+            enumerationFailures += failures;
+        }
+        return files;
+    }
+
+    private static List<string> EnumerateWinInetCacheFiles(out int enumerationFailures, CancellationToken cancellationToken)
+    {
+        enumerationFailures = 0;
+        var files = new List<string>();
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrEmpty(localAppData)) return files;
+
+        string[] dirs =
+        {
+            Path.Combine(localAppData, "Microsoft", "Windows", "INetCache", "IE"),
+            Path.Combine(localAppData, "Microsoft", "Windows", "INetCache", "Content.IE5")
+        };
+        foreach (string dir in dirs)
+        {
+            var dirFiles = SafeFileSystem.EnumerateFiles(dir, true, out int failures, cancellationToken: cancellationToken);
+            foreach (string file in dirFiles)
+            {
+                if (!string.Equals(Path.GetFileName(file), "desktop.ini", StringComparison.OrdinalIgnoreCase))
+                    files.Add(file);
+            }
+            enumerationFailures += failures;
+        }
+        return files;
+    }
+
+    private static string? GetPowerShellHistoryPath()
+    {
+        string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        if (string.IsNullOrEmpty(appData)) return null;
+        return Path.Combine(appData, "Microsoft", "Windows", "PowerShell", "PSReadLine", "ConsoleHost_history.txt");
+    }
+
+    private static List<string> EnumerateStaleWorkspaceSessionDirs(CancellationToken cancellationToken)
+    {
+        var dirs = new List<string>();
+        var roots = new List<string>();
+        if (AppPaths.HasDataRootOverride)
+        {
+            roots.Add(Path.Combine(AppPaths.DataRoot, "BrowserSessions"));
+        }
+        else
+        {
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (!string.IsNullOrEmpty(localAppData))
+                roots.Add(Path.Combine(localAppData, "StealthWorkspace", "BrowserSessions"));
+            try
+            {
+                string temp = Path.GetTempPath();
+                if (!string.IsNullOrWhiteSpace(temp)) roots.Add(temp);
+            }
+            catch { }
+        }
+
+        string? active = BrowserProfileManager.ActiveSessionDirectory;
+        string? normalizedActive = string.IsNullOrWhiteSpace(active) ? null : Path.GetFullPath(active).TrimEnd(Path.DirectorySeparatorChar);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (string root in roots.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!Directory.Exists(root)) continue;
+            try
+            {
+                foreach (string candidate in Directory.EnumerateDirectories(root, WebProfilePrefix + "*"))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string full = Path.GetFullPath(candidate).TrimEnd(Path.DirectorySeparatorChar);
+                    string name = Path.GetFileName(full);
+                    if (!name.StartsWith(WebProfilePrefix, StringComparison.Ordinal) ||
+                        !Guid.TryParseExact(name[WebProfilePrefix.Length..], "N", out _))
+                        continue;
+                    if (normalizedActive != null && string.Equals(full, normalizedActive, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    try
+                    {
+                        if (File.GetAttributes(full).HasFlag(FileAttributes.ReparsePoint)) continue;
+                    }
+                    catch { continue; }
+                    // Skip if a live owner still holds the exclusive session lock file.
+                    bool locked = false;
+                    foreach (string markerName in new[] { ".stealth-session-owner", ".stealth-owner" })
+                    {
+                        string marker = Path.Combine(full, markerName);
+                        if (!File.Exists(marker)) continue;
+                        try
+                        {
+                            using var probe = new FileStream(marker, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                        }
+                        catch (IOException)
+                        {
+                            locked = true;
+                            break;
+                        }
+                        catch (UnauthorizedAccessException)
+                        {
+                            locked = true;
+                            break;
+                        }
+                    }
+                    if (!locked && seen.Add(full)) dirs.Add(full);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return dirs;
     }
 
     private static long SumFileSizes(IEnumerable<string> files, CancellationToken cancellationToken)

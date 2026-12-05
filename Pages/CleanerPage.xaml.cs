@@ -14,9 +14,11 @@ public sealed partial class CleanerPage : Page
 {
     private bool _isBusy;
     private bool _isPageLoaded;
+    private string _activeGroupFilter = "";
     private CancellationTokenSource? _operation;
 
     public ObservableCollection<CleanerItem> Items { get; } = new();
+    private readonly ObservableCollection<CleanerItem> _visibleItems = new();
 
     public CleanerPage()
     {
@@ -30,10 +32,17 @@ public sealed partial class CleanerPage : Page
         try
         {
             _isPageLoaded = true;
-            CleanerListView.ItemsSource = Items;
-            AccessPanel.Visibility = CleanerAccess.IsRestricted ? Visibility.Visible : Visibility.Collapsed;
+            CleanerListView.ItemsSource = _visibleItems;
+            bool restricted = CleanerAccess.IsRestricted;
+            AccessPanel.Visibility = restricted ? Visibility.Visible : Visibility.Collapsed;
+            AccessBadgeText.Text = restricted ? "受限低权限" : "标准桌面权限";
+            AccessBadgeIcon.Glyph = restricted ? "\uE7BA" : "\uE73E";
 
-            if (Items.Count > 0) return;
+            if (Items.Count > 0)
+            {
+                RefreshVisibleItems();
+                return;
+            }
 
             foreach (CleanerItem category in CleanerService.Instance.GetDefaultCategories())
             {
@@ -41,11 +50,13 @@ public sealed partial class CleanerPage : Page
                     RestartExplorerCheck.IsEnabled = category.CanClean;
                 category.PropertyChanged += (_, args) =>
                 {
-                    if (args.PropertyName == nameof(CleanerItem.IsSelected)) UpdateCleanAction();
+                    if (args.PropertyName == nameof(CleanerItem.IsSelected) || string.IsNullOrEmpty(args.PropertyName))
+                        UpdateCleanAction();
                 };
                 Items.Add(category);
             }
 
+            RefreshVisibleItems();
             await ScanAllAsync();
         }
         catch (Exception ex)
@@ -62,6 +73,23 @@ public sealed partial class CleanerPage : Page
     }
 
     internal void CancelOperation() => _operation?.Cancel();
+
+    private void CancelBtn_Click(object sender, RoutedEventArgs e) => CancelOperation();
+
+    private void GroupFilterBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        _activeGroupFilter = (sender.SelectedItem as SelectorBarItem)?.Tag?.ToString() ?? "";
+        if (_isPageLoaded) RefreshVisibleItems();
+    }
+
+    private void RefreshVisibleItems()
+    {
+        var matching = string.IsNullOrEmpty(_activeGroupFilter)
+            ? Items.ToList()
+            : Items.Where(i => string.Equals(i.GroupName, _activeGroupFilter, StringComparison.Ordinal)).ToList();
+        _visibleItems.Clear();
+        foreach (var item in matching) _visibleItems.Add(item);
+    }
 
     private CleanerOptions BuildOptions()
     {
@@ -92,16 +120,36 @@ public sealed partial class CleanerPage : Page
         await ScanAllAsync();
     }
 
+    private void PresetRecommendedBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy) return;
+        GroupFilterBar.SelectedItem = FilterAll;
+        ApplySelection(item => item.Category is
+            CleanerCategory.TempFiles or CleanerCategory.ThumbnailCache or
+            CleanerCategory.DirectXShaderCache or CleanerCategory.WinInetCache or
+            CleanerCategory.CrashDumpsAndWer or CleanerCategory.StaleWorkspaceSessions
+            && (item.DetectedCount > 0 || item.DetectedSizeBytes > 0));
+        if (!Items.Any(i => i.IsSelected))
+            ApplySelection(item => item.Category == CleanerCategory.TempFiles);
+    }
+
     private void PresetPrivacyBtn_Click(object sender, RoutedEventArgs e)
     {
         if (_isBusy) return;
-        ApplySelection(item => item.Category == CleanerCategory.TempFiles);
+        GroupFilterBar.SelectedItem = FilterAll;
+        ApplySelection(item => item.Category is
+            CleanerCategory.RecentAndJumpList or CleanerCategory.ExplorerSearchAndRunHistory or
+            CleanerCategory.MediaAndRemoteHistory or CleanerCategory.ThumbnailCache or
+            CleanerCategory.Clipboard or CleanerCategory.DnsCache or
+            CleanerCategory.StaleWorkspaceSessions);
     }
 
     private void SelectAllBtn_Click(object sender, RoutedEventArgs e)
     {
         if (_isBusy) return;
-        ApplySelection(_ => true);
+        var scope = _visibleItems.ToHashSet();
+        foreach (CleanerItem item in Items)
+            if (scope.Contains(item)) item.IsSelected = item.CanClean;
     }
 
     private void DeselectAllBtn_Click(object sender, RoutedEventArgs e)
@@ -113,68 +161,101 @@ public sealed partial class CleanerPage : Page
     private void ApplySelection(Func<CleanerItem, bool> predicate)
     {
         foreach (CleanerItem item in Items)
-        {
             item.IsSelected = item.CanClean && predicate(item);
-        }
+        UpdateCleanAction();
     }
 
     private async void DetailsBtn_Click(object sender, RoutedEventArgs e)
     {
         if (!_isPageLoaded || this.XamlRoot is null) return;
-        if ((sender as FrameworkElement)?.Tag is not CleanerItem item || item.PreviewEntries.Count == 0) return;
+        if (sender is not Button { Tag: CleanerItem item } || !item.HasDetails) return;
 
-        var panel = new StackPanel { Spacing = 10 };
-        panel.Children.Add(new TextBlock
+        var allEntries = item.PreviewEntries.ToList();
+        var filtered = new ObservableCollection<string>(allEntries);
+        var list = new ListView
         {
-            Text = $"{item.Name} — 共检测到 {item.DetectedCount} 项（以下展示前 {item.PreviewEntries.Count} 条样本）：",
-            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-            Opacity = 0.8,
-            TextWrapping = TextWrapping.Wrap
-        });
-
-        var listBox = new ListView
-        {
-            ItemsSource = item.PreviewEntries,
-            MaxHeight = 320,
+            ItemsSource = filtered,
             SelectionMode = ListViewSelectionMode.None,
-            ItemTemplate = (DataTemplate)Resources["ScanPathTemplate"],
-            HorizontalContentAlignment = HorizontalAlignment.Stretch
+            MaxHeight = 320,
+            ItemTemplate = (DataTemplate)Resources["ScanPathTemplate"]
         };
 
-        panel.Children.Add(listBox);
+        var searchBox = new TextBox
+        {
+            PlaceholderText = "筛选路径或条目名称",
+            Margin = new Thickness(0, 0, 0, 4)
+        };
+        searchBox.TextChanged += (_, _) =>
+        {
+            string q = searchBox.Text.Trim();
+            filtered.Clear();
+            foreach (string entry in allEntries)
+                if (q.Length == 0 || entry.Contains(q, StringComparison.OrdinalIgnoreCase))
+                    filtered.Add(entry);
+        };
+
+        var content = new StackPanel { Spacing = 8, MinWidth = 420 };
+        content.Children.Add(new TextBlock
+        {
+            Text = item.IsSizeKnown
+                ? $"共发现 {item.DetectedCount} 项（约 {CleanerService.FormatSize(item.DetectedSizeBytes)}），以下为前 {allEntries.Count} 条样本："
+                : $"共发现 {item.DetectedCount} 条记录，以下为前 {allEntries.Count} 条样本：",
+            TextWrapping = TextWrapping.Wrap,
+            Style = (Style)Application.Current.Resources["StealthCaptionStyle"]
+        });
+        content.Children.Add(searchBox);
+        content.Children.Add(list);
 
         var dialog = new ContentDialog
         {
             XamlRoot = this.XamlRoot,
-            Title = "扫描明细预览",
-            Content = panel,
-            CloseButtonText = "关闭"
+            Title = $"{item.Name} · 扫描明细",
+            Content = content,
+            CloseButtonText = "关闭",
+            DefaultButton = ContentDialogButton.None
         };
+        dialog.Resources["ContentDialogMaxWidth"] = 640d;
 
-        try
+        try { await WorkspaceDialogs.ShowAsync(dialog); }
+        catch (Exception ex) { AppLog.Warn("显示清理明细对话框失败", ex); }
+    }
+
+    private async void SingleCleanBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy || !_isPageLoaded || !VaultService.Instance.IsUnlocked) return;
+        if (sender is not Button { Tag: CleanerItem target } || !target.CanClean) return;
+        var clone = new CleanerItem
         {
-            await WorkspaceDialogs.ShowAsync(dialog);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn("显示清理明细对话框失败", ex);
-        }
+            Category = target.Category,
+            GroupName = target.GroupName,
+            IconGlyph = target.IconGlyph,
+            Name = target.Name,
+            Description = target.Description,
+            IsSelected = true,
+            Status = target.Status,
+            DetectedCount = target.DetectedCount,
+            DetectedSizeBytes = target.DetectedSizeBytes,
+            IsSizeKnown = target.IsSizeKnown,
+            PreviewEntries = target.PreviewEntries
+        };
+        await ExecuteCleanAsync([clone]);
     }
 
     private async void CleanBtn_Click(object sender, RoutedEventArgs e)
     {
         if (_isBusy || !_isPageLoaded || !VaultService.Instance.IsUnlocked) return;
-
-        List<CleanerItem> snapshot = Items.ToList();
-        List<CleanerItem> selected = snapshot.Where(item => item.CanClean && item.IsSelected).ToList();
-        CleanerOptions options = BuildOptions();
-
+        List<CleanerItem> selected = Items.Where(item => item.CanClean && item.IsSelected).ToList();
         if (selected.Count == 0)
         {
             ShowOperationWarning("未选择清理项", "请先勾选至少一个需要清理的类别。");
             return;
         }
+        await ExecuteCleanAsync(selected);
+    }
 
+    private async Task ExecuteCleanAsync(List<CleanerItem> selected)
+    {
+        CleanerOptions options = BuildOptions();
         using var operation = new CancellationTokenSource();
         _operation = operation;
         SetBusy(true, showProgress: false);
@@ -183,23 +264,19 @@ public sealed partial class CleanerPage : Page
 
         try
         {
-            // Recheck the selection before showing irreversible actions. A file held during
-            // the previous run may have become available since the list was last refreshed.
             selected = await CleanerService.Instance.ScanAsync(selected, options: options, cancellationToken: operation.Token);
             if (!_isPageLoaded || !VaultService.Instance.IsUnlocked) return;
+            long bytesBefore = selected.Where(i => i.IsSizeKnown).Sum(i => i.DetectedSizeBytes);
+
             bool confirmed = await ShowCleanConfirmationAsync(selected, options);
             if (!confirmed || operation.IsCancellationRequested)
             {
-                if (_isPageLoaded)
-                {
-                    SummaryText.Text = "已取消清理，未对系统做任何改动。";
-                }
+                if (_isPageLoaded) SummaryText.Text = "已取消清理，未对系统做任何改动。";
                 return;
             }
 
             if (!_isPageLoaded || !VaultService.Instance.IsUnlocked) return;
 
-            // Cleaning the isolated folder can remove the source of an in-flight import.
             bool touchesDownloads = selected.Any(item => item.Category == CleanerCategory.IsolatedDownloads);
             using var downloadWork = touchesDownloads ? VaultWork.TryBegin("清理下载文件") : null;
             if (touchesDownloads && downloadWork == null)
@@ -208,37 +285,38 @@ public sealed partial class CleanerPage : Page
                 return;
             }
             OpProgressRing.IsActive = true;
+            OpProgressBar.Visibility = Visibility.Visible;
             var progress = CreateProgress(operation.Token);
             SummaryText.Text = "正在执行清理…";
 
             List<CleanerItem> cleanResults = await CleanerService.Instance.CleanAsync(selected, options, progress, operation.Token);
+            if (!_isPageLoaded) return;
+
+            long bytesAfter = cleanResults.Where(i => i.IsSizeKnown).Sum(i => i.DetectedSizeBytes);
+            long freedBytes = Math.Max(0, bytesBefore - bytesAfter);
             string cleanSummary = BuildCleanSummary(cleanResults);
+            if (freedBytes > 0) cleanSummary = $"已释放 {CleanerService.FormatSize(freedBytes)} · " + cleanSummary;
+
             Dictionary<CleanerCategory, CleanerItem> cleanedByCategory = cleanResults
                 .Where(item => item.IsSelected)
                 .ToDictionary(item => item.Category);
 
-            if (!_isPageLoaded) return;
-
             foreach (CleanerItem existing in Items)
             {
                 if (cleanedByCategory.TryGetValue(existing.Category, out CleanerItem? cleaned))
-                {
                     existing.ApplyScanResult(cleaned);
-                }
             }
 
             bool hasFailure = cleanResults.Any(r => r.IsSelected && r.Outcome == CleanOutcome.Failed);
             bool hasSkipped = cleanResults.Any(r => r.IsSelected && r.Outcome == CleanOutcome.Skipped);
             UpdateStatsBadge(Items.ToList());
-            SummaryText.Text = "可以在类别列表中查看各项处理结果。";
+            SummaryText.Text = freedBytes > 0
+                ? $"本次共释放 {CleanerService.FormatSize(freedBytes)}，可在下方查看各类别明细。"
+                : "可以在类别列表中查看各项处理结果。";
             if (hasFailure)
-            {
                 ShowInfoBar(InfoBarSeverity.Warning, "部分清理未完成", cleanSummary);
-            }
             else if (hasSkipped)
-            {
                 ShowInfoBar(InfoBarSeverity.Informational, "部分项目已保留", cleanSummary);
-            }
             else
             {
                 bool noWork = cleanResults.Where(item => item.IsSelected).All(item => item.Outcome == CleanOutcome.NothingToClean);
@@ -271,7 +349,7 @@ public sealed partial class CleanerPage : Page
         _operation = operation;
         SetBusy(true);
         HideInfoBar();
-        SummaryText.Text = "正在检查可访问的文件和记录…";
+        SummaryText.Text = "正在扫描可清理的缓存与系统记录…";
 
         try
         {
@@ -351,6 +429,15 @@ public sealed partial class CleanerPage : Page
             });
         }
 
+        if (selected.Any(i => i.Category == CleanerCategory.PowerShellHistory))
+        {
+            content.Children.Add(new TextBlock
+            {
+                Text = "注意：PowerShell 历史命令文件将被清空，无法恢复之前的终端输入历史。",
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
         if (selected.Any(i => i.Category == CleanerCategory.IsolatedDownloads))
         {
             content.Children.Add(new TextBlock
@@ -372,7 +459,7 @@ public sealed partial class CleanerPage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = this.XamlRoot,
-            Title = "确认清理系统痕迹？",
+            Title = "确认清理所选数据？",
             Content = content,
             PrimaryButtonText = "确认清理",
             CloseButtonText = "取消",
@@ -402,18 +489,33 @@ public sealed partial class CleanerPage : Page
     {
         _isBusy = busy;
         ScanBtn.IsEnabled = !busy;
+        CancelBtn.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         UpdateCleanAction();
+        PresetRecommendedBtn.IsEnabled = !busy;
         PresetPrivacyBtn.IsEnabled = !busy;
         SelectAllBtn.IsEnabled = !busy;
         DeselectAllBtn.IsEnabled = !busy;
+        GroupFilterBar.IsEnabled = !busy;
         RestartExplorerCheck.IsEnabled = !busy && !CleanerAccess.IsRestricted && !AppPaths.HasDataRootOverride;
         DeepTempCheck.IsEnabled = !busy;
         SecureShredCheck.IsEnabled = !busy;
         CleanerListView.IsEnabled = !busy;
         OpProgressRing.IsActive = busy && showProgress;
+        OpProgressBar.Visibility = busy && showProgress ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void UpdateCleanAction() => CleanBtn.IsEnabled = !_isBusy && Items.Any(item => item.CanClean && item.IsSelected && (item.DetectedCount > 0 || !item.IsSizeKnown));
+    private void UpdateCleanAction()
+    {
+        var selected = Items.Where(item => item.CanClean && item.IsSelected).ToList();
+        CleanBtn.IsEnabled = !_isBusy && selected.Count > 0;
+        CleanBtn.Content = selected.Count > 0 ? $"清理选中项 ({selected.Count})" : "清理选中项";
+        long selectedBytes = selected.Where(i => i.IsSizeKnown).Sum(i => i.DetectedSizeBytes);
+        SelectedSummaryText.Text = selected.Count == 0
+            ? "未勾选任何清理类别"
+            : selectedBytes > 0
+                ? $"已勾选 {selected.Count} 个类别 · 预计释放 {CleanerService.FormatSize(selectedBytes)}"
+                : $"已勾选 {selected.Count} 个类别";
+    }
 
     private async void OpenStorage_Click(object sender, RoutedEventArgs e)
     {
@@ -426,11 +528,8 @@ public sealed partial class CleanerPage : Page
 
     private void ApplyResults(IReadOnlyList<CleanerItem> results)
     {
-        // ScanAsync produces one result for each input, in the original order.
         for (int i = 0; i < results.Count; i++)
-        {
             Items[i].ApplyScanResult(results[i]);
-        }
     }
 
     private void UpdateStatsBadge(IReadOnlyList<CleanerItem> results)
@@ -438,11 +537,14 @@ public sealed partial class CleanerPage : Page
         int totalCount = results.Sum(r => r.DetectedCount);
         long totalBytes = results.Where(r => r.IsSizeKnown).Sum(r => r.DetectedSizeBytes);
 
-        string label = totalBytes > 0 ? $"已统计 {totalCount} 项 · {CleanerService.FormatSize(totalBytes)}"
-            : totalCount > 0 ? $"已统计 {totalCount} 项" : "已统计 0 项";
-        if (StatsBadgeText.Text == label) return;
-        StatsBadgeText.Text = label;
-        UiMotion.Reveal(StatsBadgeText, MotionCue.Fade);
+        ReclaimableSizeText.Text = CleanerService.FormatSize(totalBytes);
+        string label = totalCount > 0 ? $"已发现 {totalCount} 项" : "已统计 0 项";
+        if (StatsBadgeText.Text != label)
+        {
+            StatsBadgeText.Text = label;
+            UiMotion.Reveal(StatsBadgeText, MotionCue.Fade);
+        }
+        UpdateCleanAction();
     }
 
     private void HideInfoBar() => StatusInfoBar.IsOpen = false;
@@ -473,10 +575,11 @@ public sealed partial class CleanerPage : Page
     private static string BuildScanSummary(IReadOnlyList<CleanerItem> results)
     {
         int count = results.Where(item => item.CanClean).Sum(item => item.DetectedCount);
+        long bytes = results.Where(item => item.CanClean && item.IsSizeKnown).Sum(item => item.DetectedSizeBytes);
         bool partial = results.Any(item => item.CanClean && item.Outcome is CleanOutcome.Failed or CleanOutcome.Skipped);
-        if (partial) return $"已统计 {count} 项。有些内容受限或正被占用，各类别中列出了原因。";
+        if (partial) return $"已统计 {count} 项（约 {CleanerService.FormatSize(bytes)}）。部分内容受限或正被占用，各类别中已说明原因。";
         return count == 0 ? "可扫描的类别中未发现待处理文件或记录。" :
-            $"已统计 {count} 项。可以在各类别中查看明细，再清理选中项。";
+            $"已统计 {count} 项（可释放约 {CleanerService.FormatSize(bytes)}）。可点击「推荐清理」或「隐私痕迹」快速勾选。";
     }
 
     internal static string BuildCleanSummary(IReadOnlyList<CleanerItem> results)

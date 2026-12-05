@@ -13,7 +13,9 @@ internal static class CleanerAccess
     internal static bool RequiresStandardDesktop(CleanerCategory category) => category is
         CleanerCategory.ThumbnailCache or CleanerCategory.RecentAndJumpList or
         CleanerCategory.ExplorerSearchAndRunHistory or CleanerCategory.MediaAndRemoteHistory or
-        CleanerCategory.CrashDumpsAndWer or CleanerCategory.RecycleBin;
+        CleanerCategory.CrashDumpsAndWer or CleanerCategory.RecycleBin or
+        CleanerCategory.DirectXShaderCache or CleanerCategory.WinInetCache or
+        CleanerCategory.PowerShellHistory;
 
     private static bool ReadLowIntegrity()
     {

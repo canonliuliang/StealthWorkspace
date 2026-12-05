@@ -163,7 +163,7 @@
                                                                         <FontIcon Glyph="&#xE722;" FontSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                                                                     </Border>
                                                                     <TextBlock Grid.Column="1" Text="摄像头" FontSize="13.5" VerticalAlignment="Center" />
-                                                                    <ToggleSwitch x:Name="CameraRequestToggle" Grid.Column="2" Toggled="PermissionToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="44" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="允许网页请求使用摄像头" ToolTipService.ToolTip="开启后可请求权限，关闭后阻止" />
+                                                                    <ToggleSwitch x:Name="CameraRequestToggle" Grid.Column="2" Toggled="PermissionToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="48" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="允许网页请求使用摄像头" ToolTipService.ToolTip="开启后可请求权限，关闭后阻止" />
                                                                 </Grid>
                                                             </Border>
                                                             <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="0,8">
@@ -173,7 +173,7 @@
                                                                         <FontIcon Glyph="&#xE720;" FontSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                                                                     </Border>
                                                                     <TextBlock Grid.Column="1" Text="麦克风" FontSize="13.5" VerticalAlignment="Center" />
-                                                                    <ToggleSwitch x:Name="MicRequestToggle" Grid.Column="2" Toggled="PermissionToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="44" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="允许网页请求使用麦克风" ToolTipService.ToolTip="开启后可请求权限，关闭后阻止" />
+                                                                    <ToggleSwitch x:Name="MicRequestToggle" Grid.Column="2" Toggled="PermissionToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="48" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="允许网页请求使用麦克风" ToolTipService.ToolTip="开启后可请求权限，关闭后阻止" />
                                                                 </Grid>
                                                             </Border>
                                                             <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="0,8">
@@ -183,7 +183,7 @@
                                                                         <FontIcon Glyph="&#xE81D;" FontSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                                                                     </Border>
                                                                     <TextBlock Grid.Column="1" Text="位置信息" FontSize="13.5" VerticalAlignment="Center" />
-                                                                    <ToggleSwitch x:Name="GeoRequestToggle" Grid.Column="2" Toggled="PermissionToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="44" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="允许网页请求位置信息" ToolTipService.ToolTip="开启后可请求权限，关闭后阻止" />
+                                                                    <ToggleSwitch x:Name="GeoRequestToggle" Grid.Column="2" Toggled="PermissionToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="48" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="允许网页请求位置信息" ToolTipService.ToolTip="开启后可请求权限，关闭后阻止" />
                                                                 </Grid>
                                                             </Border>
                                                             <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="0,8">
@@ -193,7 +193,7 @@
                                                                         <FontIcon Glyph="&#xE7E7;" FontSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                                                                     </Border>
                                                                     <TextBlock Grid.Column="1" Text="通知" FontSize="13.5" VerticalAlignment="Center" />
-                                                                    <ToggleSwitch x:Name="NotifyRequestToggle" Grid.Column="2" Toggled="PermissionToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="44" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="允许网页请求发送通知" ToolTipService.ToolTip="开启后可请求权限，关闭后阻止" />
+                                                                    <ToggleSwitch x:Name="NotifyRequestToggle" Grid.Column="2" Toggled="PermissionToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="48" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="允许网页请求发送通知" ToolTipService.ToolTip="开启后可请求权限，关闭后阻止" />
                                                                 </Grid>
                                                             </Border>
                                                             <Grid ColumnSpacing="10" Padding="0,8" MinHeight="32">
