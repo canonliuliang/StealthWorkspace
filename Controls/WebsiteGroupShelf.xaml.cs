@@ -21,6 +21,8 @@ public sealed partial class WebsiteGroupShelf : UserControl
         };
     }
 
+    internal void EnsurePopulated() => Refresh();
+
     private void SettingsChanged() => DispatcherQueue.TryEnqueue(() => { if (IsLoaded) Refresh(); });
 
     private void Refresh()

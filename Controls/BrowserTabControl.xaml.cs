@@ -93,6 +93,7 @@ public sealed partial class BrowserTabControl : UserControl
     private bool _focusPageAfterNavigation;
     private bool _navigationFailed;
     private bool _focusAddressOnLoad;
+    private bool _playedNewTabEntrance;
     private bool _settingsSubscribed;
     private bool _environmentAcquired;
     private CancellationTokenSource? _initializationLifetime;
@@ -189,9 +190,22 @@ public sealed partial class BrowserTabControl : UserControl
         LoadPermissionSettings();
         UpdateEmptyNotices();
         UpdateBookmarkStarState();
+        EnsureStartSiteGroupsLoaded();
+        PlayNewTabEntrance();
         QueueBookmarkRefresh();
         UpdateResourceWatch();
         QueueInitialAddressFocus();
+    }
+
+    private void PlayNewTabEntrance()
+    {
+        if (!_focusAddressOnLoad || _playedNewTabEntrance || StartSurface.Visibility != Visibility.Visible ||
+            ReservedInitialUrl != null || _lastRequestedUrl != null || _isInitializing)
+            return;
+        _playedNewTabEntrance = true;
+        UiMotion.Reveal(StartHeroPanel, MotionCue.NewTab);
+        if (StartSiteGroups is { Visibility: Visibility.Visible } shelf)
+            UiMotion.Reveal(shelf, MotionCue.NewTabSecondary);
     }
 
     internal void FocusAddressWhenLoaded() => _focusAddressOnLoad = true;
@@ -202,7 +216,7 @@ public sealed partial class BrowserTabControl : UserControl
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
             if (!_focusAddressOnLoad || !IsLoaded || _isDisposed || !_isSelected || MainWindow.Current?.IsPrivacyCoverVisible == true) return;
-            if (StartSurface.Visibility == Visibility.Visible) UiMotion.Reveal(StartContent);
+            _focusAddressOnLoad = false;
             FocusAddressBar();
         });
     }

@@ -15,6 +15,7 @@ public sealed partial class BrowserTabControl
     private BookmarkManager? _railManager;
     private CancellationTokenSource? _bookmarkImport;
     private bool _bookmarkRefreshQueued;
+    private bool _bookmarkBarSynced;
 
     internal BookmarkManager? ActiveBarEditor => BookmarkBar.Visibility == Visibility.Visible && BookmarkBar.IsHitTestVisible ? _railManager : null;
 
@@ -29,16 +30,25 @@ public sealed partial class BrowserTabControl
         });
     }
 
-    private void RefreshBookmarkBar()
+    private void EnsureStartSiteGroupsLoaded()
     {
-        if (_isDisposed || !_isSelected || !IsLoaded || BookmarkManagerHost == null) return;
         var settings = SettingsService.Instance;
         if (StartSiteGroups == null && settings.PersonalBookmarkSession != null && GroupActionRequested != null &&
             StartSurface.Visibility == Visibility.Visible && ReservedInitialUrl == null && _lastRequestedUrl == null && !_isInitializing)
         {
             if (FindName(nameof(StartSiteGroups)) is WebsiteGroupShelf shelf)
+            {
                 shelf.Requested += (id, edit) => { if (!_isDisposed && IsForegroundTab) _ = GroupActionRequested?.Invoke(id, edit); };
+                shelf.EnsurePopulated();
+            }
         }
+    }
+
+    private void RefreshBookmarkBar()
+    {
+        if (_isDisposed || !_isSelected || !IsLoaded || BookmarkManagerHost == null) return;
+        var settings = SettingsService.Instance;
+        EnsureStartSiteGroupsLoaded();
         var session = settings.ActiveBookmarkSession;
         if (!ReferenceEquals(_railSession, session))
         {
@@ -54,7 +64,16 @@ public sealed partial class BrowserTabControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(ManageBarBookmarks, expanded ? "expanded" : "collapsed");
         if (expanded && _resourcePane != null) CloseResourcePane();
         BookmarkBar.Width = Math.Min(ActualWidth, Math.Clamp(ActualWidth * 0.26, 264, 300));
-        UiMotion.SetOverlayVisible(BookmarkBar, expanded, MotionCue.Drawer);
+        if (!_bookmarkBarSynced)
+        {
+            _bookmarkBarSynced = true;
+            BookmarkBar.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+            UiMotion.Reset(BookmarkBar);
+        }
+        else
+        {
+            UiMotion.SetOverlayVisible(BookmarkBar, expanded, MotionCue.Drawer);
+        }
         if (!expanded) return;
         _barSnapshot = library;
         if (_railManager == null)
@@ -116,6 +135,7 @@ public sealed partial class BrowserTabControl
             BookmarkManagerHost.Children.Remove(manager);
         }
         UiMotion.SetVisible(BookmarkBar, false);
+        _bookmarkBarSynced = false;
         _railManager = null;
         _railSession = null;
         _barSnapshot = null;

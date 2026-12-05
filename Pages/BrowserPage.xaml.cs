@@ -51,6 +51,7 @@ public sealed partial class BrowserPage : Page
     private void BrowserPage_Loaded(object sender, RoutedEventArgs e)
     {
         _isPageLoaded = true;
+        BrowserTabHeader.TuneTabListTransitions(BrowserTabView);
         _selectedTab?.SetTabSelected(true);
 
         // A fresh page instance starts with an empty TabView; only create the initial
@@ -175,7 +176,8 @@ public sealed partial class BrowserPage : Page
             ToolTipService.SetToolTip(tabItem, savedTab.ToString());
         }
         else AttachBrowser(tabItem, savedTab?.Url ?? initialUrl);
-        BrowserTabHeader.Configure(tabItem);
+        bool animateStripEntrance = BrowserTabView.IsLoaded && BrowserTabView.TabItems.Count > 0;
+        BrowserTabHeader.Configure(tabItem, animateEntrance: animateStripEntrance);
         AttachTabMenu(tabItem);
         if (position is int index) BrowserTabView.TabItems.Insert(Math.Clamp(index, 0, BrowserTabView.TabItems.Count), tabItem);
         else BrowserTabView.TabItems.Add(tabItem);

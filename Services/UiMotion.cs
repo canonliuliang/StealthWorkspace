@@ -9,7 +9,7 @@ using Windows.UI.ViewManagement;
 
 namespace StealthWorkspace.Services;
 
-internal enum MotionCue { Fade, Inline, FromAbove, FromBelow, FromLeft, FromRight, Drawer, Page }
+internal enum MotionCue { Fade, Inline, FromAbove, FromBelow, FromLeft, FromRight, Drawer, Page, TabStripItem, NewTab, NewTabSecondary }
 
 internal static class UiMotion
 {
@@ -76,42 +76,76 @@ internal static class UiMotion
         MotionCue.FromLeft => new(-12, 0, 0),
         MotionCue.FromRight => new(12, 0, 0),
         MotionCue.Drawer => new(20, 0, 0),
+        MotionCue.TabStripItem => new(-12, 0, 0),
+        MotionCue.NewTab => new(0, 12, 0),
+        MotionCue.NewTabSecondary => new(0, 16, 0),
         _ => Vector3.Zero
     };
 
     private sealed class MotionResources(Compositor compositor)
     {
         private readonly CubicBezierEasingFunction _enter = compositor.CreateCubicBezierEasingFunction(new(0, 0), new(0, 1));
+        private readonly CubicBezierEasingFunction _fluentDecelerate = compositor.CreateCubicBezierEasingFunction(new(0.1f, 0.9f), new(0.2f, 1.0f));
         private readonly CubicBezierEasingFunction _exit = compositor.CreateCubicBezierEasingFunction(new(1, 0), new(1, 1));
-        private readonly Dictionary<(int, bool), ScalarKeyFrameAnimation> _fades = new();
+        private readonly Dictionary<(int, int, bool, bool), ScalarKeyFrameAnimation> _fades = new();
         private readonly Dictionary<(MotionCue, bool), Vector3KeyFrameAnimation> _slides = new();
 
         internal void Start(Visual visual, MotionCue cue, bool exiting, bool translates)
         {
-            int milliseconds = cue switch
+            bool fluentEntrance = !exiting && cue is MotionCue.TabStripItem or MotionCue.NewTab or MotionCue.NewTabSecondary;
+            int delayMs = cue == MotionCue.NewTabSecondary && !exiting ? 35 : 0;
+            int fadeMs = cue switch
             {
                 MotionCue.Inline or MotionCue.Fade => FeedbackMilliseconds,
                 MotionCue.Page => StepMilliseconds,
                 MotionCue.Drawer => exiting ? StepMilliseconds : SurfaceMilliseconds,
+                MotionCue.TabStripItem => 160,
+                MotionCue.NewTab => 180,
+                MotionCue.NewTabSecondary => 200,
                 _ => exiting ? FeedbackMilliseconds : StepMilliseconds
             };
-            var duration = TimeSpan.FromMilliseconds(milliseconds);
-            var easing = exiting ? _exit : _enter;
-            if (!_fades.TryGetValue((milliseconds, exiting), out var fade))
+            int slideMs = cue switch
+            {
+                MotionCue.TabStripItem => 200,
+                MotionCue.NewTab => 240,
+                MotionCue.NewTabSecondary => 260,
+                _ => fadeMs
+            };
+            var easing = exiting ? _exit : (fluentEntrance ? _fluentDecelerate : _enter);
+            var fadeKey = (fadeMs, delayMs, exiting, fluentEntrance);
+            if (!_fades.TryGetValue(fadeKey, out var fade))
             {
                 fade = compositor.CreateScalarKeyFrameAnimation();
-                fade.Duration = duration;
-                fade.InsertExpressionKeyFrame(0, "this.StartingValue");
+                fade.Duration = TimeSpan.FromMilliseconds(fadeMs);
+                if (delayMs > 0)
+                {
+                    fade.DelayTime = TimeSpan.FromMilliseconds(delayMs);
+                    fade.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
+                    fade.InsertKeyFrame(0, 0);
+                }
+                else
+                {
+                    fade.InsertExpressionKeyFrame(0, "this.StartingValue");
+                }
                 fade.InsertKeyFrame(1, exiting ? 0 : 1, easing);
-                _fades.Add((milliseconds, exiting), fade);
+                _fades.Add(fadeKey, fade);
             }
             visual.StartAnimation("Opacity", fade);
             if (!translates) return;
             if (!_slides.TryGetValue((cue, exiting), out var slide))
             {
                 slide = compositor.CreateVector3KeyFrameAnimation();
-                slide.Duration = duration;
-                slide.InsertExpressionKeyFrame(0, "this.StartingValue");
+                slide.Duration = TimeSpan.FromMilliseconds(slideMs);
+                if (delayMs > 0)
+                {
+                    slide.DelayTime = TimeSpan.FromMilliseconds(delayMs);
+                    slide.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
+                    slide.InsertKeyFrame(0, Offset(cue));
+                }
+                else
+                {
+                    slide.InsertExpressionKeyFrame(0, "this.StartingValue");
+                }
                 slide.InsertKeyFrame(1, exiting ? Offset(cue) * .75f : Vector3.Zero, easing);
                 _slides.Add((cue, exiting), slide);
             }

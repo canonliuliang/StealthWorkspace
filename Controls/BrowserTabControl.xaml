@@ -595,15 +595,17 @@
                               HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
                     <Grid>
                         <StackPanel x:Name="StartContent" Margin="24" Spacing="16" VerticalAlignment="Center" HorizontalAlignment="Center">
-                            <ContentControl Template="{StaticResource WorkspaceBrandTemplate}" Width="48" Height="48" IsTabStop="False" AutomationProperties.AccessibilityView="Raw" />
-                            <TextBlock Text="新标签页" Style="{StaticResource StealthPageTitleStyle}" HorizontalAlignment="Center" />
-                            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
-                                <Button x:Name="SearchHomeBtn" Click="HomeBtn_Click" AutomationProperties.Name="打开搜索引擎首页">
-                                    <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE774;" FontSize="{StaticResource ToolbarIconSize}" /><TextBlock Text="搜索引擎首页" /></StackPanel>
-                                </Button>
-                                <Button Click="OpenDownloadsFolder_Click" AutomationProperties.Name="打开下载文件夹">
-                                    <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE8B7;" FontSize="{StaticResource ToolbarIconSize}" /><TextBlock Text="下载文件夹" /></StackPanel>
-                                </Button>
+                            <StackPanel x:Name="StartHeroPanel" Spacing="16" HorizontalAlignment="Center">
+                                <ContentControl Template="{StaticResource WorkspaceBrandTemplate}" Width="48" Height="48" IsTabStop="False" AutomationProperties.AccessibilityView="Raw" />
+                                <TextBlock Text="新标签页" Style="{StaticResource StealthPageTitleStyle}" HorizontalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                                    <Button x:Name="SearchHomeBtn" Click="HomeBtn_Click" AutomationProperties.Name="打开搜索引擎首页">
+                                        <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE774;" FontSize="{StaticResource ToolbarIconSize}" /><TextBlock Text="搜索引擎首页" /></StackPanel>
+                                    </Button>
+                                    <Button Click="OpenDownloadsFolder_Click" AutomationProperties.Name="打开下载文件夹">
+                                        <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE8B7;" FontSize="{StaticResource ToolbarIconSize}" /><TextBlock Text="下载文件夹" /></StackPanel>
+                                    </Button>
+                                </StackPanel>
                             </StackPanel>
                             <local:WebsiteGroupShelf xmlns:local="using:StealthWorkspace.Controls" x:Name="StartSiteGroups" x:Load="False"/>
                             <TextBlock x:Name="StartMessage" Visibility="Collapsed" HorizontalAlignment="Center" Style="{StaticResource StealthCaptionStyle}" AutomationProperties.LiveSetting="Polite" />
