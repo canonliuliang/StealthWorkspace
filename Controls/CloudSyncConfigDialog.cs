@@ -1,4 +1,5 @@
 using System;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
@@ -16,122 +17,274 @@ internal static class CloudSyncConfigDialog
         bool restoreMode = false)
     {
         CloudSyncConfig draft = initial?.Clone() ?? new CloudSyncConfig();
+        if (string.IsNullOrWhiteSpace(draft.SyncFolderPath) && !restoreMode)
+            draft.SyncFolderPath = CloudSyncConfig.DetectRecommendedSyncFolder() ?? string.Empty;
 
-        var providerCombo = new ComboBox
+        // Clean mode tabs so users never face a 7-field wall
+        var tabFolder = new SelectorBarItem { Text = "同步文件夹 (推荐)", Tag = "folder" };
+        var tabPairing = new SelectorBarItem { Text = "配对码导入", Tag = "pairing" };
+        var tabS3 = new SelectorBarItem { Text = "R2 / S3", Tag = "s3" };
+        var tabWebDav = new SelectorBarItem { Text = "WebDAV", Tag = "webdav" };
+
+        var modeBar = new SelectorBar { Margin = new Thickness(-6, 0, 0, 0) };
+        if (restoreMode)
         {
-            Header = "云端存储类型",
-            HorizontalAlignment = HorizontalAlignment.Stretch
-        };
-        providerCombo.Items.Add("S3 兼容存储（Cloudflare R2 / AWS S3 / MinIO / 阿里云 OSS）");
-        providerCombo.Items.Add("WebDAV 网盘（坚果云 / Nextcloud / 私有 NAS）");
-        providerCombo.SelectedIndex = draft.Provider == CloudSyncProvider.WebDav ? 1 : 0;
+            modeBar.Items.Add(tabPairing);
+            modeBar.Items.Add(tabFolder);
+            modeBar.Items.Add(tabS3);
+            modeBar.Items.Add(tabWebDav);
+            modeBar.SelectedItem = tabPairing;
+        }
+        else
+        {
+            modeBar.Items.Add(tabFolder);
+            modeBar.Items.Add(tabPairing);
+            modeBar.Items.Add(tabS3);
+            modeBar.Items.Add(tabWebDav);
+            modeBar.SelectedItem = initial is { IsConfigured: true }
+                ? draft.Provider switch
+                {
+                    CloudSyncProvider.S3Compatible => tabS3,
+                    CloudSyncProvider.WebDav => tabWebDav,
+                    _ => tabFolder
+                }
+                : tabFolder;
+        }
 
-        // S3 fields
+        // --- Panel 1: Sync Folder (OneDrive / iCloud / Dropbox / LAN share) ---
+        var folderBox = new TextBox
+        {
+            PlaceholderText = "例如 C:\\Users\\你\\OneDrive\\StealthSync",
+            Text = draft.SyncFolderPath
+        };
+        var pickFolderBtn = new Button { Content = "选择文件夹", VerticalAlignment = VerticalAlignment.Stretch };
+        var folderRow = new Grid { ColumnSpacing = 8 };
+        folderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        folderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(folderBox, 0);
+        Grid.SetColumn(pickFolderBtn, 1);
+        folderRow.Children.Add(folderBox);
+        folderRow.Children.Add(pickFolderBtn);
+
+        var folderPanel = new StackPanel { Spacing = 8 };
+        folderPanel.Children.Add(new TextBlock
+        {
+            Text = "最简单方式：选一个 OneDrive / iCloud / Dropbox / 坚果云同步盘里的文件夹即可。Stealth 只向里面写入加密密文，网盘本身完全看不到任何明文。",
+            TextWrapping = TextWrapping.Wrap,
+            Style = (Style)Application.Current.Resources["StealthCaptionStyle"]
+        });
+        folderPanel.Children.Add(folderRow);
+
+        pickFolderBtn.Click += async (_, _) =>
+        {
+            try
+            {
+                var picker = new Microsoft.Windows.Storage.Pickers.FolderPicker(
+                    Microsoft.UI.Win32Interop.GetWindowIdFromWindow(MainWindow.CurrentHandle));
+                var picked = await WorkspaceNativeDialogs.PickAsync(picker.PickSingleFolderAsync);
+                if (picked != null && !string.IsNullOrWhiteSpace(picked.Path))
+                    folderBox.Text = picked.Path;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("选择同步文件夹失败：" + ex.Message);
+            }
+        };
+
+        // --- Panel 2: Pairing Code (1-paste multi-device setup) ---
+        var pairingBox = new TextBox
+        {
+            Header = "设备配对码",
+            PlaceholderText = "粘贴从另一台电脑复制的 stealth-sync://v1/... 配对码",
+            AcceptsReturn = false,
+            TextWrapping = TextWrapping.Wrap,
+            MaxHeight = 84
+        };
+        var pairingPanel = new StackPanel { Spacing = 8 };
+        pairingPanel.Children.Add(new TextBlock
+        {
+            Text = "在已配置的电脑点击「复制配对码」，粘贴到这里并输入同步口令即可直接连接，免手打所有端点和密钥。",
+            TextWrapping = TextWrapping.Wrap,
+            Style = (Style)Application.Current.Resources["StealthCaptionStyle"]
+        });
+        pairingPanel.Children.Add(pairingBox);
+
+        // --- Panel 3: S3 / Cloudflare R2 (streamlined; advanced folded) ---
         var endpointBox = new TextBox
         {
             Header = "端点地址 (Endpoint)",
-            PlaceholderText = "例如 https://<account-id>.r2.cloudflarestorage.com",
+            PlaceholderText = "https://<account-id>.r2.cloudflarestorage.com",
             Text = draft.Endpoint
         };
         var bucketBox = new TextBox
         {
-            Header = "存储桶名称 (Bucket)",
-            PlaceholderText = "例如 stealth-sync",
+            Header = "存储桶 (Bucket)",
+            PlaceholderText = "stealth-sync",
             Text = draft.Bucket
-        };
-        var regionBox = new TextBox
-        {
-            Header = "区域 (Region)",
-            PlaceholderText = "Cloudflare R2 填写 auto，S3 填写如 us-east-1",
-            Text = string.IsNullOrWhiteSpace(draft.Region) ? "auto" : draft.Region
         };
         var accessKeyBox = new TextBox
         {
             Header = "Access Key ID",
-            PlaceholderText = "填写存储访问密钥 ID",
+            PlaceholderText = "访问密钥 ID",
             Text = draft.AccessKeyId
         };
         var secretKeyBox = new PasswordBox
         {
             Header = "Secret Access Key",
-            PlaceholderText = "填写对应的 Secret Access Key",
+            PlaceholderText = "访问密钥 Secret",
             Password = draft.SecretAccessKey,
             PasswordRevealMode = PasswordRevealMode.Peek
         };
 
-        var s3Panel = new StackPanel { Spacing = 10 };
-        s3Panel.Children.Add(endpointBox);
-        var bucketRegionGrid = new Grid { ColumnSpacing = 10 };
-        bucketRegionGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
-        bucketRegionGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        Grid.SetColumn(bucketBox, 0);
-        Grid.SetColumn(regionBox, 1);
-        bucketRegionGrid.Children.Add(bucketBox);
-        bucketRegionGrid.Children.Add(regionBox);
-        s3Panel.Children.Add(bucketRegionGrid);
-        s3Panel.Children.Add(accessKeyBox);
-        s3Panel.Children.Add(secretKeyBox);
+        // Smart auto-split when user pastes endpoint/bucket together
+        endpointBox.LostFocus += (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(bucketBox.Text) &&
+                Uri.TryCreate(endpointBox.Text.Trim(), UriKind.Absolute, out var uri))
+            {
+                string trimmedPath = uri.AbsolutePath.Trim('/');
+                if (trimmedPath.Length > 0 && !trimmedPath.Contains('/'))
+                {
+                    bucketBox.Text = trimmedPath;
+                    endpointBox.Text = uri.GetLeftPart(UriPartial.Authority);
+                }
+            }
+        };
 
-        // WebDAV fields
+        var s3KeyGrid = new Grid { ColumnSpacing = 8 };
+        s3KeyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        s3KeyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(accessKeyBox, 0);
+        Grid.SetColumn(secretKeyBox, 1);
+        s3KeyGrid.Children.Add(accessKeyBox);
+        s3KeyGrid.Children.Add(secretKeyBox);
+
+        var s3Panel = new StackPanel { Spacing = 8 };
+        s3Panel.Children.Add(endpointBox);
+        s3Panel.Children.Add(bucketBox);
+        s3Panel.Children.Add(s3KeyGrid);
+
+        // --- Panel 4: WebDAV (quick presets + 3 clean fields) ---
         var webDavUrlBox = new TextBox
         {
-            Header = "WebDAV 目录地址",
-            PlaceholderText = "例如 https://dav.jianguoyun.com/dav/Stealth/",
+            Header = "WebDAV 地址",
+            PlaceholderText = "https://dav.jianguoyun.com/dav/Stealth/",
             Text = draft.WebDavUrl
         };
         var webDavUserBox = new TextBox
         {
-            Header = "账号 / 用户名",
+            Header = "账号",
             PlaceholderText = "WebDAV 登录账号",
             Text = draft.WebDavUsername
         };
         var webDavPassBox = new PasswordBox
         {
             Header = "应用密码",
-            PlaceholderText = "坚果云等请填写专用应用密码",
+            PlaceholderText = "专用应用密码",
             Password = draft.WebDavPassword,
             PasswordRevealMode = PasswordRevealMode.Peek
         };
 
-        var webDavPanel = new StackPanel { Spacing = 10 };
-        webDavPanel.Children.Add(webDavUrlBox);
-        webDavPanel.Children.Add(webDavUserBox);
-        webDavPanel.Children.Add(webDavPassBox);
+        var presetJgyBtn = new Button { Content = "填入坚果云模板", Padding = new Thickness(8, 3, 8, 3), FontSize = 12 };
+        presetJgyBtn.Click += (_, _) => webDavUrlBox.Text = "https://dav.jianguoyun.com/dav/Stealth/";
 
-        // Common fields
+        var webDavCredGrid = new Grid { ColumnSpacing = 8 };
+        webDavCredGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        webDavCredGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(webDavUserBox, 0);
+        Grid.SetColumn(webDavPassBox, 1);
+        webDavCredGrid.Children.Add(webDavUserBox);
+        webDavCredGrid.Children.Add(webDavPassBox);
+
+        var webDavPanel = new StackPanel { Spacing = 8 };
+        webDavPanel.Children.Add(presetJgyBtn);
+        webDavPanel.Children.Add(webDavUrlBox);
+        webDavPanel.Children.Add(webDavCredGrid);
+
+        // --- Advanced Options Expander (Region / Prefix / LAN HTTP tucked away cleanly) ---
+        var regionBox = new TextBox
+        {
+            Header = "区域 (Region)",
+            PlaceholderText = "Cloudflare R2 默认 auto",
+            Text = string.IsNullOrWhiteSpace(draft.Region) ? "auto" : draft.Region
+        };
         var prefixBox = new TextBox
         {
-            Header = "云端目录前缀",
-            PlaceholderText = "默认 stealth-vault（多设备保持一致即可）",
+            Header = "远端目录前缀",
+            PlaceholderText = "默认 stealth-vault",
             Text = string.IsNullOrWhiteSpace(draft.Prefix) ? "stealth-vault" : draft.Prefix
-        };
-        var syncPassBox = new PasswordBox
-        {
-            Header = "零知识同步加密口令（至少 10 个字符）",
-            PlaceholderText = restoreMode
-                ? "输入原设备设置过的同步加密口令"
-                : "仅在本机加密目录清单，绝不上传至云端",
-            Password = draft.SyncPassword,
-            PasswordRevealMode = PasswordRevealMode.Peek
-        };
-
-        var syncMediaCheck = new CheckBox
-        {
-            Content = "同步加密保险库媒体文件（不勾选则仅同步收藏夹、网站组与目录）",
-            IsChecked = draft.SyncMediaVault,
-            Visibility = restoreMode ? Visibility.Collapsed : Visibility.Visible
-        };
-        var autoSyncCheck = new CheckBox
-        {
-            Content = "解锁主保险箱后自动在后台同步",
-            IsChecked = draft.AutoSyncOnUnlock,
-            Visibility = restoreMode ? Visibility.Collapsed : Visibility.Visible
         };
         var allowHttpCheck = new CheckBox
         {
-            Content = "允许局域网 HTTP 地址（仅限内网自建 NAS / MinIO）",
+            Content = "允许局域网 HTTP 地址（仅限内网 NAS / MinIO）",
             IsChecked = draft.AllowInsecureLocalHttp
         };
+        var advGrid = new Grid { ColumnSpacing = 8 };
+        advGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        advGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(regionBox, 0);
+        Grid.SetColumn(prefixBox, 1);
+        advGrid.Children.Add(regionBox);
+        advGrid.Children.Add(prefixBox);
+        var advBody = new StackPanel { Spacing = 8 };
+        advBody.Children.Add(advGrid);
+        advBody.Children.Add(allowHttpCheck);
+        var advancedExpander = new Expander
+        {
+            Header = "高级选项（区域 / 目录前缀 / 局域网 HTTP）",
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            IsExpanded = false,
+            Content = advBody
+        };
+
+        // --- Shared Zero-Knowledge Passphrase + Options + Always-Visible Test Bar ---
+        var syncPassBox = new PasswordBox
+        {
+            Header = "同步加密口令（至少 10 个字符）",
+            PlaceholderText = restoreMode ? "输入原设备的同步加密口令" : "用于端到端加密，云端不可见",
+            Password = draft.SyncPassword,
+            PasswordRevealMode = PasswordRevealMode.Peek
+        };
+        var genPassBtn = new Button
+        {
+            Content = "随机生成",
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Visibility = restoreMode ? Visibility.Collapsed : Visibility.Visible
+        };
+        ToolTipService.SetToolTip(genPassBtn, "自动生成一段 19 位高强度易读口令（点击眼睛图标可查看记下）");
+        genPassBtn.Click += (_, _) =>
+        {
+            syncPassBox.Password = GenerateReadablePassphrase();
+            syncPassBox.PasswordRevealMode = PasswordRevealMode.Visible;
+        };
+
+        var passRow = new Grid { ColumnSpacing = 8 };
+        passRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        passRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(syncPassBox, 0);
+        Grid.SetColumn(genPassBtn, 1);
+        passRow.Children.Add(syncPassBox);
+        passRow.Children.Add(genPassBtn);
+
+        var syncMediaCheck = new CheckBox
+        {
+            Content = "同时同步保险库媒体",
+            IsChecked = draft.SyncMediaVault
+        };
+        var autoSyncCheck = new CheckBox
+        {
+            Content = "解锁后自动同步",
+            IsChecked = draft.AutoSyncOnUnlock
+        };
+        var optionsRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 16,
+            Visibility = restoreMode ? Visibility.Collapsed : Visibility.Visible
+        };
+        optionsRow.Children.Add(syncMediaCheck);
+        optionsRow.Children.Add(autoSyncCheck);
 
         var testRing = new ProgressRing { Width = 16, Height = 16, IsActive = false };
         var testStatus = new TextBlock
@@ -141,40 +294,74 @@ internal static class CloudSyncConfigDialog
             VerticalAlignment = VerticalAlignment.Center
         };
         var testButton = new Button { Content = "测试连接" };
-
-        var testRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        var testRow = new Grid { ColumnSpacing = 10 };
+        testRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        testRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        testRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(testButton, 0);
+        Grid.SetColumn(testRing, 1);
+        Grid.SetColumn(testStatus, 2);
         testRow.Children.Add(testButton);
         testRow.Children.Add(testRing);
         testRow.Children.Add(testStatus);
 
-        void RefreshProviderPanels()
-        {
-            bool isWebDav = providerCombo.SelectedIndex == 1;
-            s3Panel.Visibility = isWebDav ? Visibility.Collapsed : Visibility.Visible;
-            webDavPanel.Visibility = isWebDav ? Visibility.Visible : Visibility.Collapsed;
-        }
-        providerCombo.SelectionChanged += (_, _) => RefreshProviderPanels();
-        RefreshProviderPanels();
+        string ActiveTab() => (modeBar.SelectedItem as SelectorBarItem)?.Tag?.ToString() ?? "folder";
 
-        CloudSyncConfig BuildConfig() => new()
+        void RefreshModePanels()
         {
-            Provider = providerCombo.SelectedIndex == 1 ? CloudSyncProvider.WebDav : CloudSyncProvider.S3Compatible,
-            Endpoint = endpointBox.Text.Trim(),
-            Bucket = bucketBox.Text.Trim(),
-            Region = string.IsNullOrWhiteSpace(regionBox.Text) ? "auto" : regionBox.Text.Trim(),
-            Prefix = string.IsNullOrWhiteSpace(prefixBox.Text) ? "stealth-vault" : prefixBox.Text.Trim(),
-            AccessKeyId = accessKeyBox.Text.Trim(),
-            SecretAccessKey = secretKeyBox.Password.Trim(),
-            WebDavUrl = webDavUrlBox.Text.Trim(),
-            WebDavUsername = webDavUserBox.Text.Trim(),
-            WebDavPassword = webDavPassBox.Password.Trim(),
-            SyncPassword = syncPassBox.Password,
-            SyncMediaVault = restoreMode || (syncMediaCheck.IsChecked ?? true),
-            AutoSyncOnUnlock = !restoreMode && (autoSyncCheck.IsChecked ?? false),
-            AllowInsecureLocalHttp = allowHttpCheck.IsChecked ?? false,
-            DeviceId = draft.DeviceId,
-            DeviceName = draft.DeviceName
-        };
+            string tab = ActiveTab();
+            folderPanel.Visibility = tab == "folder" ? Visibility.Visible : Visibility.Collapsed;
+            pairingPanel.Visibility = tab == "pairing" ? Visibility.Visible : Visibility.Collapsed;
+            s3Panel.Visibility = tab == "s3" ? Visibility.Visible : Visibility.Collapsed;
+            webDavPanel.Visibility = tab == "webdav" ? Visibility.Visible : Visibility.Collapsed;
+            advancedExpander.Visibility = tab is "s3" or "webdav" ? Visibility.Visible : Visibility.Collapsed;
+            regionBox.Visibility = tab == "s3" ? Visibility.Visible : Visibility.Collapsed;
+            genPassBtn.Visibility = !restoreMode && tab != "pairing" ? Visibility.Visible : Visibility.Collapsed;
+            testStatus.Text = string.Empty;
+        }
+        modeBar.SelectionChanged += (_, _) => RefreshModePanels();
+        RefreshModePanels();
+
+        CloudSyncConfig BuildConfig()
+        {
+            string tab = ActiveTab();
+            if (tab == "pairing")
+            {
+                var decoded = CloudSyncCrypto.OpenPairingCode(pairingBox.Text, syncPassBox.Password);
+                if (!restoreMode)
+                {
+                    decoded.SyncMediaVault = syncMediaCheck.IsChecked ?? decoded.SyncMediaVault;
+                    decoded.AutoSyncOnUnlock = autoSyncCheck.IsChecked ?? false;
+                }
+                return decoded;
+            }
+            CloudSyncProvider provider = tab switch
+            {
+                "s3" => CloudSyncProvider.S3Compatible,
+                "webdav" => CloudSyncProvider.WebDav,
+                _ => CloudSyncProvider.SyncFolder
+            };
+            return new CloudSyncConfig
+            {
+                Provider = provider,
+                SyncFolderPath = folderBox.Text.Trim(),
+                Endpoint = endpointBox.Text.Trim(),
+                Bucket = bucketBox.Text.Trim(),
+                Region = string.IsNullOrWhiteSpace(regionBox.Text) ? "auto" : regionBox.Text.Trim(),
+                Prefix = string.IsNullOrWhiteSpace(prefixBox.Text) ? "stealth-vault" : prefixBox.Text.Trim(),
+                AccessKeyId = accessKeyBox.Text.Trim(),
+                SecretAccessKey = secretKeyBox.Password.Trim(),
+                WebDavUrl = webDavUrlBox.Text.Trim(),
+                WebDavUsername = webDavUserBox.Text.Trim(),
+                WebDavPassword = webDavPassBox.Password.Trim(),
+                SyncPassword = syncPassBox.Password,
+                SyncMediaVault = restoreMode || (syncMediaCheck.IsChecked ?? true),
+                AutoSyncOnUnlock = !restoreMode && (autoSyncCheck.IsChecked ?? false),
+                AllowInsecureLocalHttp = allowHttpCheck.IsChecked ?? false,
+                DeviceId = draft.DeviceId,
+                DeviceName = draft.DeviceName
+            };
+        }
 
         CancellationTokenSource? testCts = null;
         testButton.Click += async (_, _) =>
@@ -184,19 +371,20 @@ internal static class CloudSyncConfigDialog
             testCts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             testButton.IsEnabled = false;
             testRing.IsActive = true;
-            testStatus.Text = "正在验证存储连接与同步口令…";
+            testStatus.Text = "正在验证连接与口令…";
             try
             {
-                await CloudSyncService.Instance.TestConnectionAsync(BuildConfig(), testCts.Token);
-                testStatus.Text = "连接成功，口令与读写路径均有效。";
+                CloudSyncConfig candidate = BuildConfig();
+                await CloudSyncService.Instance.TestConnectionAsync(candidate, testCts.Token);
+                testStatus.Text = "连接正常，口令与读写路径有效。";
             }
             catch (OperationCanceledException)
             {
-                testStatus.Text = "连接超时，请检查网络或端点地址。";
+                testStatus.Text = "连接超时，请检查网络或目录路径。";
             }
             catch (Exception ex)
             {
-                testStatus.Text = "连接失败：" + ex.Message;
+                testStatus.Text = "验证失败：" + ex.Message;
             }
             finally
             {
@@ -205,23 +393,15 @@ internal static class CloudSyncConfigDialog
             }
         };
 
-        var body = new StackPanel { Spacing = 10, MinWidth = 440 };
-        body.Children.Add(new TextBlock
-        {
-            Text = restoreMode
-                ? "填写另一台设备使用的云端存储与同步口令，将自动拉取加密目录与媒体文件并恢复到本机。"
-                : "Stealth 采用零知识端到端加密：所有收藏夹、网站组与媒体文件都在本机加密后再上传，云端无法读取任何明文。",
-            TextWrapping = TextWrapping.Wrap,
-            Style = (Style)Application.Current.Resources["StealthCaptionStyle"]
-        });
-        body.Children.Add(providerCombo);
+        var body = new StackPanel { Spacing = 10, MinWidth = 460 };
+        body.Children.Add(modeBar);
+        body.Children.Add(folderPanel);
+        body.Children.Add(pairingPanel);
         body.Children.Add(s3Panel);
         body.Children.Add(webDavPanel);
-        body.Children.Add(prefixBox);
-        body.Children.Add(syncPassBox);
-        body.Children.Add(syncMediaCheck);
-        body.Children.Add(autoSyncCheck);
-        body.Children.Add(allowHttpCheck);
+        body.Children.Add(advancedExpander);
+        body.Children.Add(passRow);
+        body.Children.Add(optionsRow);
         body.Children.Add(testRow);
 
         var scroll = new ScrollViewer
@@ -235,7 +415,7 @@ internal static class CloudSyncConfigDialog
         var dialog = new ContentDialog
         {
             XamlRoot = xamlRoot,
-            Title = restoreMode ? "从云端同步恢复保险箱" : "配置零知识云端同步",
+            Title = restoreMode ? "从云端或同步文件夹恢复" : "配置零知识云端同步",
             Content = scroll,
             PrimaryButtonText = restoreMode ? "开始拉取并恢复" : "保存配置",
             CloseButtonText = "取消",
@@ -246,23 +426,26 @@ internal static class CloudSyncConfigDialog
         CloudSyncConfig? confirmed = null;
         dialog.PrimaryButtonClick += (_, args) =>
         {
-            CloudSyncConfig candidate = BuildConfig();
-            if (string.IsNullOrWhiteSpace(candidate.SyncPassword) || candidate.SyncPassword.Length < CloudSyncCrypto.MinimumPasswordLength)
-            {
-                testStatus.Text = $"同步加密口令至少需要 {CloudSyncCrypto.MinimumPasswordLength} 个字符。";
-                args.Cancel = true;
-                return;
-            }
-            if (!candidate.IsConfigured)
-            {
-                testStatus.Text = candidate.Provider == CloudSyncProvider.S3Compatible
-                    ? "请完整填写端点地址、Bucket、Access Key ID 与 Secret Access Key。"
-                    : "请填写 WebDAV 目录地址。";
-                args.Cancel = true;
-                return;
-            }
             try
             {
+                CloudSyncConfig candidate = BuildConfig();
+                if (string.IsNullOrWhiteSpace(candidate.SyncPassword) || candidate.SyncPassword.Length < CloudSyncCrypto.MinimumPasswordLength)
+                {
+                    testStatus.Text = $"同步加密口令至少需要 {CloudSyncCrypto.MinimumPasswordLength} 个字符。";
+                    args.Cancel = true;
+                    return;
+                }
+                if (!candidate.IsConfigured)
+                {
+                    testStatus.Text = candidate.Provider switch
+                    {
+                        CloudSyncProvider.SyncFolder => "请先选择同步文件夹路径。",
+                        CloudSyncProvider.S3Compatible => "请填写端点地址、存储桶、Access Key ID 与 Secret Access Key。",
+                        _ => "请填写 WebDAV 地址。"
+                    };
+                    args.Cancel = true;
+                    return;
+                }
                 using var testBackend = CloudSyncBackendFactory.Create(candidate);
                 confirmed = candidate;
             }
@@ -283,5 +466,16 @@ internal static class CloudSyncConfigDialog
             testCts?.Cancel();
             testCts?.Dispose();
         }
+    }
+
+    private static string GenerateReadablePassphrase()
+    {
+        const string alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        char[] chars = new char[19];
+        for (int i = 0; i < 19; i++)
+        {
+            chars[i] = i is 4 or 9 or 14 ? '-' : alphabet[RandomNumberGenerator.GetInt32(alphabet.Length)];
+        }
+        return new string(chars);
     }
 }

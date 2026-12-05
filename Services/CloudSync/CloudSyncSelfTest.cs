@@ -216,6 +216,74 @@ internal static class CloudSyncSelfTest
                   vault2.VisibleItems.Count == 1 &&
                   (await ReadDecryptedBytesAsync(vault2, vault2.VisibleItems[0])).SequenceEqual(davBytes),
                 "WebDAV restored bookmarks and decrypted media match source");
+
+            // 4. Encrypted pairing code round-trip & wrong-password rejection
+            string pairingCode = sync1.ExportPairingCode();
+            Check(pairingCode.StartsWith(CloudSyncCrypto.PairingPrefix, StringComparison.Ordinal) &&
+                  !pairingCode.Contains("app-pass-123", StringComparison.Ordinal),
+                "pairing code hides credentials behind AEAD encryption");
+            var decodedPairing = CloudSyncCrypto.OpenPairingCode(pairingCode, davSyncPwd);
+            Check(decodedPairing.Provider == CloudSyncProvider.WebDav &&
+                  decodedPairing.WebDavPassword == "app-pass-123" &&
+                  decodedPairing.Prefix == "my-sync",
+                "pairing code round-trips provider credentials accurately");
+            bool badPairingRejected = false;
+            try { _ = CloudSyncCrypto.OpenPairingCode(pairingCode, "WrongSyncPass#99"); }
+            catch (InvalidDataException) { badPairingRejected = true; }
+            Check(badPairingRejected, "pairing code rejects wrong sync password");
+        }
+
+        // 5. SyncFolder backend (OneDrive / iCloud / Dropbox local sync folder)
+        {
+            const string folderMaster = "FolderMaster#2026";
+            const string folderSyncPwd = "FolderSyncPass#2026";
+            string sharedSyncFolder = Path.Combine(syncRoot, "onedrive-simulated");
+            string dirF1 = Path.Combine(syncRoot, "folder-dev-1");
+            string dirF2 = Path.Combine(syncRoot, "folder-dev-2");
+            string sampleFile = Path.Combine(syncRoot, "folder-sample.bin");
+            byte[] folderBytes = Encoding.UTF8.GetBytes("ONEDRIVE_ZERO_KNOWLEDGE_MEDIA_" + new string('F', 2048));
+            await File.WriteAllBytesAsync(sampleFile, folderBytes);
+
+            var vf1 = new VaultService(dirF1);
+            await vf1.InitializeVaultAsync(folderMaster);
+            var sf1 = new SettingsService(dirF1, null, vf1);
+            sf1.SetBookmarkWorkspace(false);
+            Check(sf1.AddBookmark("OneDrive Link", "https://onedrive.stealth.example/"), "SyncFolder bookmark added");
+            Check(await vf1.ImportFileAsync(sampleFile, shredOriginal: false) != null, "SyncFolder media imported");
+
+            var folderCfg = new CloudSyncConfig
+            {
+                Provider = CloudSyncProvider.SyncFolder,
+                SyncFolderPath = sharedSyncFolder,
+                SyncPassword = folderSyncPwd,
+                SyncMediaVault = true
+            };
+            var syncF1 = new CloudSyncService(vf1, sf1, dirF1);
+            await syncF1.TestConnectionAsync(folderCfg);
+            syncF1.SaveConfig(folderCfg);
+            var fPush = await syncF1.SyncAsync(CloudSyncMode.SmartMerge);
+            Check(fPush.Revision == 1 && fPush.UploadedBlobs == 1, "SyncFolder push wrote encrypted manifest, catalog, and blob");
+
+            // Ensure zero plaintext inside the synced folder
+            bool folderLeak = Directory.EnumerateFiles(sharedSyncFolder, "*", SearchOption.AllDirectories)
+                .Any(p => Encoding.Latin1.GetString(File.ReadAllBytes(p)).Contains("onedrive.stealth.example", StringComparison.OrdinalIgnoreCase));
+            Check(!folderLeak, "SyncFolder stores zero plaintext on disk");
+
+            // Restore on second machine via pairing code!
+            string folderPair = syncF1.ExportPairingCode();
+            var restoredCfg = CloudSyncCrypto.OpenPairingCode(folderPair, folderSyncPwd);
+            var vf2 = new VaultService(dirF2);
+            var sf2 = new SettingsService(dirF2, null, vf2);
+            var syncF2 = new CloudSyncService(vf2, sf2, dirF2);
+            var fRestore = await syncF2.RestoreFromCloudAsync(restoredCfg);
+            Check(fRestore.Revision == 1 && fRestore.DownloadedBlobs == 1, "SyncFolder restore via pairing code succeeded");
+            using (var v = await vf2.VerifyPasswordAsync(folderMaster))
+                Check(vf2.ApplyUnlock(v), "SyncFolder restored vault unlocks with original master password");
+            sf2.SetBookmarkWorkspace(false);
+            Check(sf2.CurrentBookmarks.Any(b => b.Url.Contains("onedrive.stealth.example", StringComparison.OrdinalIgnoreCase)) &&
+                  vf2.VisibleItems.Count == 1 &&
+                  (await ReadDecryptedBytesAsync(vf2, vf2.VisibleItems[0])).SequenceEqual(folderBytes),
+                "SyncFolder restored bookmarks and decrypted media match source");
         }
     }
 

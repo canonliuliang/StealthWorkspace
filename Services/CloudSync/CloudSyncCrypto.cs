@@ -20,6 +20,95 @@ internal static class CloudSyncCrypto
 
     private static ReadOnlySpan<byte> ManifestPurpose => "StealthWorkspace/cloud-sync/v1/manifest"u8;
     private static ReadOnlySpan<byte> CatalogPurpose => "StealthWorkspace/cloud-sync/v1/catalog"u8;
+    private static ReadOnlySpan<byte> PairingPurpose => "StealthWorkspace/cloud-sync/v1/pairing"u8;
+    internal const string PairingPrefix = "stealth-sync://v1/";
+
+    private sealed record PairingPayload(
+        CloudSyncProvider Provider,
+        string SyncFolderPath,
+        string Endpoint,
+        string Region,
+        string Bucket,
+        string Prefix,
+        string AccessKeyId,
+        string SecretAccessKey,
+        string WebDavUrl,
+        string WebDavUsername,
+        string WebDavPassword,
+        bool SyncMediaVault,
+        bool AllowInsecureLocalHttp);
+
+    internal static string CreatePairingCode(CloudSyncConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        if (!config.IsConfigured)
+            throw new InvalidOperationException("请先完成云端同步配置后再生成配对码。");
+        var payload = new PairingPayload(
+            config.Provider,
+            config.SyncFolderPath,
+            config.Endpoint,
+            config.Region,
+            config.Bucket,
+            config.Prefix,
+            config.AccessKeyId,
+            config.SecretAccessKey,
+            config.WebDavUrl,
+            config.WebDavUsername,
+            config.WebDavPassword,
+            config.SyncMediaVault,
+            config.AllowInsecureLocalHttp);
+        byte[] frame = Seal(JsonSerializer.SerializeToUtf8Bytes(payload), config.SyncPassword, PairingPurpose);
+        string b64 = Convert.ToBase64String(frame).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        return PairingPrefix + b64;
+    }
+
+    internal static CloudSyncConfig OpenPairingCode(string pairingCode, string syncPassword)
+    {
+        if (string.IsNullOrWhiteSpace(pairingCode))
+            throw new ArgumentException("请粘贴设备配对码。");
+        string trimmed = pairingCode.Trim();
+        if (!trimmed.StartsWith(PairingPrefix, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("配对码格式无效，应以 stealth-sync://v1/ 开头。");
+        string b64 = trimmed[PairingPrefix.Length..].Replace('-', '+').Replace('_', '/');
+        int pad = b64.Length % 4;
+        if (pad == 2) b64 += "==";
+        else if (pad == 3) b64 += "=";
+        else if (pad == 1) throw new InvalidDataException("配对码不完整或已损坏。");
+
+        byte[] frame;
+        try { frame = Convert.FromBase64String(b64); }
+        catch (FormatException) { throw new InvalidDataException("配对码字符无效，请确认已完整复制。"); }
+
+        byte[] plain = Open(frame, syncPassword, PairingPurpose);
+        try
+        {
+            var payload = JsonSerializer.Deserialize<PairingPayload>(plain)
+                ?? throw new InvalidDataException("配对码内容无效。");
+            return new CloudSyncConfig
+            {
+                Provider = payload.Provider,
+                SyncFolderPath = payload.SyncFolderPath ?? string.Empty,
+                Endpoint = payload.Endpoint ?? string.Empty,
+                Region = string.IsNullOrWhiteSpace(payload.Region) ? "auto" : payload.Region,
+                Bucket = payload.Bucket ?? string.Empty,
+                Prefix = string.IsNullOrWhiteSpace(payload.Prefix) ? "stealth-vault" : payload.Prefix,
+                AccessKeyId = payload.AccessKeyId ?? string.Empty,
+                SecretAccessKey = payload.SecretAccessKey ?? string.Empty,
+                WebDavUrl = payload.WebDavUrl ?? string.Empty,
+                WebDavUsername = payload.WebDavUsername ?? string.Empty,
+                WebDavPassword = payload.WebDavPassword ?? string.Empty,
+                SyncPassword = syncPassword,
+                SyncMediaVault = payload.SyncMediaVault,
+                AllowInsecureLocalHttp = payload.AllowInsecureLocalHttp,
+                DeviceId = Guid.NewGuid().ToString("N"),
+                DeviceName = Environment.MachineName
+            };
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plain);
+        }
+    }
 
     internal static byte[] SealManifest(CloudSyncManifest manifest, string password) =>
         Seal(JsonSerializer.SerializeToUtf8Bytes(manifest), password, ManifestPurpose);

@@ -26,13 +26,16 @@ public sealed partial class SettingsPage
 
         CloudSyncBadgeText.Text = !configured
             ? "未配置"
-            : config.Provider == CloudSyncProvider.S3Compatible
-                ? "S3 / R2 已配置"
-                : "WebDAV 已配置";
+            : config.Provider switch
+            {
+                CloudSyncProvider.SyncFolder => "同步文件夹已配置",
+                CloudSyncProvider.S3Compatible => "S3 / R2 已配置",
+                _ => "WebDAV 已配置"
+            };
 
         if (!configured)
         {
-            CloudSyncStatusText.Text = "尚未连接云端存储。配置 Cloudflare R2、S3 或 WebDAV 后，即可在多台设备间端到端加密同步收藏夹、网站组与保险库。";
+            CloudSyncStatusText.Text = "尚未配置同步。推荐直接选一个 OneDrive / 同步盘文件夹，或使用 Cloudflare R2 / WebDAV，全程本机端到端加密。";
         }
         else if (!string.IsNullOrWhiteSpace(state.LastSummary))
         {
@@ -50,9 +53,28 @@ public sealed partial class SettingsPage
 
         CloudSyncNowBtn.IsEnabled = configured && !busy;
         CloudSyncConfigBtn.IsEnabled = !busy;
+        CloudSyncCopyPairingBtn.Visibility = configured ? Visibility.Visible : Visibility.Collapsed;
+        CloudSyncCopyPairingBtn.IsEnabled = configured && !busy;
         CloudSyncMoreBtn.IsEnabled = configured && !busy;
         CloudSyncCancelBtn.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         CloudSyncProgressBar.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void CloudSyncCopyPairing_Click(object sender, RoutedEventArgs e)
+    {
+        if (CloudSyncService.Instance.IsSyncing || VaultService.Instance.IsDecoyMode) return;
+        try
+        {
+            string code = CloudSyncService.Instance.ExportPairingCode();
+            var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            dp.SetText(code);
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+            ShowInfo("已复制加密配对码到剪贴板。在新电脑选择「配对码导入」并输入同步口令即可一步连通（未含同步口令明文）。", InfoBarSeverity.Success);
+        }
+        catch (Exception ex)
+        {
+            ShowInfo("生成配对码失败：" + ex.Message, InfoBarSeverity.Error);
+        }
     }
 
     private async void CloudSyncConfig_Click(object sender, RoutedEventArgs e)

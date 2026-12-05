@@ -53,6 +53,12 @@ public sealed class CloudSyncService
         StateChanged?.Invoke();
     }
 
+    public string ExportPairingCode()
+    {
+        var profile = _store.Load();
+        return CloudSyncCrypto.CreatePairingCode(profile.Config);
+    }
+
     public async Task TestConnectionAsync(CloudSyncConfig config, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(config);

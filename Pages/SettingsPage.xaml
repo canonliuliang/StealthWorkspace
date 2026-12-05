@@ -56,11 +56,12 @@
               <TextBlock x:Name="CloudSyncBadgeText" Text="未配置" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}" />
             </Border>
           </Grid>
-          <TextBlock x:Name="CloudSyncStatusText" Text="支持 Cloudflare R2、S3 兼容存储与 WebDAV。收藏夹、网站组与加密保险库均在本机完成端到端加密后再上传。" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}" />
+          <TextBlock x:Name="CloudSyncStatusText" Text="支持同步文件夹（OneDrive / iCloud / 同步盘）、Cloudflare R2 / S3 与 WebDAV。收藏夹、网站组与加密保险库均在本机完成端到端加密后再写入。" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}" />
           <ProgressBar x:Name="CloudSyncProgressBar" Minimum="0" Maximum="100" Value="0" Visibility="Collapsed" AutomationProperties.Name="云端同步进度" />
           <StackPanel Orientation="Horizontal" Spacing="8">
             <Button x:Name="CloudSyncNowBtn" Content="立即同步" Style="{ThemeResource AccentButtonStyle}" Click="CloudSyncNow_Click" IsEnabled="False" />
-            <Button x:Name="CloudSyncConfigBtn" Content="配置云端存储" Click="CloudSyncConfig_Click" />
+            <Button x:Name="CloudSyncConfigBtn" Content="配置同步" Click="CloudSyncConfig_Click" />
+            <Button x:Name="CloudSyncCopyPairingBtn" Content="复制配对码" Click="CloudSyncCopyPairing_Click" Visibility="Collapsed" ToolTipService.ToolTip="生成经同步口令加密的配对码，在新电脑直接粘贴导入，免手打端点与密钥" />
             <DropDownButton x:Name="CloudSyncMoreBtn" Content="更多" IsEnabled="False">
               <DropDownButton.Flyout>
                 <MenuFlyout Placement="BottomEdgeAlignedLeft">

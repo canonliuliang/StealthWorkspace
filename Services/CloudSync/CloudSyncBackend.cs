@@ -31,6 +31,7 @@ internal static class CloudSyncBackendFactory
         ArgumentNullException.ThrowIfNull(config);
         return config.Provider switch
         {
+            CloudSyncProvider.SyncFolder => new FolderCloudSyncBackend(config),
             CloudSyncProvider.S3Compatible => new S3CloudSyncBackend(config),
             CloudSyncProvider.WebDav => new WebDavCloudSyncBackend(config),
             _ => throw new NotSupportedException("不支持的云同步存储类型。")
@@ -455,5 +456,144 @@ internal sealed class ProgressStreamContent : HttpContent
         }
         length = 0;
         return false;
+    }
+}
+
+/// <summary>
+/// Local or cloud-drive synced folder backend (OneDrive, iCloud Drive, Dropbox, Jianguoyun sync folder, NAS SMB).
+/// Every write is atomic (.tmp -> Move overwrite) so cloud sync daemons never observe partial frames.
+/// </summary>
+internal sealed class FolderCloudSyncBackend : ICloudSyncBackend
+{
+    private readonly string _root;
+
+    internal FolderCloudSyncBackend(CloudSyncConfig config)
+    {
+        if (string.IsNullOrWhiteSpace(config.SyncFolderPath))
+            throw new ArgumentException("请选择同步文件夹路径（例如 OneDrive 中的文件夹）。");
+        string full = Path.GetFullPath(config.SyncFolderPath.Trim());
+        string vaultDataRoot = Path.GetFullPath(AppPaths.DataRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        string normalizedFull = full.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (normalizedFull.StartsWith(vaultDataRoot, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("同步文件夹不能放在 Stealth 内部保险箱目录中，请选择外部目录（如 OneDrive\\StealthSync）。");
+        _root = full;
+    }
+
+    public void Dispose() { }
+
+    private string ResolvePath(string key)
+    {
+        string relative = key.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+        string combined = Path.GetFullPath(Path.Combine(_root, relative));
+        string rootPrefix = _root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (!combined.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("同步路径超出目标目录边界。");
+        return combined;
+    }
+
+    public Task TestConnectionAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        Directory.CreateDirectory(_root);
+        string probe = Path.Combine(_root, ".stealth-sync-probe-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            File.WriteAllText(probe, "ok");
+            File.Delete(probe);
+        }
+        catch (Exception ex)
+        {
+            throw new IOException($"无法读写所选同步文件夹（{_root}）：{ex.Message}", ex);
+        }
+        return Task.CompletedTask;
+    }
+
+    public async Task<byte[]?> GetBytesAsync(string key, CancellationToken ct)
+    {
+        string path = ResolvePath(key);
+        if (!File.Exists(path)) return null;
+        return await File.ReadAllBytesAsync(path, ct);
+    }
+
+    public async Task PutBytesAsync(string key, byte[] payload, CancellationToken ct)
+    {
+        string target = ResolvePath(key);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        string temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await File.WriteAllBytesAsync(temp, payload, ct);
+            File.Move(temp, target, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temp)) { try { File.Delete(temp); } catch { } }
+        }
+    }
+
+    public Task<(bool Exists, long Length)> HeadAsync(string key, CancellationToken ct)
+    {
+        string path = ResolvePath(key);
+        if (!File.Exists(path)) return Task.FromResult((false, 0L));
+        return Task.FromResult((true, new FileInfo(path).Length));
+    }
+
+    public async Task UploadFileAsync(string key, string filePath, string sha256Hex, Action<long>? onBytesSent, CancellationToken ct)
+    {
+        string target = ResolvePath(key);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        string temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var src = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            using (var dst = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 128 * 1024, FileOptions.Asynchronous))
+            {
+                byte[] buf = new byte[128 * 1024];
+                int read;
+                while ((read = await src.ReadAsync(buf.AsMemory(), ct)) > 0)
+                {
+                    await dst.WriteAsync(buf.AsMemory(0, read), ct);
+                    onBytesSent?.Invoke(read);
+                }
+            }
+            File.Move(temp, target, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temp)) { try { File.Delete(temp); } catch { } }
+        }
+    }
+
+    public async Task<string> DownloadFileAsync(string key, string destinationPath, long expectedLength, Action<long>? onBytesReceived, CancellationToken ct)
+    {
+        string srcPath = ResolvePath(key);
+        if (!File.Exists(srcPath))
+            throw new FileNotFoundException($"同步文件夹中缺少加密媒体文件：{key}（请等待 OneDrive/网盘同步完成后重试）", srcPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
+        using var src = new FileStream(srcPath, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        using var dst = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 128 * 1024, FileOptions.Asynchronous);
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buf = new byte[128 * 1024];
+        long total = 0;
+        int read;
+        while ((read = await src.ReadAsync(buf.AsMemory(), ct)) > 0)
+        {
+            total += read;
+            if (expectedLength > 0 && total > expectedLength)
+                throw new InvalidDataException("同步文件夹中的加密媒体大小超出清单声明。");
+            hasher.AppendData(buf, 0, read);
+            await dst.WriteAsync(buf.AsMemory(0, read), ct);
+            onBytesReceived?.Invoke(read);
+        }
+        if (expectedLength > 0 && total != expectedLength)
+            throw new InvalidDataException("加密媒体尚未从网盘完整下载，请稍后重试。");
+        return Convert.ToHexString(hasher.GetHashAndReset());
+    }
+
+    public Task DeleteAsync(string key, CancellationToken ct)
+    {
+        string path = ResolvePath(key);
+        if (File.Exists(path)) File.Delete(path);
+        return Task.CompletedTask;
     }
 }

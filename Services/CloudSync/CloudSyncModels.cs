@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text.Json.Serialization;
 
 namespace StealthWorkspace.Services.CloudSync;
@@ -7,7 +8,8 @@ namespace StealthWorkspace.Services.CloudSync;
 public enum CloudSyncProvider
 {
     S3Compatible = 0,
-    WebDav = 1
+    WebDav = 1,
+    SyncFolder = 2
 }
 
 public enum CloudSyncMode
@@ -19,7 +21,10 @@ public enum CloudSyncMode
 
 public sealed class CloudSyncConfig
 {
-    public CloudSyncProvider Provider { get; set; } = CloudSyncProvider.S3Compatible;
+    public CloudSyncProvider Provider { get; set; } = CloudSyncProvider.SyncFolder;
+
+    // Local / Cloud-drive sync folder (OneDrive, iCloud, Dropbox, Jianguoyun sync folder, LAN share)
+    public string SyncFolderPath { get; set; } = string.Empty;
 
     // S3 / Cloudflare R2 settings
     public string Endpoint { get; set; } = string.Empty;
@@ -48,14 +53,41 @@ public sealed class CloudSyncConfig
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(SyncPassword) &&
         SyncPassword.Length >= CloudSyncCrypto.MinimumPasswordLength &&
-        (Provider == CloudSyncProvider.S3Compatible
-            ? !string.IsNullOrWhiteSpace(Endpoint) && !string.IsNullOrWhiteSpace(Bucket) &&
-              !string.IsNullOrWhiteSpace(AccessKeyId) && !string.IsNullOrWhiteSpace(SecretAccessKey)
-            : !string.IsNullOrWhiteSpace(WebDavUrl));
+        Provider switch
+        {
+            CloudSyncProvider.SyncFolder => !string.IsNullOrWhiteSpace(SyncFolderPath),
+            CloudSyncProvider.S3Compatible =>
+                !string.IsNullOrWhiteSpace(Endpoint) && !string.IsNullOrWhiteSpace(Bucket) &&
+                !string.IsNullOrWhiteSpace(AccessKeyId) && !string.IsNullOrWhiteSpace(SecretAccessKey),
+            CloudSyncProvider.WebDav => !string.IsNullOrWhiteSpace(WebDavUrl),
+            _ => false
+        };
+
+    public static string? DetectRecommendedSyncFolder()
+    {
+        foreach (string env in new[] { "OneDrive", "OneDriveConsumer", "OneDriveCommercial" })
+        {
+            string? val = Environment.GetEnvironmentVariable(env);
+            if (!string.IsNullOrWhiteSpace(val) && Directory.Exists(val))
+                return Path.Combine(val, "StealthSync");
+        }
+        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrEmpty(profile))
+        {
+            foreach (string name in new[] { "OneDrive", "iCloudDrive", "Dropbox" })
+            {
+                string candidate = Path.Combine(profile, name);
+                if (Directory.Exists(candidate))
+                    return Path.Combine(candidate, "StealthSync");
+            }
+        }
+        return null;
+    }
 
     public CloudSyncConfig Clone() => new()
     {
         Provider = Provider,
+        SyncFolderPath = SyncFolderPath,
         Endpoint = Endpoint,
         Region = Region,
         Bucket = Bucket,
