@@ -46,3 +46,10 @@ CREATE TABLE IF NOT EXISTS sync_chunks (
     PRIMARY KEY (user_id, object_key, chunk_index),
     FOREIGN KEY (user_id, object_key) REFERENCES sync_objects(user_id, object_key) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS app_releases (
+    channel TEXT PRIMARY KEY,
+    version TEXT NOT NULL,
+    manifest_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);

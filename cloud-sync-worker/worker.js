@@ -316,10 +316,73 @@ export default {
         return json({
           ok: true,
           service: "stealth-cloud-sync",
-          version: 1,
+          version: 2,
           storage: env.SYNC_R2 ? "r2" : "d1",
           maxBlobBytes: env.SYNC_R2 ? 0 : MAX_D1_BLOB_BYTES,
+          updatesFeed: true,
         });
+      }
+
+      // --- Public app update feed (and admin publish endpoint) ---
+      if (path === "/v1/updates/latest.json") {
+        if (method === "GET") {
+          const row = await env.SYNC_DB.prepare(
+            "SELECT manifest_json FROM app_releases WHERE channel = 'latest'"
+          ).first();
+          if (!row || !row.manifest_json) {
+            return errorJson("尚未发布在线更新清单。", 404, "no_release");
+          }
+          return new Response(row.manifest_json, {
+            status: 200,
+            headers: {
+              "content-type": "application/json; charset=utf-8",
+              "cache-control": "public, max-age=120",
+              "x-content-type-options": "nosniff",
+            },
+          });
+        }
+        if (method === "PUT") {
+          const expectedToken = typeof env.UPDATE_PUBLISH_TOKEN === "string" ? env.UPDATE_PUBLISH_TOKEN.trim() : "";
+          if (!expectedToken) {
+            return errorJson("服务端未配置更新发布令牌。", 503, "publish_disabled");
+          }
+          const auth = request.headers.get("authorization") || "";
+          const provided = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+          const providedHash = await sha256Hex(new TextEncoder().encode(provided));
+          const expectedHash = await sha256Hex(new TextEncoder().encode(expectedToken));
+          if (!provided || !(await timingSafeHexEqual(env.TOKEN_SECRET, providedHash, expectedHash))) {
+            return errorJson("更新发布令牌无效。", 401, "unauthorized");
+          }
+
+          const body = await readJson(request, 65536);
+          const version = typeof body?.version === "string" ? body.version.trim() : "";
+          if (!version || version.length > 64) {
+            return errorJson("缺少有效的 version 字段。", 400);
+          }
+          if (body?.packages && typeof body.packages === "object") {
+            for (const [rid, pkg] of Object.entries(body.packages)) {
+              if (!pkg || typeof pkg !== "object") continue;
+              if (pkg.url && (typeof pkg.url !== "string" || !pkg.url.startsWith("https://"))) {
+                return errorJson(`架构 ${rid} 的下载链接必须使用 HTTPS。`, 400);
+              }
+              if (pkg.sha256 && (typeof pkg.sha256 !== "string" || pkg.sha256.length !== 64 || !HEX_RE.test(pkg.sha256))) {
+                return errorJson(`架构 ${rid} 的 SHA-256 格式无效。`, 400);
+              }
+              if (pkg.installerUrl && (typeof pkg.installerUrl !== "string" || !pkg.installerUrl.startsWith("https://"))) {
+                return errorJson(`架构 ${rid} 的安装包链接必须使用 HTTPS。`, 400);
+              }
+            }
+          }
+
+          const now = Math.floor(Date.now() / 1000);
+          const serialized = JSON.stringify(body);
+          await env.SYNC_DB.prepare(
+            "INSERT OR REPLACE INTO app_releases (channel, version, manifest_json, updated_at) VALUES ('latest', ?, ?, ?)"
+          )
+            .bind(version, serialized, now)
+            .run();
+          return json({ ok: true, version, updatedAt: now });
+        }
       }
 
       // --- Auth endpoints ---

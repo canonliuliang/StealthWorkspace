@@ -1,5 +1,14 @@
 # 更新记录
 
+## RC3.4.0 · 2026-12-05
+
+<!-- release-status:RC3.4.0 -->
+未公开发布。
+
+- 新增正式 Windows 单文件安装包（Inno Setup 6，支持 `win-x64` 与 `win-arm64` 双架构）：默认免管理员权限安装至当前用户目录，自动创建开始菜单与桌面快捷方式、注册 Windows 已安装应用列表、检测运行实例互斥锁与 WebView2 运行时，升级安装自动保留加密保险箱与偏好设置，卸载时单独询问是否保留本机加密数据。
+- 新增软件内自动更新引擎（`AppUpdateService` 与原生 C# 自更新器 `AppSelfUpdater`）：优先查询 Cloudflare Workers 在线更新源并自动降级至 GitHub Releases，强制 HTTPS 与 SHA-256 完整性校验、拒绝压缩包路径穿越与跨架构包，并在替换程序文件后自动执行启动自检、失败自动无损回滚，全程零外部脚本且严格保护便携版 `WorkspaceData`。
+- 在「设置 → 应用更新」与「关于 Stealth」对话框新增「检查更新」「下载并更新」「立即重启完成更新」与「启动时静默检查新版本」偏好开关，并在 Cloudflare 云端 Worker 新增 `/v1/updates/latest.json` 更新清单接口。
+
 ## RC3.3.1 · 2026-12-05
 
 <!-- release-status:RC3.3.1 -->

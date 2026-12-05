@@ -79,6 +79,9 @@ public class AppSettingsData
 
     // Camouflage
     public int CamouflageIndex { get; set; } = 0;
+
+    // App Updates
+    public bool AutoCheckUpdates { get; set; } = true;
 }
 
 /// <summary>

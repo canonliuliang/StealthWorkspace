@@ -38,6 +38,7 @@ public sealed partial class SettingsPage : Page
         Unloaded += (_, _) =>
         {
             VaultWork.Changed -= UpdateActions;
+            UnsubscribeUpdateEvents();
             _isLoaded = false;
         };
     }
@@ -102,6 +103,8 @@ public sealed partial class SettingsPage : Page
         };
 
         RefreshVaultSecuritySection();
+        SubscribeUpdateEvents();
+        RefreshAppUpdateUi();
 
         if (_pendingNotification is { } pending && ReferenceEquals(pending.Session, _pageSession))
         {

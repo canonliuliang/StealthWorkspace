@@ -17,6 +17,7 @@ public sealed partial class SettingsPage
         if (!_isLoaded && !preserveSearch) SettingsSearch.Text = string.Empty;
         bool decoy = Services.VaultService.Instance.IsDecoyMode;
         _searchSections.Add((SettingsAboutButton, [new(SettingsAboutButton, $"关于 Stealth {SettingsAboutVersion.Text} 版本 构建 开发者 诊断 更新日志 版权 开源 许可证 官网 反馈 GitHub")]));
+        _searchSections.Add((AppUpdateSection, [new(AppUpdateSection, ReadControlText(AppUpdateSection) + " 检查更新 自动更新 升级 安装包 新版本")]));
         if (!decoy)
         {
             _searchSections.Add((BackupSection, [new(BackupSection, ReadControlText(BackupSection))]));

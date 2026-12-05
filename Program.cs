@@ -19,6 +19,11 @@ public static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (AppSelfUpdater.TryHandleCommandLine(args, out int updaterExitCode))
+        {
+            Environment.ExitCode = updaterExitCode;
+            return;
+        }
         if (args.Contains(SmokeTest.PackageStartupArgument, StringComparer.OrdinalIgnoreCase) &&
             (args.Length != 1 || !SmokeTest.BeginPackageStartup()))
         {

@@ -1204,6 +1204,7 @@ public sealed partial class MainWindow : Window
         if (!SmokeTest.Enabled && !VaultService.Instance.IsDecoyMode)
         {
             Services.CloudSync.CloudSyncService.Instance.ScheduleAutoSync(delayMs: 800);
+            AppUpdateService.Instance.TriggerStartupCheckOnce();
         }
     }
 
@@ -1558,6 +1559,31 @@ public sealed partial class MainWindow : Window
         await ShutdownWorkspaceAsync();
         // Let the native Closing event and already queued UI work finish before
         // destroying their window, even when cleanup completed synchronously.
+        if (!_windowClosed && !DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, CloseAfterCleanup))
+            CloseAfterCleanup();
+    }
+
+    internal void RequestCloseForUpdate()
+    {
+        if (!DispatcherQueue.HasThreadAccess)
+        {
+            DispatcherQueue.TryEnqueue(RequestCloseForUpdate);
+            return;
+        }
+        if (_windowClosed) return;
+        if (_shutdownComplete)
+        {
+            CloseAfterCleanup();
+            return;
+        }
+        if (_shutdownStarted) return;
+        _shutdownStarted = true;
+        _ = CompleteShutdownAndCloseForUpdateAsync();
+    }
+
+    private async Task CompleteShutdownAndCloseForUpdateAsync()
+    {
+        await ShutdownWorkspaceAsync();
         if (!_windowClosed && !DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, CloseAfterCleanup))
             CloseAfterCleanup();
     }

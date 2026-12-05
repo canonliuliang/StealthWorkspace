@@ -1,0 +1,899 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using StealthWorkspace.Services.CloudSync;
+
+namespace StealthWorkspace.Services;
+
+public enum AppUpdateState
+{
+    Idle = 0,
+    Checking = 1,
+    UpToDate = 2,
+    UpdateAvailable = 3,
+    Downloading = 4,
+    ReadyToRestart = 5,
+    Error = 6
+}
+
+public sealed record AppUpdateInfo(
+    string Version,
+    string? NumericVersion,
+    DateTimeOffset? PublishedAtUtc,
+    IReadOnlyList<string> Notes,
+    string ReleaseUrl,
+    string RuntimeIdentifier,
+    string? PackageUrl,
+    string? PackageSha256,
+    long? PackageSizeBytes,
+    string? InstallerUrl,
+    string? InstallerSha256,
+    string SourceName)
+{
+    public bool CanAutoApply =>
+        !string.IsNullOrWhiteSpace(PackageUrl) &&
+        AppUpdateService.IsValidSha256Hex(PackageSha256);
+}
+
+public sealed record AppUpdateCheckResult(
+    bool UpdateAvailable,
+    string CurrentVersion,
+    AppUpdateInfo? Latest,
+    string Summary);
+
+public sealed record AppUpdateProgress(
+    string Stage,
+    long BytesReceived,
+    long? TotalBytes,
+    double Fraction);
+
+public sealed record StagedAppUpdate(
+    AppUpdateInfo Info,
+    string StageRoot,
+    string AppDirectory,
+    string PackageZipPath);
+
+public static class AppUpdateVersion
+{
+    private static readonly Regex RcRegex = new(@"^RC(\d+)\.(\d+)\.(\d+)(?:\s*\(.*\))?$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex SemverRegex = new(@"^v?(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?(?:[-+].*)?$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    internal readonly record struct ParsedVersion(bool IsRelease, int Major, int Minor, int Patch, int Revision);
+
+    internal static bool TryParse(string? raw, out ParsedVersion parsed)
+    {
+        parsed = default;
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        string s = raw.Trim();
+
+        var rc = RcRegex.Match(s);
+        if (rc.Success &&
+            int.TryParse(rc.Groups[1].Value, out int rMaj) &&
+            int.TryParse(rc.Groups[2].Value, out int rMin) &&
+            int.TryParse(rc.Groups[3].Value, out int rPat))
+        {
+            parsed = new ParsedVersion(IsRelease: false, rMaj, rMin, rPat, 0);
+            return true;
+        }
+
+        var sem = SemverRegex.Match(s);
+        if (sem.Success &&
+            int.TryParse(sem.Groups[1].Value, out int sMaj) &&
+            int.TryParse(sem.Groups[2].Value, out int sMin) &&
+            int.TryParse(sem.Groups[3].Value, out int sPat))
+        {
+            int sRev = sem.Groups[4].Success && int.TryParse(sem.Groups[4].Value, out int rev) ? rev : 0;
+            // Numeric 0.x.y.z maps to RCx.y.z in Stealth's versioning scheme.
+            if (sMaj == 0 && sem.Groups[4].Success)
+            {
+                parsed = new ParsedVersion(IsRelease: false, sMin, sPat, sRev, 0);
+                return true;
+            }
+            parsed = new ParsedVersion(IsRelease: true, sMaj, sMin, sPat, sRev);
+            return true;
+        }
+
+        return false;
+    }
+
+    public static int Compare(string? left, string? right)
+    {
+        bool okL = TryParse(left, out var l);
+        bool okR = TryParse(right, out var r);
+        if (!okL && !okR) return string.Compare(left?.Trim(), right?.Trim(), StringComparison.OrdinalIgnoreCase);
+        if (!okL) return -1;
+        if (!okR) return 1;
+
+        int cmp = l.IsRelease.CompareTo(r.IsRelease);
+        if (cmp != 0) return cmp;
+        cmp = l.Major.CompareTo(r.Major);
+        if (cmp != 0) return cmp;
+        cmp = l.Minor.CompareTo(r.Minor);
+        if (cmp != 0) return cmp;
+        cmp = l.Patch.CompareTo(r.Patch);
+        if (cmp != 0) return cmp;
+        return l.Revision.CompareTo(r.Revision);
+    }
+
+    public static bool IsNewer(string? candidate, string? current) => Compare(candidate, current) > 0;
+}
+
+public sealed class AppUpdateService
+{
+    public const string DefaultFeedUrl = CloudSyncConfig.DefaultServerUrl + "/v1/updates/latest.json";
+    public const string GitHubLatestReleaseUrl = "https://api.github.com/repos/canonliuliang/StealthWorkspace/releases/latest";
+
+    private const long MaxPackageBytes = 600L * 1024 * 1024; // 600 MiB safety ceiling
+    private const long MaxExtractedBytes = 1536L * 1024 * 1024; // 1.5 GiB safety ceiling
+    private const int MaxZipEntries = 4096;
+
+    private static readonly Lazy<AppUpdateService> Shared = new(() => new AppUpdateService());
+    public static AppUpdateService Instance => Shared.Value;
+
+    private static readonly HttpClient SharedHttp = CreateHttpClient();
+
+    private readonly HttpClient _http;
+    private readonly string _primaryFeedUrl;
+    private readonly string? _fallbackGitHubUrl;
+    private readonly string _currentVersion;
+    private readonly string _runtimeIdentifier;
+    private readonly string _updatesRoot;
+    private readonly bool _allowLoopbackHttp;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    private bool _startupCheckTriggered;
+
+    public event Action? StateChanged;
+
+    public AppUpdateState State { get; private set; } = AppUpdateState.Idle;
+    public AppUpdateInfo? AvailableUpdate { get; private set; }
+    public StagedAppUpdate? StagedUpdate { get; private set; }
+    public AppUpdateProgress? LastProgress { get; private set; }
+    public string StatusMessage { get; private set; } = string.Empty;
+    public DateTimeOffset? LastCheckedUtc { get; private set; }
+
+    public bool IsBusy => State is AppUpdateState.Checking or AppUpdateState.Downloading;
+
+    private AppUpdateService()
+        : this(
+            SharedHttp,
+            DefaultFeedUrl,
+            GitHubLatestReleaseUrl,
+            AppInfo.ProductVersion,
+            ResolveCurrentRuntimeIdentifier(),
+            GetDefaultUpdatesRoot(),
+            allowLoopbackHttp: false)
+    {
+    }
+
+    internal AppUpdateService(
+        HttpClient http,
+        string primaryFeedUrl,
+        string? fallbackGitHubUrl,
+        string currentVersion,
+        string runtimeIdentifier,
+        string updatesRoot,
+        bool allowLoopbackHttp)
+    {
+        _http = http ?? throw new ArgumentNullException(nameof(http));
+        _primaryFeedUrl = primaryFeedUrl;
+        _fallbackGitHubUrl = fallbackGitHubUrl;
+        _currentVersion = currentVersion;
+        _runtimeIdentifier = runtimeIdentifier;
+        _updatesRoot = Path.GetFullPath(updatesRoot);
+        _allowLoopbackHttp = allowLoopbackHttp;
+    }
+
+    private static HttpClient CreateHttpClient()
+    {
+        var handler = new SocketsHttpHandler
+        {
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+            AllowAutoRedirect = true,
+            MaxAutomaticRedirections = 5
+        };
+        var client = new HttpClient(handler)
+        {
+            Timeout = TimeSpan.FromMinutes(10)
+        };
+        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("StealthWorkspace", SafeHeaderVersion()));
+        client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        return client;
+    }
+
+    private static string SafeHeaderVersion()
+    {
+        try
+        {
+            string v = Regex.Replace(AppInfo.ProductVersion, @"[^A-Za-z0-9._-]", "");
+            return string.IsNullOrEmpty(v) ? "1.0" : v;
+        }
+        catch
+        {
+            return "1.0";
+        }
+    }
+
+    public static string ResolveCurrentRuntimeIdentifier()
+    {
+        try
+        {
+            string rid = AppInfo.RuntimeIdentifier;
+            if (rid is "win-x64" or "win-arm64") return rid;
+        }
+        catch { }
+
+        return RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "win-arm64" : "win-x64";
+    }
+
+    public static string GetDefaultUpdatesRoot()
+    {
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        return Path.Combine(local, "StealthWorkspace", "Updates");
+    }
+
+    public static bool IsValidSha256Hex(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return false;
+        string s = value.Trim();
+        if (s.Length != 64) return false;
+        foreach (char c in s)
+        {
+            bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            if (!hex) return false;
+        }
+        return true;
+    }
+
+    public static Uri ValidateUpdateUrl(string url, bool allowLoopbackHttp = false)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri))
+            throw new InvalidDataException("更新地址格式无效。");
+        if (!string.IsNullOrEmpty(uri.UserInfo))
+            throw new InvalidDataException("更新地址不允许包含账号凭据。");
+        if (uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            return uri;
+        if (allowLoopbackHttp && uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) && uri.IsLoopback)
+            return uri;
+        throw new InvalidDataException("为确保安全，更新源和安装包必须使用 HTTPS 加密连接。");
+    }
+
+    public void TriggerStartupCheckOnce()
+    {
+        if (_startupCheckTriggered || SmokeTest.Enabled || VaultService.Instance.IsDecoyMode) return;
+        if (!SettingsService.Instance.Data.AutoCheckUpdates) return;
+        _startupCheckTriggered = true;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(3500);
+                if (SmokeTest.Enabled || VaultService.Instance.IsDecoyMode) return;
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                await CheckForUpdatesAsync(silent: true, cts.Token);
+            }
+            catch
+            {
+                // Silent background check never disturbs the user on offline machines.
+            }
+        });
+    }
+
+    public async Task<AppUpdateCheckResult> CheckForUpdatesAsync(bool silent = false, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (StagedUpdate != null && AppUpdateVersion.IsNewer(StagedUpdate.Info.Version, _currentVersion))
+            {
+                State = AppUpdateState.ReadyToRestart;
+                StatusMessage = $"新版本 {StagedUpdate.Info.Version} 已就绪，重启后立即生效。";
+                NotifyStateChanged();
+                return new AppUpdateCheckResult(true, _currentVersion, StagedUpdate.Info, StatusMessage);
+            }
+
+            State = AppUpdateState.Checking;
+            if (!silent) StatusMessage = "正在检查更新…";
+            NotifyStateChanged();
+
+            AppUpdateInfo? latest = null;
+            Exception? primaryError = null;
+
+            try
+            {
+                latest = await FetchCustomFeedAsync(_primaryFeedUrl, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                primaryError = ex;
+                AppLog.Warn($"主更新源暂不可用 ({ex.GetType().Name})，尝试备用更新源。");
+            }
+
+            if (latest == null && !string.IsNullOrWhiteSpace(_fallbackGitHubUrl))
+            {
+                try
+                {
+                    latest = await FetchGitHubLatestAsync(_fallbackGitHubUrl, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    if (primaryError != null)
+                        AppLog.Warn($"备用更新源检查失败: {ex.GetType().Name}");
+                    if (!silent)
+                        throw new InvalidOperationException("暂时无法连接更新服务器，请检查网络后重试。", ex);
+                }
+            }
+
+            LastCheckedUtc = DateTimeOffset.UtcNow;
+
+            if (latest == null)
+            {
+                State = AppUpdateState.UpToDate;
+                AvailableUpdate = null;
+                StatusMessage = $"当前已是最新版本（{_currentVersion}）。";
+                NotifyStateChanged();
+                return new AppUpdateCheckResult(false, _currentVersion, null, StatusMessage);
+            }
+
+            bool isNewer = AppUpdateVersion.IsNewer(latest.Version, _currentVersion);
+            if (isNewer)
+            {
+                AvailableUpdate = latest;
+                State = AppUpdateState.UpdateAvailable;
+                StatusMessage = latest.CanAutoApply
+                    ? $"发现新版本 {latest.Version}（当前 {_currentVersion}），支持应用内一键更新。"
+                    : $"发现新版本 {latest.Version}（当前 {_currentVersion}），可前往发布页下载安装包。";
+            }
+            else
+            {
+                AvailableUpdate = latest;
+                State = AppUpdateState.UpToDate;
+                StatusMessage = $"当前已是最新版本（{_currentVersion}）。";
+            }
+
+            NotifyStateChanged();
+            return new AppUpdateCheckResult(isNewer, _currentVersion, latest, StatusMessage);
+        }
+        catch (OperationCanceledException)
+        {
+            State = AvailableUpdate != null && AppUpdateVersion.IsNewer(AvailableUpdate.Version, _currentVersion)
+                ? AppUpdateState.UpdateAvailable
+                : AppUpdateState.Idle;
+            StatusMessage = "已取消检查更新。";
+            NotifyStateChanged();
+            throw;
+        }
+        catch (Exception ex)
+        {
+            if (!silent)
+            {
+                State = AppUpdateState.Error;
+                StatusMessage = ex.Message;
+                NotifyStateChanged();
+                throw;
+            }
+            State = AppUpdateState.Idle;
+            NotifyStateChanged();
+            return new AppUpdateCheckResult(false, _currentVersion, null, string.Empty);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<StagedAppUpdate> DownloadAndStageUpdateAsync(
+        AppUpdateInfo info,
+        IProgress<AppUpdateProgress>? progress = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        if (!info.CanAutoApply || string.IsNullOrWhiteSpace(info.PackageUrl) || string.IsNullOrWhiteSpace(info.PackageSha256))
+            throw new InvalidOperationException("该版本缺少完整的 SHA-256 校验信息，请前往发布页手动下载安装包。");
+
+        Uri packageUri = ValidateUpdateUrl(info.PackageUrl, _allowLoopbackHttp);
+        string expectedSha = info.PackageSha256.Trim().ToLowerInvariant();
+
+        await _gate.WaitAsync(ct);
+        string stageRoot = Path.Combine(_updatesRoot, "stage-" + Guid.NewGuid().ToString("N")[..12]);
+        string zipPath = Path.Combine(stageRoot, "package.zip");
+        string extractDir = Path.Combine(stageRoot, "app");
+
+        try
+        {
+            State = AppUpdateState.Downloading;
+            StatusMessage = $"正在下载 {info.Version} 更新包…";
+            ReportProgress(progress, "正在连接更新服务器…", 0, info.PackageSizeBytes, 0.02);
+
+            SafeFileSystem.EnsureWorkspaceDirectory(_updatesRoot);
+            CleanupStaleStages(_updatesRoot, keepStageRoot: null);
+            Directory.CreateDirectory(stageRoot);
+
+            using (var req = new HttpRequestMessage(HttpMethod.Get, packageUri))
+            using (var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct))
+            {
+                if (!resp.IsSuccessStatusCode)
+                    throw new HttpRequestException($"下载更新包失败（HTTP {(int)resp.StatusCode}）。");
+
+                long? totalBytes = resp.Content.Headers.ContentLength ?? info.PackageSizeBytes;
+                if (totalBytes.HasValue && totalBytes.Value > MaxPackageBytes)
+                    throw new InvalidDataException("更新包大小超出安全限制。");
+
+                await using var netStream = await resp.Content.ReadAsStreamAsync(ct);
+                await using var fileStream = new FileStream(zipPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+                using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+
+                byte[] buffer = new byte[81920];
+                long received = 0;
+                long lastReportTick = 0;
+
+                while (true)
+                {
+                    int read = await netStream.ReadAsync(buffer, ct);
+                    if (read == 0) break;
+                    received += read;
+                    if (received > MaxPackageBytes)
+                        throw new InvalidDataException("更新包大小超出安全限制。");
+
+                    hasher.AppendData(buffer, 0, read);
+                    await fileStream.WriteAsync(buffer.AsMemory(0, read), ct);
+
+                    long nowTick = Environment.TickCount64;
+                    if (nowTick - lastReportTick >= 120 || (totalBytes.HasValue && received == totalBytes.Value))
+                    {
+                        lastReportTick = nowTick;
+                        double frac = totalBytes is > 0 ? Math.Clamp(received / (double)totalBytes.Value * 0.80, 0.02, 0.80) : 0.40;
+                        ReportProgress(progress, FormatDownloadText(received, totalBytes), received, totalBytes, frac);
+                    }
+                }
+
+                await fileStream.FlushAsync(ct);
+                string actualSha = Convert.ToHexString(hasher.GetHashAndReset()).ToLowerInvariant();
+                if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(actualSha), Encoding.ASCII.GetBytes(expectedSha)))
+                    throw new InvalidDataException("更新包 SHA-256 完整性校验失败，已自动丢弃该下载文件。");
+            }
+
+            ReportProgress(progress, "校验通过，正在解压更新包…", 0, null, 0.86);
+            SafeExtractAndValidateZip(zipPath, extractDir, info.Version, _runtimeIdentifier);
+
+            try { File.Delete(zipPath); } catch { }
+
+            var staged = new StagedAppUpdate(info, stageRoot, extractDir, zipPath);
+            StagedUpdate = staged;
+            AvailableUpdate = info;
+            State = AppUpdateState.ReadyToRestart;
+            StatusMessage = $"新版本 {info.Version} 已下载并校验完成，点击“立即重启完成更新”即可生效。";
+            ReportProgress(progress, StatusMessage, 1, 1, 1.0);
+            NotifyStateChanged();
+            return staged;
+        }
+        catch (Exception ex)
+        {
+            TryDeleteDirectory(stageRoot);
+            if (ex is OperationCanceledException)
+            {
+                State = AppUpdateState.UpdateAvailable;
+                StatusMessage = "已取消下载更新。";
+            }
+            else
+            {
+                State = AppUpdateState.Error;
+                StatusMessage = "更新下载失败：" + ex.Message;
+            }
+            NotifyStateChanged();
+            throw;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public bool LaunchApplyUpdateAndRequestExit()
+    {
+        var staged = StagedUpdate;
+        if (staged == null) return false;
+        string targetDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string helperExe = Path.Combine(staged.AppDirectory, "StealthWorkspace.exe");
+        if (!File.Exists(helperExe))
+            throw new FileNotFoundException("暂存的新版本程序缺失，请重新下载更新。", helperExe);
+
+        // Lock the vault before handing off to the updater helper.
+        try { VaultService.Instance.Lock(); } catch { }
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = helperExe,
+            WorkingDirectory = staged.AppDirectory,
+            UseShellExecute = false
+        };
+        psi.ArgumentList.Add(AppSelfUpdater.ApplyUpdateArg);
+        psi.ArgumentList.Add("--pid");
+        psi.ArgumentList.Add(Environment.ProcessId.ToString());
+        psi.ArgumentList.Add("--source");
+        psi.ArgumentList.Add(staged.AppDirectory);
+        psi.ArgumentList.Add("--target");
+        psi.ArgumentList.Add(targetDir);
+        psi.ArgumentList.Add("--stage-root");
+        psi.ArgumentList.Add(staged.StageRoot);
+
+        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("无法启动内置更新程序。");
+        AppLog.Info($"已启动内置自更新进程 (PID={proc.Id})，目标版本 {staged.Info.Version}。");
+        return true;
+    }
+
+    internal static void SafeExtractAndValidateZip(string zipPath, string extractDir, string expectedVersion, string expectedRuntime)
+    {
+        Directory.CreateDirectory(extractDir);
+        string fullRoot = Path.GetFullPath(extractDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
+        using var archive = ZipFile.OpenRead(zipPath);
+        if (archive.Entries.Count == 0)
+            throw new InvalidDataException("更新压缩包为空。");
+        if (archive.Entries.Count > MaxZipEntries)
+            throw new InvalidDataException("更新压缩包文件数量超出安全上限。");
+
+        long totalExtracted = 0;
+        foreach (var entry in archive.Entries)
+        {
+            if (string.IsNullOrEmpty(entry.FullName)) continue;
+
+            // Reject Unix symlink entries (0xA000 in upper 16 bits of ExternalAttributes)
+            int unixMode = (entry.ExternalAttributes >> 16) & 0xF000;
+            if (unixMode == 0xA000)
+                throw new InvalidDataException($"更新包包含不允许的符号链接：{entry.FullName}");
+
+            string normalized = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
+            if (Path.IsPathRooted(normalized) || normalized.Contains("..", StringComparison.Ordinal))
+                throw new InvalidDataException($"更新包包含非法路径：{entry.FullName}");
+
+            string destination = Path.GetFullPath(Path.Combine(extractDir, normalized));
+            if (!destination.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"更新包路径越界：{entry.FullName}");
+
+            string relative = destination[fullRoot.Length..];
+            if (AppSelfUpdater.IsProtectedUserDataRelativePath(relative))
+                throw new InvalidDataException($"更新包不应包含用户数据路径：{relative}");
+
+            if (entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\'))
+            {
+                Directory.CreateDirectory(destination);
+                continue;
+            }
+
+            string? parent = Path.GetDirectoryName(destination);
+            if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+
+            using var entryStream = entry.Open();
+            using var outStream = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = entryStream.Read(buf, 0, buf.Length)) > 0)
+            {
+                totalExtracted += n;
+                if (totalExtracted > MaxExtractedBytes)
+                    throw new InvalidDataException("更新包解压后体积超出安全上限。");
+                outStream.Write(buf, 0, n);
+            }
+        }
+
+        // Verify essential application files exist in extracted directory
+        foreach (string required in new[]
+        {
+            "StealthWorkspace.exe",
+            "StealthWorkspace.dll",
+            "StealthWorkspace.deps.json",
+            "StealthWorkspace.runtimeconfig.json",
+            "StealthWorkspace.pri",
+            Path.Combine("Assets", "AppIcon.ico")
+        })
+        {
+            if (!File.Exists(Path.Combine(extractDir, required)))
+                throw new InvalidDataException($"更新包不完整，缺少核心文件：{required}");
+        }
+
+        // Cross-check embedded release manifest if present
+        string manifestPath = Path.Combine(extractDir, "build-manifest.json");
+        if (File.Exists(manifestPath))
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(manifestPath, Encoding.UTF8));
+            if (doc.RootElement.TryGetProperty("productVersion", out var pv) &&
+                pv.GetString() is { Length: > 0 } actualVersion &&
+                !string.Equals(actualVersion, expectedVersion, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException($"更新包版本不匹配（期望 {expectedVersion}，实际 {actualVersion}）。");
+            }
+            if (doc.RootElement.TryGetProperty("runtimeIdentifier", out var rid) &&
+                rid.GetString() is { Length: > 0 } actualRid &&
+                !string.Equals(actualRid, expectedRuntime, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException($"更新包架构不匹配（期望 {expectedRuntime}，实际 {actualRid}）。");
+            }
+        }
+    }
+
+    private async Task<AppUpdateInfo?> FetchCustomFeedAsync(string feedUrl, CancellationToken ct)
+    {
+        Uri uri = ValidateUpdateUrl(feedUrl, _allowLoopbackHttp);
+        using var resp = await _http.GetAsync(uri, ct);
+        if (resp.StatusCode == HttpStatusCode.NotFound) return null;
+        if (!resp.IsSuccessStatusCode)
+            throw new HttpRequestException($"HTTP {(int)resp.StatusCode}");
+
+        string json = await resp.Content.ReadAsStringAsync(ct);
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+
+        string? version = GetString(root, "version") ?? GetString(root, "productVersion");
+        if (string.IsNullOrWhiteSpace(version)) return null;
+
+        string? numericVersion = GetString(root, "numericVersion");
+        DateTimeOffset? published = TryGetDateTimeOffset(root, "publishedAtUtc");
+        string releaseUrl = GetString(root, "releaseUrl") ?? AboutInfo.Repository + "/releases";
+        if (!string.IsNullOrWhiteSpace(releaseUrl))
+            ValidateUpdateUrl(releaseUrl, _allowLoopbackHttp);
+
+        var notes = ParseNotes(root);
+
+        string? pkgUrl = null;
+        string? pkgSha = null;
+        long? pkgSize = null;
+        string? installerUrl = null;
+        string? installerSha = null;
+
+        if (root.TryGetProperty("packages", out var packages) &&
+            packages.ValueKind == JsonValueKind.Object &&
+            packages.TryGetProperty(_runtimeIdentifier, out var pkg) &&
+            pkg.ValueKind == JsonValueKind.Object)
+        {
+            pkgUrl = GetString(pkg, "url");
+            pkgSha = GetString(pkg, "sha256");
+            if (pkg.TryGetProperty("sizeBytes", out var sz) && sz.TryGetInt64(out long bytes) && bytes > 0)
+                pkgSize = bytes;
+            installerUrl = GetString(pkg, "installerUrl");
+            installerSha = GetString(pkg, "installerSha256");
+
+            if (!string.IsNullOrWhiteSpace(pkgUrl)) ValidateUpdateUrl(pkgUrl, _allowLoopbackHttp);
+            if (!string.IsNullOrWhiteSpace(installerUrl)) ValidateUpdateUrl(installerUrl, _allowLoopbackHttp);
+        }
+
+        return new AppUpdateInfo(
+            Version: version.Trim(),
+            NumericVersion: numericVersion,
+            PublishedAtUtc: published,
+            Notes: notes,
+            ReleaseUrl: releaseUrl,
+            RuntimeIdentifier: _runtimeIdentifier,
+            PackageUrl: pkgUrl,
+            PackageSha256: pkgSha,
+            PackageSizeBytes: pkgSize,
+            InstallerUrl: installerUrl,
+            InstallerSha256: installerSha,
+            SourceName: "Stealth Cloud");
+    }
+
+    private async Task<AppUpdateInfo?> FetchGitHubLatestAsync(string apiUrl, CancellationToken ct)
+    {
+        Uri uri = ValidateUpdateUrl(apiUrl, _allowLoopbackHttp);
+        using var resp = await _http.GetAsync(uri, ct);
+        if (resp.StatusCode == HttpStatusCode.NotFound) return null;
+        if (!resp.IsSuccessStatusCode)
+            throw new HttpRequestException($"GitHub API HTTP {(int)resp.StatusCode}");
+
+        string json = await resp.Content.ReadAsStringAsync(ct);
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+
+        string? tag = GetString(root, "tag_name");
+        if (string.IsNullOrWhiteSpace(tag)) return null;
+
+        string htmlUrl = GetString(root, "html_url") ?? (AboutInfo.Repository + "/releases");
+        DateTimeOffset? published = TryGetDateTimeOffset(root, "published_at");
+        string body = GetString(root, "body") ?? string.Empty;
+        var notes = ParseMarkdownLines(body);
+
+        string? zipUrl = null;
+        string? zipName = null;
+        long? zipSize = null;
+        string? installerUrl = null;
+        string? installerName = null;
+        var shaAssetUrls = new List<string>();
+
+        if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var asset in assets.EnumerateArray())
+            {
+                string name = GetString(asset, "name") ?? string.Empty;
+                string dl = GetString(asset, "browser_download_url") ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(dl)) continue;
+
+                if (name.EndsWith($"-{_runtimeIdentifier}.zip", StringComparison.OrdinalIgnoreCase))
+                {
+                    zipUrl = dl;
+                    zipName = name;
+                    if (asset.TryGetProperty("size", out var sz) && sz.TryGetInt64(out long s) && s > 0) zipSize = s;
+                }
+                else if (name.EndsWith($"-{_runtimeIdentifier}.exe", StringComparison.OrdinalIgnoreCase) &&
+                         name.Contains("Setup", StringComparison.OrdinalIgnoreCase))
+                {
+                    installerUrl = dl;
+                    installerName = name;
+                }
+                else if (name.Contains("SHA256", StringComparison.OrdinalIgnoreCase))
+                {
+                    shaAssetUrls.Add(dl);
+                }
+            }
+        }
+
+        string? zipSha = null;
+        string? installerSha = null;
+        if (shaAssetUrls.Count > 0 && (!string.IsNullOrEmpty(zipName) || !string.IsNullOrEmpty(installerName)))
+        {
+            foreach (string shaUrl in shaAssetUrls)
+            {
+                try
+                {
+                    Uri sUri = ValidateUpdateUrl(shaUrl, _allowLoopbackHttp);
+                    using var sResp = await _http.GetAsync(sUri, ct);
+                    if (!sResp.IsSuccessStatusCode) continue;
+                    string text = await sResp.Content.ReadAsStringAsync(ct);
+                    if (zipSha == null && zipName != null) zipSha = ExtractSha256FromSums(text, zipName);
+                    if (installerSha == null && installerName != null) installerSha = ExtractSha256FromSums(text, installerName);
+                }
+                catch { }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(zipUrl)) ValidateUpdateUrl(zipUrl, _allowLoopbackHttp);
+        if (!string.IsNullOrWhiteSpace(installerUrl)) ValidateUpdateUrl(installerUrl, _allowLoopbackHttp);
+
+        return new AppUpdateInfo(
+            Version: tag.Trim(),
+            NumericVersion: null,
+            PublishedAtUtc: published,
+            Notes: notes,
+            ReleaseUrl: htmlUrl,
+            RuntimeIdentifier: _runtimeIdentifier,
+            PackageUrl: zipUrl,
+            PackageSha256: zipSha,
+            PackageSizeBytes: zipSize,
+            InstallerUrl: installerUrl,
+            InstallerSha256: installerSha,
+            SourceName: "GitHub Releases");
+    }
+
+    internal static string? ExtractSha256FromSums(string content, string fileName)
+    {
+        if (string.IsNullOrWhiteSpace(content) || string.IsNullOrWhiteSpace(fileName)) return null;
+        using var reader = new StringReader(content);
+        while (reader.ReadLine() is { } line)
+        {
+            string trimmed = line.Trim();
+            if (trimmed.Length < 66) continue;
+            var parts = trimmed.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 2 && IsValidSha256Hex(parts[0]))
+            {
+                string target = parts[1].TrimStart('*').Trim();
+                if (string.Equals(Path.GetFileName(target), fileName, StringComparison.OrdinalIgnoreCase))
+                    return parts[0].ToLowerInvariant();
+            }
+        }
+        return null;
+    }
+
+    private static IReadOnlyList<string> ParseNotes(JsonElement root)
+    {
+        if (root.TryGetProperty("notes", out var notesEl))
+        {
+            if (notesEl.ValueKind == JsonValueKind.Array)
+            {
+                var list = new List<string>();
+                foreach (var item in notesEl.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } line)
+                        list.Add(line.Trim());
+                }
+                return list;
+            }
+            if (notesEl.ValueKind == JsonValueKind.String)
+                return ParseMarkdownLines(notesEl.GetString() ?? string.Empty);
+        }
+        return Array.Empty<string>();
+    }
+
+    private static IReadOnlyList<string> ParseMarkdownLines(string markdown)
+    {
+        var list = new List<string>();
+        using var reader = new StringReader(markdown);
+        while (reader.ReadLine() is { } raw)
+        {
+            string line = raw.Trim();
+            if (line.StartsWith("- ", StringComparison.Ordinal) || line.StartsWith("* ", StringComparison.Ordinal))
+                line = line[2..].Trim();
+            else if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal))
+                continue;
+            line = Regex.Replace(line, @"\[([^\]]+)\]\([^)]+\)", "$1").Replace("**", "").Replace("`", "").Trim();
+            if (line.Length > 0) list.Add(line);
+            if (list.Count >= 12) break;
+        }
+        return list;
+    }
+
+    private static string? GetString(JsonElement el, string name) =>
+        el.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String ? prop.GetString() : null;
+
+    private static DateTimeOffset? TryGetDateTimeOffset(JsonElement el, string name) =>
+        el.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String &&
+        DateTimeOffset.TryParse(prop.GetString(), out var dto) ? dto : null;
+
+    private static string FormatDownloadText(long received, long? total)
+    {
+        double recMb = received / (1024.0 * 1024.0);
+        if (total is > 0)
+        {
+            double totMb = total.Value / (1024.0 * 1024.0);
+            int pct = (int)Math.Clamp(Math.Round(received * 100.0 / total.Value), 0, 100);
+            return $"正在下载更新包… {recMb:F1} / {totMb:F1} MB ({pct}%)";
+        }
+        return $"正在下载更新包… {recMb:F1} MB";
+    }
+
+    private void ReportProgress(IProgress<AppUpdateProgress>? progress, string stage, long received, long? total, double fraction)
+    {
+        var snap = new AppUpdateProgress(stage, received, total, fraction);
+        LastProgress = snap;
+        StatusMessage = stage;
+        progress?.Report(snap);
+        NotifyStateChanged();
+    }
+
+    private void NotifyStateChanged()
+    {
+        try { StateChanged?.Invoke(); } catch { }
+    }
+
+    internal static void CleanupStaleStages(string updatesRoot, string? keepStageRoot)
+    {
+        if (!Directory.Exists(updatesRoot)) return;
+        string? keepFull = string.IsNullOrWhiteSpace(keepStageRoot) ? null : Path.GetFullPath(keepStageRoot);
+        try
+        {
+            foreach (string dir in Directory.EnumerateDirectories(updatesRoot))
+            {
+                string name = Path.GetFileName(dir);
+                if (!name.StartsWith("stage-", StringComparison.OrdinalIgnoreCase) &&
+                    !name.StartsWith(".prev-", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string full = Path.GetFullPath(dir);
+                if (keepFull != null && full.Equals(keepFull, StringComparison.OrdinalIgnoreCase)) continue;
+                TryDeleteDirectory(full);
+            }
+        }
+        catch { }
+    }
+
+    internal static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path) && !new DirectoryInfo(path).Attributes.HasFlag(FileAttributes.ReparsePoint))
+                Directory.Delete(path, recursive: true);
+        }
+        catch { }
+    }
+}

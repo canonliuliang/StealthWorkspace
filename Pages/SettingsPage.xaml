@@ -33,6 +33,31 @@
           <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="13" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
         </Grid>
       </Button>
+      <Border x:Name="AppUpdateSection" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+        <StackPanel Spacing="10">
+          <Grid ColumnSpacing="10">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <FontIcon Glyph="&#xE777;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+              <TextBlock Text="应用更新" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+            </StackPanel>
+            <Border Grid.Column="1" Background="{ThemeResource StealthBrandSubtleBrush}" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
+              <TextBlock x:Name="UpdateBadgeText" Text="就绪" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}" />
+            </Border>
+          </Grid>
+          <TextBlock x:Name="UpdateStatusText" Text="支持应用内自动检查、SHA-256 校验与安全升级，保留本机加密保险箱与设置。" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}" />
+          <StackPanel x:Name="UpdateNotesPanel" Spacing="4" Visibility="Collapsed" />
+          <CheckBox x:Name="AutoCheckUpdatesCheck" Content="启动时静默检查新版本" IsChecked="True" Checked="AutoCheckUpdatesCheck_Changed" Unchecked="AutoCheckUpdatesCheck_Changed" FontSize="13" />
+          <ProgressBar x:Name="UpdateProgressBar" Minimum="0" Maximum="100" Value="0" Visibility="Collapsed" AutomationProperties.Name="更新下载进度" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button x:Name="CheckUpdateBtn" Content="检查更新" Click="CheckUpdate_Click" />
+            <Button x:Name="DownloadUpdateBtn" Content="下载并更新" Style="{ThemeResource AccentButtonStyle}" Click="DownloadUpdate_Click" Visibility="Collapsed" />
+            <Button x:Name="RestartUpdateBtn" Content="立即重启完成更新" Style="{ThemeResource AccentButtonStyle}" Click="RestartUpdate_Click" Visibility="Collapsed" />
+            <Button x:Name="OpenReleasePageBtn" Content="前往发布页" Click="OpenReleasePage_Click" Visibility="Collapsed" />
+            <Button x:Name="CancelUpdateBtn" Content="取消" Click="CancelUpdate_Click" Visibility="Collapsed" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
       <Border x:Name="BackupSection" Visibility="Collapsed" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
         <StackPanel Spacing="10">
           <TextBlock Text="保险箱备份与换机" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />

@@ -14,6 +14,7 @@ public sealed partial class AboutDialog : ContentDialog
     private readonly List<LicenseDocument> _documents = [];
     private bool _legalLoaded;
     private CancellationTokenSource? _licenseRead;
+    private CancellationTokenSource? _updateCts;
     internal Func<DataPackage, ClipboardContentOptions, bool> WriteDiagnostics { private get; set; } = Clipboard.SetContentWithOptions;
 
     private AboutDialog(XamlRoot root)
@@ -41,11 +42,17 @@ public sealed partial class AboutDialog : ContentDialog
         RepositoryLink.NavigateUri = new(AboutInfo.Repository);
         IssuesLink.NavigateUri = new(AboutInfo.Issues);
         UpdateSize();
+        RefreshAboutUpdateUi();
+        AppUpdateService.Instance.StateChanged += OnUpdateStateChanged;
         Opened += (_, _) => _host.Changed += HostSizeChanged;
         Closed += (_, _) =>
         {
             _host.Changed -= HostSizeChanged;
+            AppUpdateService.Instance.StateChanged -= OnUpdateStateChanged;
             _licenseRead?.Cancel();
+            _updateCts?.Cancel();
+            _updateCts?.Dispose();
+            _updateCts = null;
         };
     }
 
@@ -68,6 +75,141 @@ public sealed partial class AboutDialog : ContentDialog
         bool copied = BrowserShareLink.TryWritePrivateClipboard(AboutInfo.Diagnostics(), WriteDiagnostics);
         CopyFeedback.Text = copied ? "已复制版本、构建和运行环境信息。" : "剪贴板暂不可用，请重试。";
         CopyFeedback.Visibility = Visibility.Visible;
+    }
+
+    private void OnUpdateStateChanged()
+    {
+        if (DispatcherQueue.HasThreadAccess) RefreshAboutUpdateUi();
+        else DispatcherQueue.TryEnqueue(RefreshAboutUpdateUi);
+    }
+
+    private void RefreshAboutUpdateUi()
+    {
+        var svc = AppUpdateService.Instance;
+        var state = svc.State;
+        var info = svc.AvailableUpdate;
+        bool hasNewer = info != null && AppUpdateVersion.IsNewer(info.Version, AppInfo.ProductVersion);
+
+        CheckUpdateButton.IsEnabled = !svc.IsBusy;
+        CheckUpdateButton.Visibility = state == AppUpdateState.ReadyToRestart ? Visibility.Collapsed : Visibility.Visible;
+
+        if (state == AppUpdateState.ReadyToRestart && svc.StagedUpdate != null)
+        {
+            ApplyUpdateButton.Content = "立即重启更新";
+            ApplyUpdateButton.Visibility = Visibility.Visible;
+            ApplyUpdateButton.IsEnabled = true;
+        }
+        else if (state is AppUpdateState.UpdateAvailable or AppUpdateState.Error && hasNewer)
+        {
+            ApplyUpdateButton.Content = info!.CanAutoApply ? "下载并更新" : "前往发布页";
+            ApplyUpdateButton.Visibility = Visibility.Visible;
+            ApplyUpdateButton.IsEnabled = !svc.IsBusy;
+        }
+        else
+        {
+            ApplyUpdateButton.Visibility = Visibility.Collapsed;
+        }
+
+        if (state == AppUpdateState.Downloading)
+        {
+            AboutUpdateProgress.Visibility = Visibility.Visible;
+            if (svc.LastProgress is { Fraction: > 0 } p)
+            {
+                AboutUpdateProgress.IsIndeterminate = false;
+                AboutUpdateProgress.Value = Math.Clamp(p.Fraction * 100.0, 2, 100);
+            }
+            else AboutUpdateProgress.IsIndeterminate = true;
+        }
+        else if (state == AppUpdateState.Checking)
+        {
+            AboutUpdateProgress.Visibility = Visibility.Visible;
+            AboutUpdateProgress.IsIndeterminate = true;
+        }
+        else
+        {
+            AboutUpdateProgress.IsIndeterminate = false;
+            AboutUpdateProgress.Visibility = Visibility.Collapsed;
+        }
+
+        if (!string.IsNullOrWhiteSpace(svc.StatusMessage))
+        {
+            AboutUpdateStatus.Text = svc.StatusMessage;
+            AboutUpdateStatus.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            AboutUpdateStatus.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private async void CheckUpdate_Click(object sender, RoutedEventArgs args)
+    {
+        if (AppUpdateService.Instance.IsBusy) return;
+        _updateCts?.Cancel();
+        _updateCts?.Dispose();
+        _updateCts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        try
+        {
+            await AppUpdateService.Instance.CheckForUpdatesAsync(silent: false, _updateCts.Token);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            AboutUpdateStatus.Text = "检查更新失败：" + ex.Message;
+            AboutUpdateStatus.Visibility = Visibility.Visible;
+        }
+        finally { RefreshAboutUpdateUi(); }
+    }
+
+    private async void ApplyUpdate_Click(object sender, RoutedEventArgs args)
+    {
+        var svc = AppUpdateService.Instance;
+        if (svc.State == AppUpdateState.ReadyToRestart && svc.StagedUpdate != null)
+        {
+            try
+            {
+                if (svc.LaunchApplyUpdateAndRequestExit())
+                {
+                    Hide();
+                    MainWindow.Current?.RequestCloseForUpdate();
+                }
+            }
+            catch (Exception ex)
+            {
+                AboutUpdateStatus.Text = "启动更新失败：" + ex.Message;
+                AboutUpdateStatus.Visibility = Visibility.Visible;
+            }
+            return;
+        }
+
+        var info = svc.AvailableUpdate;
+        if (info == null || svc.IsBusy) return;
+        if (!info.CanAutoApply)
+        {
+            try
+            {
+                var uri = AppUpdateService.ValidateUpdateUrl(info.ReleaseUrl, allowLoopbackHttp: false);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+            }
+            catch { }
+            return;
+        }
+
+        _updateCts?.Cancel();
+        _updateCts?.Dispose();
+        _updateCts = new CancellationTokenSource();
+        var progress = new Progress<AppUpdateProgress>(_ => RefreshAboutUpdateUi());
+        try
+        {
+            await svc.DownloadAndStageUpdateAsync(info, progress, _updateCts.Token);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            AboutUpdateStatus.Text = "下载更新失败：" + ex.Message;
+            AboutUpdateStatus.Visibility = Visibility.Visible;
+        }
+        finally { RefreshAboutUpdateUi(); }
     }
 
     private void Legal_Expanding(Expander sender, ExpanderExpandingEventArgs args)
