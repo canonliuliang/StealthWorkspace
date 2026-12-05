@@ -337,6 +337,16 @@ public sealed partial class MainWindow : Window
 
             if (SmokeTest.ExperienceTest)
             {
+                if (arguments.Contains("--enhancements-audit"))
+                {
+                    NavigateToPage(typeof(BrowserPage), null, "browser", force: true);
+                    await Task.Delay(350);
+                    var tab = ((BrowserPage)NavFrame.Content).SmokeSelectedTab
+                        ?? throw new InvalidOperationException("Browser tab unavailable for enhancements audit");
+                    await tab.RunEnhancementsAuditAsync();
+                    SmokeTest.Report("experience complete");
+                    return;
+                }
                 if (arguments.Contains("--media-folder-audit"))
                 {
                     NavigateToVault();

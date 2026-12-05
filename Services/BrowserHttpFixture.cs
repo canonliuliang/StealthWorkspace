@@ -123,12 +123,86 @@ internal sealed partial class BrowserHttpFixture : IAsyncDisposable
                         <script>sessionStorage.setItem('popup-context','kept');window.received=0;addEventListener('message',e=>{if(e.origin===location.origin&&e.data==='child-ready')window.received++});if(!new URLSearchParams(location.search).has('manual-only'))setTimeout(()=>window.open('/child','automatic'),300);</script>
                         """,
                     "/child" => "<!doctype html><title>Child fixture</title><h1>Child</h1><input id=check><script>if(window.opener)window.opener.postMessage('child-ready',location.origin);</script>",
+                    "/article-ad-heavy" => """
+                        <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>深度技术解析：零知识加密浏览架构 - 测试科技</title>
+                        <meta name="author" content="Stealth 研究组"><meta property="article:published_time" content="2026-12-05T10:00:00Z">
+                        <style>
+                        body { font: 16px/1.75 "Microsoft YaHei UI", sans-serif; background: #ffffff; color: #1c2422; margin: 0; overflow: hidden; }
+                        .page-wrap { max-width: 960px; margin: 0 auto; padding: 24px; display: grid; grid-template-columns: 1fr 240px; gap: 24px; }
+                        .ad-banner { background: #ffe4e6; border: 2px solid #e11d48; padding: 18px; margin-bottom: 16px; color: #9f1239; font-weight: bold; }
+                        .sidebar { background: #f3f4f6; padding: 16px; }
+                        #onetrust-banner-sdk { position: fixed; left: 0; right: 0; bottom: 0; background: #111827; color: #fff; padding: 20px; z-index: 9999; }
+                        </style>
+                        <script src="/pagead/js/adsbygoogle.js"></script>
+                        </head><body>
+                        <div class="ad-banner" id="top-ad-banner">顶部横幅广告占位（应被拦截隐藏）</div>
+                        <ins class="adsbygoogle" style="display:block;height:90px;background:#fef08a;">Google AdSense Slot</ins>
+                        <div id="div-gpt-ad-1" style="height:80px;background:#fed7aa;">GPT Ad Slot</div>
+                        <iframe id="ad-frame-1" src="/ad_iframe" style="width:100%;height:90px;border:1px solid red;"></iframe>
+                        <img id="ad-img-1" src="/ads/banner.png" width="300" height="60" alt="ad">
+                        <div class="page-wrap">
+                          <article class="article-content">
+                            <h1>深度技术解析：零知识加密浏览架构</h1>
+                            <p>在现代桌面隐私工作台中，浏览器内核不仅需要隔离本地磁盘痕迹，还必须应对无处不在的第三方广告网络、跨站追踪像素与刺眼的夜间白底网页。为了在零外部扩展依赖的前提下提供桌面级体验，我们设计了多引擎协同防护架构。</p>
+                            <h2>一、五层协同广告拦截管线</h2>
+                            <p>传统拦截器往往仅维护少量域名黑名单，面对动态信息流推广、反屏蔽脚本与伪装成第一方资源的广告占位显得力不从心。本引擎在网络层通过后缀索引以微秒级速度拦截六百余个中英文广告追踪域名，并针对不同资源类型返回无害替身响应。</p>
+                            <blockquote>通过为空白广告框架返回精简透明文档、为广告脚本返回空桩函数，既能彻底消除页面破图与灰色错误框，又能自然化解绝大多数反屏蔽弹窗检测。</blockquote>
+                            <p>在渲染层，引擎优先使用符合内容安全策略的样式表注入机制隐藏已知广告位与浮层遮罩，并自动解除被遮罩锁定的页面滚动条，让用户可以立即流畅阅读正文。</p>
+                            <h2>二、智能原生暗色侦测与媒体保护</h2>
+                            <p>网页强力暗色适配最容易踩坑的地方，是将原本已经是深色主题的开发者网站错误反色成刺眼白底，或者把正文中的照片、视频与画布扭曲成负片效果。我们的引擎会先采样页面真实背景亮度与色彩方案声明，对原生深色网站自动避让。</p>
+                            <figure><img src="/image-placeholder" data-src="/image-wide" alt="架构示意图" width="600" height="400"><figcaption>图 1：延迟加载的高清文章配图在阅读模式中自动解析显示</figcaption></figure>
+                            <h3>精准的嵌套媒体防二次反色</h3>
+                            <p>对于浅色网页，引擎使用经过调校的暗色滤镜搭配媒体反补偿选择器，并显式排除嵌套图片与全屏视频元素，确保每一张插图与视频画面都保持百分之百的原始色彩与高帧率滑动。</p>
+                            <pre><code>// 示例：零知识密钥派生与隔离渲染
+                        const syncKey = deriveKey(masterKey, email, "StealthCloud/sync-key/v1");</code></pre>
+                            <h2>三、面向中英文混排的沉浸式阅读模式</h2>
+                            <p>英文为主的经典正文提取算法在面对中文文章时常常因标点与分词权重偏差导致误判。为此我们加入了中日韩汉字与中文标点加权评分，在独立 Shadow DOM 中呈现无干扰排版，并自动生成文章目录大纲与实时阅读进度条。</p>
+                          </article>
+                          <aside class="sidebar"><h3>相关推荐</h3><a href="/page">链接一</a><a href="/page">链接二</a><a href="/page">链接三</a></aside>
+                        </div>
+                        <div id="onetrust-banner-sdk">本网站使用 Cookie 追踪您的跨站行为，请点击同意全部！</div>
+                        <script>
+                        window.adblockSurrogateOk = (window.canRunAds === true && window.isAdBlockActive === false);
+                        fetch('/tracking/pixel?e=pageview').catch(() => {});
+                        setTimeout(() => {
+                          const late = document.createElement('div');
+                          late.className = 'ad-container';
+                          late.id = 'late-dynamic-ad';
+                          late.textContent = '延迟注入广告';
+                          document.body.appendChild(late);
+                        }, 180);
+                        </script>
+                        </body></html>
+                        """,
+                    "/native-dark-app" => """
+                        <!doctype html><html lang="zh-CN" data-theme="dark"><head><meta charset="utf-8">
+                        <meta name="color-scheme" content="dark"><title>Native Dark Web App</title>
+                        <style>body{margin:0;padding:32px;background:#0d1117;color:#e6edf3;font:16px system-ui;}</style>
+                        </head><body><h1>GitHub-Style Native Dark App</h1><p>This app is already dark and must NOT be double-inverted.</p></body></html>
+                        """,
+                    "/light-photo-page" => """
+                        <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Light Photo Page</title>
+                        <style>body{margin:0;padding:32px;background:#ffffff;color:#111827;font:16px system-ui;}.row{display:flex;gap:16px;align-items:flex-start;margin-top:16px;}</style>
+                        </head><body><h1>Bright White Webpage</h1><p>This light page should turn sleek dark while preserving image, picture, photo-card, and canvas colors without double inversion.</p>
+                        <div class="row">
+                          <img id="plain-img" src="/image-wide" width="240" height="160">
+                          <picture id="pic-wrap"><img id="nested-img" src="/image-wide" width="240" height="160"></picture>
+                          <div id="bg-photo-card" class="photo" style="width:200px;height:140px;background-image:url('/image-wide');background-size:cover;padding:8px;"><img id="bg-child-img" src="/image-wide" width="64" height="44"></div>
+                          <canvas id="sample-canvas" width="120" height="80"></canvas>
+                        </div>
+                        <script>const ctx=document.getElementById('sample-canvas').getContext('2d');ctx.fillStyle='#087f69';ctx.fillRect(0,0,120,80);</script>
+                        </body></html>
+                        """,
+                    "/pagead/js/adsbygoogle.js" => "window.realAdScriptLoaded = true;",
+                    "/ads/banner.png" => "fake-ad-banner",
+                    "/ad_iframe" => "<!doctype html><body>REAL AD IFRAME</body>",
+                    "/tracking/pixel" => "ok",
                     "/download" => "synthetic download check",
                     _ => "<!doctype html><title>HTTP fixture</title><h1>" + status + "</h1><a id='download' href='/download'>Download</a>" + (path == "/slowpage" ? "<img src='/slow-resource'>" : "")
                 };
                 byte[] body = path == "/tile" ? await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.png"), _lifetime.Token) : Encoding.UTF8.GetBytes(html);
                 if (path == "/tile") { await Task.Delay(40, _lifetime.Token); extra += "Cache-Control: max-age=600\r\n"; }
-                string type = path.StartsWith("/image-") ? "image/svg+xml" : path == "/tile" ? "image/png" : path == "/download" ? "application/octet-stream" : path == "/cached-script" ? "text/javascript" : "text/html; charset=utf-8";
+                string type = path.StartsWith("/image-") ? "image/svg+xml" : path == "/tile" ? "image/png" : path == "/download" ? "application/octet-stream" : path == "/cached-script" || path.EndsWith(".js", StringComparison.Ordinal) ? "text/javascript" : "text/html; charset=utf-8";
                 byte[] headers = Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nContent-Type: {type}\r\n{extra}Content-Length: {body.Length}\r\nConnection: close\r\n\r\n");
                 await stream.WriteAsync(headers, _lifetime.Token);
                 await stream.WriteAsync(body, _lifetime.Token);

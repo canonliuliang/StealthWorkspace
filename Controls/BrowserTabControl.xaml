@@ -143,9 +143,46 @@
 
                                         <!-- Panel Contents -->
                                         <Grid x:Name="PrivacyPanels" Grid.Row="2" MinHeight="280" MaxHeight="360">
-                                            <!-- Panel 1: Hardware & Sensor Firewall -->
+                                            <!-- Panel 1: Epic Ad Blocker & Hardware/Sensor Firewall -->
                                             <ScrollViewer x:Name="PanelFirewall" Padding="14,12" Visibility="Visible" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                                 <StackPanel Spacing="10">
+                                                    <Border x:Name="AdBlockHubCard" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="10" Padding="12,10">
+                                                        <StackPanel Spacing="8">
+                                                            <Grid ColumnSpacing="8">
+                                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                                <StackPanel Spacing="1" VerticalAlignment="Center">
+                                                                    <TextBlock Text="史诗级广告拦截" FontWeight="SemiBold" FontSize="13.5" />
+                                                                    <TextBlock x:Name="AdBlockHubSummaryText" Text="多引擎零延迟拦截广告与追踪" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                                                </StackPanel>
+                                                                <Border Grid.Column="1" Background="{ThemeResource StealthBrandSubtleBrush}" CornerRadius="5" Padding="6,2" VerticalAlignment="Center">
+                                                                    <TextBlock x:Name="AdBlockHubBadgeText" Text="已拦截 0" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}" />
+                                                                </Border>
+                                                                <ToggleSwitch x:Name="SiteAdBlockToggle" Grid.Column="2" Toggled="SiteAdBlockToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="44" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="在当前站点启用广告拦截" ToolTipService.ToolTip="关闭可在当前站点暂停拦截" />
+                                                            </Grid>
+                                                            <Grid ColumnSpacing="6">
+                                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                                <ComboBox x:Name="AdBlockLevelCombo" HorizontalAlignment="Stretch" SelectionChanged="AdBlockLevelCombo_SelectionChanged" AutomationProperties.Name="广告拦截强度">
+                                                                    <ComboBoxItem Content="标准拦截（推荐）" />
+                                                                    <ComboBoxItem Content="强力史诗拦截" />
+                                                                    <ComboBoxItem Content="已关闭" />
+                                                                </ComboBox>
+                                                                <Button x:Name="AdBlockPickerBtn" Grid.Column="1" Click="AdBlockPickerBtn_Click" Padding="8,5" ToolTipService.ToolTip="在网页上点选并永久屏蔽任意广告或浮层" AutomationProperties.Name="手动屏蔽元素">
+                                                                    <FontIcon Glyph="&#xEF3C;" FontSize="13" />
+                                                                </Button>
+                                                                <Button x:Name="AdBlockRulesBtn" Grid.Column="2" Content="规则…" Click="AdBlockRulesBtn_Click" Padding="9,5" FontSize="12" AutomationProperties.Name="自定义广告拦截规则与统计" />
+                                                            </Grid>
+                                                            <Border x:Name="AdBlockReloadHintBar" Visibility="Collapsed" Background="{ThemeResource StealthBrandSubtleBrush}" CornerRadius="6" Padding="8,5">
+                                                                <Grid ColumnSpacing="8">
+                                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                                    <TextBlock Text="规则已调整，刷新页面以完整应用" FontSize="11.5" Foreground="{ThemeResource StealthBrandBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                                                    <Button Grid.Column="1" Content="刷新" Click="AdBlockReloadSite_Click" Padding="8,2" FontSize="11.5" CornerRadius="5" />
+                                                                </Grid>
+                                                            </Border>
+                                                            <Expander Header="本页拦截明细" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="8,4">
+                                                                <StackPanel x:Name="AdBlockBlockedDomainsList" Spacing="4" />
+                                                            </Expander>
+                                                        </StackPanel>
+                                                    </Border>
                                                     <StackPanel Spacing="6">
                                                         <ComboBox x:Name="PermissionScope" AutomationProperties.Name="权限适用范围" HorizontalAlignment="Stretch"
                                                                   SelectionChanged="PermissionScope_SelectionChanged">
@@ -419,11 +456,72 @@
                                 <Thickness x:Key="TextControlBorderThemeThicknessFocused">0</Thickness>
                             </AutoSuggestBox.Resources>
                         </AutoSuggestBox>
-                        <Button Grid.Column="2" AutomationProperties.AutomationId="OpenAddress" AutomationProperties.Name="转到输入的地址"
-                                ToolTipService.ToolTip="转到输入的地址 (Enter)" Click="OpenAddress_Click"
-                                Style="{ThemeResource SubtleButtonStyle}" Width="28" Height="28" Padding="0" Opacity="0.72">
-                            <FontIcon Glyph="&#xE751;" FontSize="{StaticResource AuxiliaryIconSize}"/>
-                        </Button>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                            <Button x:Name="ReaderModeBtn" Click="ReaderModeBtn_Click" Visibility="Collapsed"
+                                    Style="{ThemeResource SubtleButtonStyle}" Width="28" Height="28" Padding="0"
+                                    AutomationProperties.Name="阅读模式" ToolTipService.ToolTip="阅读模式 (F9)">
+                                <FontIcon x:Name="ReaderModeIcon" Glyph="&#xE736;" FontSize="{StaticResource AuxiliaryIconSize}" />
+                            </Button>
+                            <Button x:Name="WebDarkBtn" Visibility="Collapsed"
+                                    Style="{ThemeResource SubtleButtonStyle}" Width="28" Height="28" Padding="0"
+                                    AutomationProperties.Name="网页暗色适配" ToolTipService.ToolTip="网页暗色适配 (Ctrl+Shift+D)">
+                                <FontIcon x:Name="WebDarkIcon" Glyph="&#xE708;" FontSize="{StaticResource AuxiliaryIconSize}" />
+                                <Button.Flyout>
+                                    <Flyout x:Name="WebDarkFlyout" Placement="BottomEdgeAlignedRight" Opening="WebDarkFlyout_Opening">
+                                        <Flyout.FlyoutPresenterStyle>
+                                            <Style TargetType="FlyoutPresenter">
+                                                <Setter Property="Padding" Value="0" />
+                                                <Setter Property="MinWidth" Value="312" />
+                                                <Setter Property="MaxWidth" Value="312" />
+                                                <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
+                                                <Setter Property="BorderThickness" Value="1" />
+                                                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                                                <Setter Property="Background" Value="{ThemeResource StealthSurfaceBrush}" />
+                                                <Setter Property="IsDefaultShadowEnabled" Value="True" />
+                                                <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+                                            </Style>
+                                        </Flyout.FlyoutPresenterStyle>
+                                        <StackPanel x:Name="WebDarkFlyoutContent" x:Load="False" Width="312" Padding="16" Spacing="10" Background="{ThemeResource StealthSurfaceBrush}">
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                <TextBlock Text="网页强力暗色适配" FontWeight="SemiBold" FontSize="14.5" VerticalAlignment="Center" />
+                                                <Border Grid.Column="1" Background="{ThemeResource StealthBrandSubtleBrush}" CornerRadius="5" Padding="7,2" VerticalAlignment="Center">
+                                                    <TextBlock x:Name="WebDarkStatusBadgeText" Text="未启用" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}" />
+                                                </Border>
+                                            </Grid>
+                                            <ComboBox x:Name="WebDarkGlobalPolicyCombo" Header="全局暗色策略" HorizontalAlignment="Stretch" SelectionChanged="WebDarkOption_Changed">
+                                                <ComboBoxItem Content="跟随应用深色主题自动开启" />
+                                                <ComboBoxItem Content="始终对网页开启" />
+                                                <ComboBoxItem Content="关闭网页暗色适配" />
+                                            </ComboBox>
+                                            <ComboBox x:Name="WebDarkSiteScopeCombo" Header="当前网站规则" HorizontalAlignment="Stretch" SelectionChanged="WebDarkOption_Changed">
+                                                <ComboBoxItem Content="智能检测（原生暗色网页自动避让）" />
+                                                <ComboBoxItem Content="强制对此网站启用暗色" />
+                                                <ComboBoxItem Content="此网站保持原色（排除）" />
+                                            </ComboBox>
+                                            <ComboBox x:Name="WebDarkStyleCombo" Header="渲染风格" HorizontalAlignment="Stretch" SelectionChanged="WebDarkOption_Changed">
+                                                <ComboBoxItem Content="智能暗色（高还原 + 保护图片视频）" />
+                                                <ComboBoxItem Content="护眼暖暗（低蓝光柔和对比度）" />
+                                            </ComboBox>
+                                            <StackPanel Spacing="4">
+                                                <Grid><TextBlock Text="亮度" FontSize="12" /><TextBlock x:Name="WebDarkBrightnessVal" Text="96%" FontSize="12" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /></Grid>
+                                                <Slider x:Name="WebDarkBrightnessSlider" Minimum="70" Maximum="115" Value="96" StepFrequency="2" ValueChanged="WebDarkOption_Changed" />
+                                                <Grid><TextBlock Text="对比度" FontSize="12" /><TextBlock x:Name="WebDarkContrastVal" Text="100%" FontSize="12" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /></Grid>
+                                                <Slider x:Name="WebDarkContrastSlider" Minimum="80" Maximum="125" Value="100" StepFrequency="2" ValueChanged="WebDarkOption_Changed" />
+                                                <Grid><TextBlock Text="暖色护眼" FontSize="12" /><TextBlock x:Name="WebDarkWarmthVal" Text="0%" FontSize="12" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /></Grid>
+                                                <Slider x:Name="WebDarkWarmthSlider" Minimum="0" Maximum="40" Value="0" StepFrequency="2" ValueChanged="WebDarkOption_Changed" />
+                                            </StackPanel>
+                                            <Button Content="恢复默认视觉参数" Click="WebDarkReset_Click" HorizontalAlignment="Stretch" Style="{ThemeResource SubtleButtonStyle}" FontSize="12" />
+                                        </StackPanel>
+                                    </Flyout>
+                                </Button.Flyout>
+                            </Button>
+                            <Button AutomationProperties.AutomationId="OpenAddress" AutomationProperties.Name="转到输入的地址"
+                                    ToolTipService.ToolTip="转到输入的地址 (Enter)" Click="OpenAddress_Click"
+                                    Style="{ThemeResource SubtleButtonStyle}" Width="28" Height="28" Padding="0" Opacity="0.72">
+                                <FontIcon Glyph="&#xE751;" FontSize="{StaticResource AuxiliaryIconSize}"/>
+                            </Button>
+                        </StackPanel>
                     </Grid>
                 </Border>
 
@@ -478,6 +576,19 @@
                                             <TextBlock Text="页内查找" /><TextBlock Grid.Column="1" Text="Ctrl+F" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                         </Grid>
                                     </Button>
+                                    <Button x:Name="ReaderMenuButton" AutomationProperties.Name="阅读模式" Click="ReaderModeBtn_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Style="{ThemeResource SubtleButtonStyle}">
+                                        <Grid ColumnSpacing="18">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="沉浸阅读模式" /><TextBlock Grid.Column="1" Text="F9" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </Grid>
+                                    </Button>
+                                    <Button x:Name="WebDarkMenuButton" AutomationProperties.Name="切换当前站点网页暗色" Click="MenuWebDark_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Style="{ThemeResource SubtleButtonStyle}">
+                                        <Grid ColumnSpacing="18">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="网页暗色适配" /><TextBlock Grid.Column="1" Text="Ctrl+Shift+D" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </Grid>
+                                    </Button>
+                                    <Button x:Name="ElementPickerMenuButton" Content="手动屏蔽页面元素" Click="MenuElementPicker_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Style="{ThemeResource SubtleButtonStyle}" />
                                     <Button x:Name="PageImagesBtn" Content="查看网页图片" Click="PageImages_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Style="{ThemeResource SubtleButtonStyle}" />
                                     <Button x:Name="PageVideosBtn" Content="下载网页视频" Click="PageVideos_Click" ToolTipService.ToolTip="选择本页的视频文件并加密保存到媒体库。" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Style="{ThemeResource SubtleButtonStyle}" />
                                     <Button x:Name="CopyCleanLinkBtn" Content="复制净化链接" Click="CopyCleanLink_Click" AutomationProperties.HelpText="仅移除已知跟踪参数，保留网页地址和其他参数" ToolTipService.ToolTip="仅移除已知跟踪参数，保留其他参数" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Style="{ThemeResource SubtleButtonStyle}" />

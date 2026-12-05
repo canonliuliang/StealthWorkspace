@@ -1063,6 +1063,7 @@ public sealed partial class BrowserTabControl : UserControl
             core.HistoryChanged += CoreWebView2_HistoryChanged;
             core.SourceChanged += CoreWebView2_SourceChanged;
             core.DOMContentLoaded += CoreWebView2_DOMContentLoaded;
+            AttachWebEnhancements(core);
         }
         catch (Exception ex)
         {
@@ -1107,6 +1108,7 @@ public sealed partial class BrowserTabControl : UserControl
             core.HistoryChanged -= CoreWebView2_HistoryChanged;
             core.SourceChanged -= CoreWebView2_SourceChanged;
             core.DOMContentLoaded -= CoreWebView2_DOMContentLoaded;
+            DetachWebEnhancements(core);
         }
         catch (Exception ex)
         {
@@ -1415,8 +1417,7 @@ public sealed partial class BrowserTabControl : UserControl
     {
         if (_isDisposed || _retainedForDownloads) return;
         _blockedCounter++;
-        UiMotion.SetVisible(ShieldBlockedBadge, true, MotionCue.Fade);
-        ShieldBlockedCountText.Text = _blockedCounter.ToString(CultureInfo.InvariantCulture);
+        UpdateShieldBadgeCount();
         SetHubStatus($"此标签页已阻止 {_blockedCounter} 次权限请求（{DescribePermissionKind(kind)}）");
     }
 
@@ -1563,6 +1564,10 @@ public sealed partial class BrowserTabControl : UserControl
             LoadPermissionSettings();
             UpdateBookmarkStarState();
             RefreshBookmarkBar();
+            RefreshAdBlockShieldUi();
+            RefreshWebDarkToolbarIcon();
+            if (_hookedCore is { } activeCore && _documentReady)
+                _ = ApplyWebDarkToPageAsync(activeCore);
             return;
         }
 
@@ -1572,6 +1577,10 @@ public sealed partial class BrowserTabControl : UserControl
             LoadPermissionSettings();
             UpdateBookmarkStarState();
             RefreshBookmarkBar();
+            RefreshAdBlockShieldUi();
+            RefreshWebDarkToolbarIcon();
+            if (_hookedCore is { } activeCore && _documentReady)
+                _ = ApplyWebDarkToPageAsync(activeCore);
         });
     }
 
@@ -1842,6 +1851,21 @@ public sealed partial class BrowserTabControl : UserControl
             ToggleBookmarkFromShortcut();
             e.Handled = true;
         }
+        else if (isCtrl && shift && !isAlt && e.Key == VirtualKey.D)
+        {
+            _ = ToggleSiteForceDarkShortcutAsync();
+            e.Handled = true;
+        }
+        else if (!isCtrl && !isAlt && !shift && e.Key == VirtualKey.F9)
+        {
+            _ = ToggleReaderModeAsync();
+            e.Handled = true;
+        }
+        else if (e.Key == VirtualKey.Escape && _readerModeActive)
+        {
+            _ = ToggleReaderModeAsync();
+            e.Handled = true;
+        }
         else if (e.Key == VirtualKey.Escape && FindBar.Visibility == Visibility.Visible)
         {
             CloseFindBar();
@@ -2002,6 +2026,7 @@ public sealed partial class BrowserTabControl : UserControl
         DefaultProtectionText.Text = _workspace?.Temporary == true ? "临时空间 · 退出后清除登录和记录" : "主空间 · 退出后清记录，保留登录";
         PermissionScope.SelectedIndex = CurrentSiteScope.IsEnabled ? 0 : 1;
         LoadPermissionSettings();
+        RefreshAdBlockShieldUi();
         FlyoutDomainText.Text = DescribeHost(currentUrl);
         SessionStateText.Text = Uri.TryCreate(currentUrl, UriKind.Absolute, out var site) && site.Scheme is "http" or "https"
             ? site.Scheme == "https" ? "连接已加密" : "连接未加密"
@@ -2376,7 +2401,8 @@ public sealed partial class BrowserTabControl : UserControl
         bool start = StartSurface.Visibility == Visibility.Visible;
         bool webPage = !start && _documentReady && _hookedCore != null;
         PageActionsHint.Visibility = webPage ? Visibility.Collapsed : Visibility.Visible;
-        FindMenuButton.IsEnabled = PageImagesBtn.IsEnabled = PageVideosBtn.IsEnabled = HardReloadMenuButton.IsEnabled = AudioMuteBtn.IsEnabled = webPage;
+        FindMenuButton.IsEnabled = ReaderMenuButton.IsEnabled = WebDarkMenuButton.IsEnabled = ElementPickerMenuButton.IsEnabled =
+            PageImagesBtn.IsEnabled = PageVideosBtn.IsEnabled = HardReloadMenuButton.IsEnabled = AudioMuteBtn.IsEnabled = webPage;
         bool transferable = webPage && TryCreateWebUri(_hookedCore!.Source, out var page) && string.IsNullOrEmpty(page?.UserInfo);
         OpenInEdgeBtn.IsEnabled = BrowserDownloadPath.IsCurrentWorkspace(_workspace);
         CopyCleanLinkBtn.IsEnabled = transferable;
@@ -2501,6 +2527,7 @@ public sealed partial class BrowserTabControl : UserControl
             _historyRecorded = true;
         }
         BrowserProgressBar.Visibility = Visibility.Collapsed;
+        OnEnhancementDocumentReady(sender);
         NavigationVisualChanged?.Invoke();
         // A document can be usable while an ad/image stalls the load event for
         // minutes. Let a hidden, inactive tab idle after DOM readiness; the
@@ -2613,6 +2640,14 @@ public sealed partial class BrowserTabControl : UserControl
         {
             SetHubStatus("仅支持 http/https 地址");
             return;
+        }
+
+        if (Services.BrowserAdBlock.AdBlockEngine.Instance.TryCleanTrackingUrl(uri.AbsoluteUri, out string cleanedNav, out int removedParams) &&
+            removedParams > 0 && TryCreateWebUri(cleanedNav, out Uri? cleanUri) && cleanUri != null)
+        {
+            uri = cleanUri;
+            _lastTrackingCleanedUrl = cleanedNav;
+            SetHubStatus($"已自动移除网址中的 {removedParams} 个跟踪参数");
         }
 
         // A deferred blank-tab focus request must not steal keyboard input after
@@ -2776,6 +2811,8 @@ public sealed partial class BrowserTabControl : UserControl
     {
         if (_isDisposed || !(string.Equals(args.Uri, "about:blank", StringComparison.OrdinalIgnoreCase) || TryCreateWebUri(args.Uri, out _)))
         { args.Cancel = true; return; }
+        if (TryInterceptTrackingNavigation(args)) return;
+        OnEnhancementNavigationStarting();
         _pointerPopupTarget = null;
         InvalidateResourceDocument();
         _imageDocumentId = args.NavigationId;
@@ -2916,6 +2953,7 @@ public sealed partial class BrowserTabControl : UserControl
         if (_historyRecorded) BrowserSessionHistory.UpdateTitle(title, url);
         else AddSessionHistory(title, url);
         UpdateBookmarkStarState();
+        if (core != null) OnEnhancementDocumentReady(core);
         if (core != null && _favicon == null) CoreWebView2_FaviconChanged(core, EventArgs.Empty);
 
     }

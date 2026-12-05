@@ -644,6 +644,8 @@ public static class SelfTest
             catch (Exception ex) { Report(false, "CloudSync regression", ex.ToString()); }
             try { await AppUpdateSelfTest.RunAsync(testRoot, Report); }
             catch (Exception ex) { Report(false, "AppUpdate regression", ex.ToString()); }
+            try { await BrowserAdBlock.BrowserEnhancementsSelfTest.RunAsync(Report); }
+            catch (Exception ex) { Report(false, "BrowserEnhancements regression", ex.ToString()); }
             await AppLog.FlushAsync(TimeSpan.FromSeconds(5));
             try { Directory.Delete(testRoot, recursive: true); } catch { }
         }

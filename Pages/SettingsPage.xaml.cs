@@ -104,6 +104,7 @@ public sealed partial class SettingsPage : Page
         };
 
         RefreshVaultSecuritySection();
+        LoadWebEnhancementSettings();
         SubscribeUpdateEvents();
         SubscribeCloudSyncEvents();
         RefreshAppUpdateUi();

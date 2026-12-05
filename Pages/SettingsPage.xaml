@@ -402,6 +402,77 @@
           </Border>
         </StackPanel>
       </Expander>
+      <!-- GROUP 4.5: 广告拦截、暗色适配与阅读模式 -->
+      <Expander x:Name="WebEnhancementSection" IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="广告拦截与阅读增强">
+        <Expander.Header>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xEA18;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+            <TextBlock Text="广告拦截、暗色适配与阅读模式" Style="{StaticResource StealthSectionTitleStyle}" />
+          </StackPanel>
+        </Expander.Header>
+        <StackPanel Spacing="0">
+          <!-- Card 1: Epic Ad Blocker -->
+          <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="4,8,4,14">
+            <StackPanel Spacing="10">
+              <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <StackPanel Spacing="3">
+                  <TextBlock Text="史诗级多引擎广告与追踪拦截" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                  <TextBlock x:Name="SettingsAdBlockStatsText" Text="内置 650+ 中英文广告追踪规则，支持网络拦截、反屏蔽绕过、页面元素净化与跟踪参数清理。" Style="{StaticResource StealthCaptionStyle}" />
+                </StackPanel>
+                <ToggleSwitch x:Name="SettingsAdBlockToggle" Grid.Column="1" Toggled="WebEnhancement_Changed" OnContent="开启" OffContent="关闭" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="开启史诗级广告拦截" />
+              </Grid>
+              <ComboBox x:Name="SettingsAdBlockLevelCombo" Header="拦截强度" MaxWidth="480" HorizontalAlignment="Stretch" SelectionChanged="WebEnhancement_Changed">
+                <ComboBoxItem Content="标准拦截（推荐 · 拦截广告、弹窗、挖矿与主流追踪，不破坏登录与播放）" />
+                <ComboBoxItem Content="强力史诗拦截（全面拦截遥测、信息流推广卡片与第三方追踪器）" />
+              </ComboBox>
+              <CheckBox x:Name="SettingsAdBlockCosmeticCheck" Content="净化页面广告占位与推广卡片" Checked="WebEnhancement_Changed" Unchecked="WebEnhancement_Changed" FontSize="13" />
+              <CheckBox x:Name="SettingsAdBlockAnnoyanceCheck" Content="屏蔽 Cookie 弹窗、浮层推广并自动恢复滚动" Checked="WebEnhancement_Changed" Unchecked="WebEnhancement_Changed" FontSize="13" />
+              <CheckBox x:Name="SettingsAdBlockCleanUrlCheck" Content="打开网页时自动净化跟踪参数（utm / fbclid / gclid / spm 等）" Checked="WebEnhancement_Changed" Unchecked="WebEnhancement_Changed" FontSize="13" />
+              <Button Content="管理自定义规则、白名单与拦截统计…" Click="OpenAdBlockRules_Click" HorizontalAlignment="Left" />
+            </StackPanel>
+          </Border>
+          <!-- Card 2: Smart Web Force Dark Mode -->
+          <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="4,14">
+            <StackPanel Spacing="10">
+              <StackPanel Spacing="3">
+                <TextBlock Text="网页强力暗色适配" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                <TextBlock Text="智能识别原生深色网站自动避让，将浅色网页转为舒适暗色并保护照片、视频与全屏画面原色。" Style="{StaticResource StealthCaptionStyle}" />
+              </StackPanel>
+              <ComboBox x:Name="SettingsWebDarkModeCombo" Header="全局生效方式" MaxWidth="480" HorizontalAlignment="Stretch" SelectionChanged="WebEnhancement_Changed">
+                <ComboBoxItem Content="跟随应用深色主题自动开启（推荐）" />
+                <ComboBoxItem Content="始终对网页开启" />
+                <ComboBoxItem Content="关闭网页暗色适配" />
+              </ComboBox>
+              <ComboBox x:Name="SettingsWebDarkStyleCombo" Header="渲染风格" MaxWidth="480" HorizontalAlignment="Stretch" SelectionChanged="WebEnhancement_Changed">
+                <ComboBoxItem Content="智能暗色（高还原深邃配色）" />
+                <ComboBoxItem Content="护眼暖暗（低蓝光柔和对比度）" />
+              </ComboBox>
+            </StackPanel>
+          </Border>
+          <!-- Card 3: Immersive Reader Mode -->
+          <Border Padding="4,14,4,8">
+            <StackPanel Spacing="10">
+              <StackPanel Spacing="3">
+                <TextBlock Text="沉浸式阅读模式（F9）" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                <TextBlock Text="智能提取中英文文章正文、高清配图与目录大纲，在独立排版视图中享受无干扰阅读。" Style="{StaticResource StealthCaptionStyle}" />
+              </StackPanel>
+              <ComboBox x:Name="SettingsReaderThemeCombo" Header="默认阅读配色" MaxWidth="480" HorizontalAlignment="Stretch" SelectionChanged="WebEnhancement_Changed">
+                <ComboBoxItem Content="跟随应用主题" />
+                <ComboBoxItem Content="暗夜深邃" />
+                <ComboBoxItem Content="柔墨暗灰" />
+                <ComboBoxItem Content="护眼米黄" />
+                <ComboBoxItem Content="纯净纸白" />
+              </ComboBox>
+              <ComboBox x:Name="SettingsReaderFontCombo" Header="默认阅读字体" MaxWidth="480" HorizontalAlignment="Stretch" SelectionChanged="WebEnhancement_Changed">
+                <ComboBoxItem Content="系统无衬线（清晰现代）" />
+                <ComboBoxItem Content="优雅衬线（纸书质感）" />
+                <ComboBoxItem Content="等宽字体（技术文档）" />
+              </ComboBox>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Expander>
       <!-- GROUP 5: 系统反取证与痕迹清理偏好 -->
       <Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="活动记录与清理">
         <Expander.Header>

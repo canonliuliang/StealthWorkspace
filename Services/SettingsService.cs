@@ -69,6 +69,9 @@ public class AppSettingsData
     {
         var copy = (AppSettingsData)MemberwiseClone();
         copy.Bookmarks = bookmarks;
+        copy.AdBlockAllowlistHosts = AdBlockAllowlistHosts != null ? [.. AdBlockAllowlistHosts] : [];
+        copy.WebDarkExcludedHosts = WebDarkExcludedHosts != null ? [.. WebDarkExcludedHosts] : [];
+        copy.WebDarkForcedHosts = WebDarkForcedHosts != null ? [.. WebDarkForcedHosts] : [];
         return copy;
     }
 
@@ -82,6 +85,35 @@ public class AppSettingsData
 
     // App Updates
     public bool AutoCheckUpdates { get; set; } = true;
+
+    // Epic Ad Blocker
+    public bool AdBlockEnabled { get; set; } = true;
+    public string AdBlockLevel { get; set; } = "Standard"; // Off, Standard, Aggressive
+    public bool AdBlockCosmeticEnabled { get; set; } = true;
+    public bool AdBlockAnnoyancesEnabled { get; set; } = true;
+    public bool AdBlockCleanTrackingUrls { get; set; } = true;
+    public List<string> AdBlockAllowlistHosts { get; set; } = [];
+    public string AdBlockCustomRules { get; set; } = string.Empty;
+    public long TotalAdsBlocked { get; set; }
+    public long TotalTrackersBlocked { get; set; }
+    public long TotalCosmeticHidden { get; set; }
+    public long TotalBytesSavedEstimate { get; set; }
+
+    // Web Force Dark Mode
+    public string WebDarkMode { get; set; } = "FollowAppDark"; // Off, FollowAppDark, Always
+    public string WebDarkStyle { get; set; } = "Smart"; // Smart, Warm
+    public int WebDarkBrightness { get; set; } = 96; // 70..115
+    public int WebDarkContrast { get; set; } = 100; // 80..125
+    public int WebDarkWarmth { get; set; } = 0; // 0..40
+    public List<string> WebDarkExcludedHosts { get; set; } = [];
+    public List<string> WebDarkForcedHosts { get; set; } = [];
+
+    // Immersive Reader Mode
+    public string ReaderTheme { get; set; } = "Auto"; // Auto, Dark, Light, Sepia, Dim
+    public string ReaderFontFamily { get; set; } = "Sans"; // Sans, Serif, Mono
+    public int ReaderFontSize { get; set; } = 18; // 14..28
+    public double ReaderLineHeight { get; set; } = 1.8; // 1.55..2.15
+    public int ReaderMaxWidth { get; set; } = 760; // 600..960
 }
 
 /// <summary>
@@ -519,6 +551,62 @@ public partial class SettingsService
 
         d.BossKeyAction = Math.Clamp(d.BossKeyAction, 0, 2);
         d.CamouflageIndex = Math.Clamp(d.CamouflageIndex, 0, 3);
+
+        // Normalize AdBlock, Force Dark Mode & Reader Mode settings
+        d.AdBlockLevel = d.AdBlockLevel switch
+        {
+            "Off" or "Standard" or "Aggressive" => d.AdBlockLevel,
+            _ => "Standard"
+        };
+        d.AdBlockAllowlistHosts = NormalizeHostList(d.AdBlockAllowlistHosts);
+        d.AdBlockCustomRules ??= string.Empty;
+        if (d.TotalAdsBlocked < 0) d.TotalAdsBlocked = 0;
+        if (d.TotalTrackersBlocked < 0) d.TotalTrackersBlocked = 0;
+        if (d.TotalCosmeticHidden < 0) d.TotalCosmeticHidden = 0;
+        if (d.TotalBytesSavedEstimate < 0) d.TotalBytesSavedEstimate = 0;
+
+        d.WebDarkMode = d.WebDarkMode switch
+        {
+            "Off" or "FollowAppDark" or "Always" => d.WebDarkMode,
+            _ => "FollowAppDark"
+        };
+        d.WebDarkStyle = d.WebDarkStyle switch
+        {
+            "Smart" or "Warm" => d.WebDarkStyle,
+            _ => "Smart"
+        };
+        d.WebDarkBrightness = Math.Clamp(d.WebDarkBrightness, 70, 115);
+        d.WebDarkContrast = Math.Clamp(d.WebDarkContrast, 80, 125);
+        d.WebDarkWarmth = Math.Clamp(d.WebDarkWarmth, 0, 40);
+        d.WebDarkExcludedHosts = NormalizeHostList(d.WebDarkExcludedHosts);
+        d.WebDarkForcedHosts = NormalizeHostList(d.WebDarkForcedHosts);
+
+        d.ReaderTheme = d.ReaderTheme switch
+        {
+            "Auto" or "Dark" or "Light" or "Sepia" or "Dim" => d.ReaderTheme,
+            _ => "Auto"
+        };
+        d.ReaderFontFamily = d.ReaderFontFamily switch
+        {
+            "Sans" or "Serif" or "Mono" => d.ReaderFontFamily,
+            _ => "Sans"
+        };
+        d.ReaderFontSize = Math.Clamp(d.ReaderFontSize, 14, 28);
+        d.ReaderLineHeight = Math.Clamp(d.ReaderLineHeight, 1.4, 2.2);
+        d.ReaderMaxWidth = Math.Clamp(d.ReaderMaxWidth, 580, 980);
+    }
+
+    private static List<string> NormalizeHostList(List<string>? hosts)
+    {
+        if (hosts == null || hosts.Count == 0) return [];
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var clean = new List<string>(hosts.Count);
+        foreach (string h in hosts)
+        {
+            string? norm = BrowserAdBlock.AdBlockEngine.NormalizeHost(h);
+            if (norm != null && seen.Add(norm)) clean.Add(norm);
+        }
+        return clean;
     }
 
     private void NotifySettingsChanged()

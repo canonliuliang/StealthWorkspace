@@ -128,7 +128,8 @@ internal sealed class BrowserWindow : Window
         _retiring = true;
         _hiddenForCover = false;
         AppWindow.Hide();
-        AppWindow.IsShownInSwitchers = false;
+        try { AppWindow.IsShownInSwitchers = false; }
+        catch (NotImplementedException) { }
         WorkspaceNativeDialogs.DismissOwned(_handle);
         WorkspaceDialogs.DismissRoot(_root);
         Page.RetireDetachedTabs();
@@ -211,7 +212,8 @@ internal sealed class BrowserWindow : Window
         _closing = true;
         _ready.TrySetResult(null);
         AppWindow.Hide();
-        AppWindow.IsShownInSwitchers = false;
+        try { AppWindow.IsShownInSwitchers = false; }
+        catch (NotImplementedException) { }
         WorkspaceNativeDialogs.DismissOwned(_handle);
         WorkspaceDialogs.DismissRoot(_root);
         // Let a global lock revoke keys and let the native Closing event return.
