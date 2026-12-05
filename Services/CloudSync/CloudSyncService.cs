@@ -10,10 +10,6 @@ namespace StealthWorkspace.Services.CloudSync;
 
 public sealed class CloudSyncService
 {
-    private const string ManifestKey = "sync-v1/manifest.sealed";
-    private const string CatalogKey = "sync-v1/catalog.sealed";
-    private const string BlobPrefix = "sync-v1/blobs/";
-
     private static readonly Lazy<CloudSyncService> Shared = new(() => new CloudSyncService(VaultService.Instance, SettingsService.Instance));
     public static CloudSyncService Instance => Shared.Value;
 
@@ -21,6 +17,9 @@ public sealed class CloudSyncService
     private readonly SettingsService? _settings;
     private readonly CloudSyncProfileStore _store;
     private readonly SemaphoreSlim _syncLock = new(1, 1);
+    private readonly object _debounceGate = new();
+    private CancellationTokenSource? _autoSyncDebounce;
+    private CancellationTokenSource? _activeAutoSyncCts;
 
     public event Action? StateChanged;
     public bool IsSyncing => _syncLock.CurrentCount == 0;
@@ -30,6 +29,7 @@ public sealed class CloudSyncService
         _vault = vault ?? throw new ArgumentNullException(nameof(vault));
         _settings = settings;
         _store = new CloudSyncProfileStore(dataRootOverride ?? vault.GetVaultRootPath());
+        _vault.Locked += CancelAutoSync;
     }
 
     public (CloudSyncConfig Config, CloudSyncState State) LoadProfile()
@@ -38,40 +38,295 @@ public sealed class CloudSyncService
         return (profile.Config.Clone(), profile.State);
     }
 
-    public void SaveConfig(CloudSyncConfig config)
+    public void UpdatePreferences(bool autoSync, bool syncMediaVault)
     {
-        ArgumentNullException.ThrowIfNull(config);
         var current = _store.Load();
-        current.Config = config.Clone();
+        current.Config.AutoSync = autoSync;
+        current.Config.SyncMediaVault = syncMediaVault;
         _store.Save(current);
         StateChanged?.Invoke();
     }
 
-    public void ClearConfig()
+    public void CancelAutoSync()
     {
-        _store.Clear();
-        StateChanged?.Invoke();
-    }
-
-    public string ExportPairingCode()
-    {
-        var profile = _store.Load();
-        return CloudSyncCrypto.CreatePairingCode(profile.Config);
-    }
-
-    public async Task TestConnectionAsync(CloudSyncConfig config, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(config);
-        if (string.IsNullOrWhiteSpace(config.SyncPassword) || config.SyncPassword.Length < CloudSyncCrypto.MinimumPasswordLength)
-            throw new ArgumentException($"同步加密口令至少需要 {CloudSyncCrypto.MinimumPasswordLength} 个字符。");
-        using ICloudSyncBackend backend = CloudSyncBackendFactory.Create(config);
-        await backend.TestConnectionAsync(ct);
-
-        byte[]? manifestFrame = await backend.GetBytesAsync(ManifestKey, ct);
-        if (manifestFrame != null)
+        lock (_debounceGate)
         {
-            // Verify passphrase against existing remote manifest so typos are caught immediately!
-            _ = CloudSyncCrypto.OpenManifest(manifestFrame, config.SyncPassword);
+            _autoSyncDebounce?.Cancel();
+            _autoSyncDebounce?.Dispose();
+            _autoSyncDebounce = null;
+            _activeAutoSyncCts?.Cancel();
+        }
+    }
+
+    /// <summary>
+    /// Debounced background full two-way sync triggered automatically when bookmarks, website groups,
+    /// or media vault items change while the real vault is unlocked.
+    /// </summary>
+    public void ScheduleAutoSync(int delayMs = 4000)
+    {
+        if (SmokeTest.Enabled || !_vault.IsUnlocked || _vault.IsDecoyMode) return;
+        var (cfg, _) = LoadProfile();
+        if (!cfg.IsSignedIn || !cfg.AutoSync) return;
+
+        CancellationTokenSource cts;
+        lock (_debounceGate)
+        {
+            _autoSyncDebounce?.Cancel();
+            _autoSyncDebounce?.Dispose();
+            cts = _autoSyncDebounce = new CancellationTokenSource();
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (delayMs > 0) await Task.Delay(delayMs, cts.Token);
+                if (cts.IsCancellationRequested || !_vault.IsUnlocked || _vault.IsDecoyMode) return;
+                lock (_debounceGate)
+                {
+                    _activeAutoSyncCts?.Dispose();
+                    _activeAutoSyncCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+                }
+                await SyncAsync(CloudSyncMode.SmartMerge, null, _activeAutoSyncCts.Token);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"后台自动云同步未完成（{ex.GetType().Name}）：{ex.Message}");
+            }
+        });
+    }
+
+    /// <summary>
+    /// Registers a new Stealth Cloud account using the currently unlocked real vault's master key
+    /// (zero-knowledge: server only receives derived AuthHash and public KDF salt) and performs initial sync.
+    /// </summary>
+    public async Task<CloudSyncResult> RegisterAndSyncAsync(
+        string email,
+        string? serverUrl = null,
+        IProgress<CloudSyncProgress>? progress = null,
+        CancellationToken ct = default)
+    {
+        string normalizedEmail = ValidateEmail(email);
+        string effectiveUrl = string.IsNullOrWhiteSpace(serverUrl) ? CloudSyncConfig.DefaultServerUrl : serverUrl.Trim();
+        var (masterKey, realSaltHex, iterations) = _vault.CopyUnlockedCloudKeyMaterial();
+        try
+        {
+            progress?.Report(new CloudSyncProgress("正在派生零知识云端鉴权密钥…", 0.05));
+            string authHash = CloudSyncCrypto.DeriveAuthHashHex(masterKey, normalizedEmail);
+            var existingProfile = _store.Load();
+            string deviceId = string.IsNullOrWhiteSpace(existingProfile.Config.DeviceId) ? Guid.NewGuid().ToString("N") : existingProfile.Config.DeviceId;
+            string deviceName = string.IsNullOrWhiteSpace(existingProfile.Config.DeviceName) ? Environment.MachineName : existingProfile.Config.DeviceName;
+
+            using var api = new StealthCloudApiClient(effectiveUrl);
+            progress?.Report(new CloudSyncProgress("正在注册云端同步账号…", 0.12));
+            CloudAuthResult auth = await api.RegisterAsync(normalizedEmail, realSaltHex, iterations, authHash, deviceId, deviceName, ct);
+
+            var profile = new CloudSyncPersistedProfile
+            {
+                Config = new CloudSyncConfig
+                {
+                    ServerUrl = effectiveUrl,
+                    Email = auth.Email,
+                    UserId = auth.UserId,
+                    AccessToken = auth.AccessToken,
+                    TokenExpiresUtc = auth.ExpiresAtUtc,
+                    AutoSync = true,
+                    SyncMediaVault = true,
+                    DeviceId = deviceId,
+                    DeviceName = deviceName
+                },
+                State = new CloudSyncState()
+            };
+            _store.Save(profile);
+            StateChanged?.Invoke();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(masterKey);
+        }
+
+        return await SyncAsync(CloudSyncMode.SmartMerge, progress, ct);
+    }
+
+    /// <summary>
+    /// Signs into an existing Stealth Cloud account on an already-unlocked device with the same vault
+    /// and immediately runs smart two-way sync.
+    /// </summary>
+    public async Task<CloudSyncResult> LoginAndSyncAsync(
+        string email,
+        string? serverUrl = null,
+        IProgress<CloudSyncProgress>? progress = null,
+        CancellationToken ct = default)
+    {
+        string normalizedEmail = ValidateEmail(email);
+        string effectiveUrl = string.IsNullOrWhiteSpace(serverUrl) ? CloudSyncConfig.DefaultServerUrl : serverUrl.Trim();
+        var (masterKey, realSaltHex, _) = _vault.CopyUnlockedCloudKeyMaterial();
+        try
+        {
+            using var api = new StealthCloudApiClient(effectiveUrl);
+            progress?.Report(new CloudSyncProgress("正在校验云端账号密钥参数…", 0.05));
+            CloudKdfParams kdf = await api.GetKdfParamsAsync(normalizedEmail, ct);
+            if (!string.Equals(kdf.KdfSaltHex, realSaltHex, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    "该云端账号绑定的是另一套独立创建的保险箱。若要在此电脑直接恢复云端数据，请在新设备（空保险箱）的首次设置页点击「登录云端同步恢复」。");
+            }
+
+            string authHash = CloudSyncCrypto.DeriveAuthHashHex(masterKey, normalizedEmail);
+            var existingProfile = _store.Load();
+            string deviceId = string.IsNullOrWhiteSpace(existingProfile.Config.DeviceId) ? Guid.NewGuid().ToString("N") : existingProfile.Config.DeviceId;
+            string deviceName = string.IsNullOrWhiteSpace(existingProfile.Config.DeviceName) ? Environment.MachineName : existingProfile.Config.DeviceName;
+
+            progress?.Report(new CloudSyncProgress("正在登录云端同步账号…", 0.12));
+            CloudAuthResult auth = await api.LoginAsync(normalizedEmail, authHash, deviceId, deviceName, ct);
+
+            var profile = new CloudSyncPersistedProfile
+            {
+                Config = new CloudSyncConfig
+                {
+                    ServerUrl = effectiveUrl,
+                    Email = auth.Email,
+                    UserId = auth.UserId,
+                    AccessToken = auth.AccessToken,
+                    TokenExpiresUtc = auth.ExpiresAtUtc,
+                    AutoSync = true,
+                    SyncMediaVault = true,
+                    DeviceId = deviceId,
+                    DeviceName = deviceName
+                },
+                State = existingProfile.State
+            };
+            _store.Save(profile);
+            StateChanged?.Invoke();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(masterKey);
+        }
+
+        return await SyncAsync(CloudSyncMode.SmartMerge, progress, ct);
+    }
+
+    /// <summary>
+    /// Brand-new device restore: takes ONLY email + original vault master password,
+    /// authenticates via zero-knowledge HKDF AuthHash, downloads & verifies encrypted catalog + media,
+    /// and links this device's cloud sync session automatically.
+    /// </summary>
+    public async Task<CloudSyncResult> LoginAndRestoreNewDeviceAsync(
+        string email,
+        string masterPassword,
+        string? serverUrl = null,
+        IProgress<CloudSyncProgress>? progress = null,
+        CancellationToken ct = default)
+    {
+        string normalizedEmail = ValidateEmail(email);
+        if (string.IsNullOrEmpty(masterPassword))
+            throw new ArgumentException("请输入原保险箱主密码。");
+        string effectiveUrl = string.IsNullOrWhiteSpace(serverUrl) ? CloudSyncConfig.DefaultServerUrl : serverUrl.Trim();
+
+        if (!await _syncLock.WaitAsync(0, ct))
+            throw new InvalidOperationException("已有云端同步任务正在进行，请稍候。");
+
+        string? stageDir = null;
+        byte[]? masterKey = null;
+        byte[]? syncKey = null;
+        try
+        {
+            using var api = new StealthCloudApiClient(effectiveUrl);
+            progress?.Report(new CloudSyncProgress("正在连接 Stealth 云端获取加密参数…", 0.06));
+            CloudKdfParams kdf = await api.GetKdfParamsAsync(normalizedEmail, ct);
+
+            progress?.Report(new CloudSyncProgress("正在本机派生主密钥与零知识同步密钥…", 0.12));
+            byte[] saltBytes = Convert.FromHexString(kdf.KdfSaltHex);
+            masterKey = await Task.Run(() => CryptoService.DeriveKey(masterPassword, saltBytes, kdf.KdfIterations), ct);
+            string authHash = CloudSyncCrypto.DeriveAuthHashHex(masterKey, normalizedEmail);
+            syncKey = CloudSyncCrypto.DeriveSyncKey(masterKey, normalizedEmail);
+
+            string deviceId = Guid.NewGuid().ToString("N");
+            string deviceName = Environment.MachineName;
+            progress?.Report(new CloudSyncProgress("正在登录云端账号…", 0.18));
+            CloudAuthResult auth = await api.LoginAsync(normalizedEmail, authHash, deviceId, deviceName, ct);
+            api.SetAccessToken(auth.AccessToken);
+
+            progress?.Report(new CloudSyncProgress("正在拉取加密清单与保险箱目录…", 0.24));
+            byte[] manifestBytes = await api.GetManifestAsync(ct)
+                ?? throw new InvalidDataException("该账号下尚未同步任何保险箱数据，请先在旧设备完成一次同步。");
+            CloudSyncManifest manifest = CloudSyncCrypto.OpenManifest(manifestBytes, syncKey);
+            if (manifest.SchemaVersion != 1)
+                throw new InvalidDataException($"不支持的云端同步格式版本：{manifest.SchemaVersion}");
+
+            byte[] catalogBytes = await api.GetCatalogAsync(ct)
+                ?? throw new InvalidDataException("云端缺少加密目录文件。");
+            string actualCatSha = Convert.ToHexString(SHA256.HashData(catalogBytes));
+            if (!string.Equals(actualCatSha, manifest.CatalogSha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("云端加密目录完整性校验失败。");
+            VaultCatalog remoteCatalog = CloudSyncCrypto.OpenCatalog(catalogBytes, syncKey);
+
+            stageDir = Path.Combine(_vault.GetVaultRootPath(), ".cloud-restore-stage-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(stageDir);
+
+            long totalSize = Math.Max(1, manifest.Blobs.Sum(b => b.Length));
+            long doneSize = 0;
+            for (int i = 0; i < manifest.Blobs.Count; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                CloudSyncBlobEntry blob = manifest.Blobs[i];
+                progress?.Report(new CloudSyncProgress($"正在下载加密媒体 ({i + 1}/{manifest.Blobs.Count})…", 0.28 + 0.62 * doneSize / totalSize));
+                string path = Path.Combine(stageDir, blob.Name);
+                string sha = await api.DownloadBlobAsync(
+                    blob.Name, path, blob.Length,
+                    bytes =>
+                    {
+                        doneSize += bytes;
+                        progress?.Report(new CloudSyncProgress($"正在下载加密媒体 ({i + 1}/{manifest.Blobs.Count})…", 0.28 + 0.62 * Math.Min(1.0, (double)doneSize / totalSize)));
+                    }, ct);
+                if (!string.Equals(sha, blob.Sha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException($"云端加密媒体校验失败：{blob.Name}");
+            }
+
+            progress?.Report(new CloudSyncProgress("正在写入本地加密保险箱…", 0.94));
+            int restoredCount = await _vault.RestoreFromCloudSyncAsync(remoteCatalog, stageDir, manifest.Blobs, ct);
+
+            var profile = new CloudSyncPersistedProfile
+            {
+                Config = new CloudSyncConfig
+                {
+                    ServerUrl = effectiveUrl,
+                    Email = auth.Email,
+                    UserId = auth.UserId,
+                    AccessToken = auth.AccessToken,
+                    TokenExpiresUtc = auth.ExpiresAtUtc,
+                    AutoSync = true,
+                    SyncMediaVault = true,
+                    DeviceId = deviceId,
+                    DeviceName = deviceName
+                },
+                State = new CloudSyncState
+                {
+                    LastSyncedRevision = manifest.Revision,
+                    LastSyncedCatalogSha256 = ComputeCatalogFingerprint(remoteCatalog),
+                    LastSyncedUtc = DateTime.UtcNow,
+                    RemoteVaultIdentity = manifest.VaultIdentity,
+                    LastSummary = $"已从云端恢复（版本 #{manifest.Revision}，恢复 {restoredCount} 个加密媒体）。"
+                }
+            };
+            _store.Save(profile);
+            StateChanged?.Invoke();
+            progress?.Report(new CloudSyncProgress("恢复完成，正在进入工作区…", 1.0));
+
+            return new CloudSyncResult("restore", manifest.Revision, 0, restoredCount, 0, 0, doneSize, 0, restoredCount,
+                $"已从云端恢复保险箱（版本 #{manifest.Revision}，共 {restoredCount} 个加密媒体）。");
+        }
+        finally
+        {
+            if (masterKey != null) CryptographicOperations.ZeroMemory(masterKey);
+            if (syncKey != null) CryptographicOperations.ZeroMemory(syncKey);
+            if (!string.IsNullOrEmpty(stageDir) && Directory.Exists(stageDir))
+            {
+                try { Directory.Delete(stageDir, recursive: true); } catch { }
+            }
+            _syncLock.Release();
         }
     }
 
@@ -85,24 +340,39 @@ public sealed class CloudSyncService
 
         var persisted = _store.Load();
         CloudSyncConfig config = persisted.Config;
-        if (!config.IsConfigured)
-            throw new InvalidOperationException("尚未完成云端同步配置，请先填写存储信息与同步口令。");
+        if (!config.IsSignedIn)
+            throw new InvalidOperationException("尚未登录云端同步账号。");
 
         if (!await _syncLock.WaitAsync(0, ct))
             throw new InvalidOperationException("已有云端同步任务正在进行，请稍候。");
 
         string? downloadStage = null;
+        byte[]? masterKey = null;
+        byte[]? syncKey = null;
         try
         {
-            using ICloudSyncBackend backend = CloudSyncBackendFactory.Create(config);
-            progress?.Report(new CloudSyncProgress("正在连接云端并检查版本清单…", 0.05));
+            (masterKey, _, _) = _vault.CopyUnlockedCloudKeyMaterial();
+            syncKey = CloudSyncCrypto.DeriveSyncKey(masterKey, config.Email);
+
+            using var api = new StealthCloudApiClient(config.EffectiveServerUrl, config.AccessToken);
+            progress?.Report(new CloudSyncProgress("正在连接云端并检查同步版本…", 0.05));
 
             var localSnapshot = await _vault.CaptureCloudSyncSnapshotAsync(config.SyncMediaVault, ct);
             string prePullLocalFingerprint = ComputeCatalogFingerprint(localSnapshot.Catalog);
-            byte[]? remoteManifestBytes = await backend.GetBytesAsync(ManifestKey, ct);
-            CloudSyncManifest? remoteManifest = remoteManifestBytes == null
-                ? null
-                : CloudSyncCrypto.OpenManifest(remoteManifestBytes, config.SyncPassword);
+            byte[]? remoteManifestBytes = await api.GetManifestAsync(ct);
+            CloudSyncManifest? remoteManifest = null;
+            if (remoteManifestBytes != null)
+            {
+                try
+                {
+                    remoteManifest = CloudSyncCrypto.OpenManifest(remoteManifestBytes, syncKey);
+                }
+                catch (InvalidDataException) when (mode == CloudSyncMode.ForceUpload)
+                {
+                    // Expected right after master password rotation: old cloud manifest was sealed under the previous SyncKey.
+                    remoteManifest = null;
+                }
+            }
 
             if (remoteManifest != null && remoteManifest.SchemaVersion != 1)
                 throw new InvalidDataException($"不支持的云端同步格式版本：{remoteManifest.SchemaVersion}");
@@ -127,17 +397,16 @@ public sealed class CloudSyncService
                 if (remoteChanged)
                 {
                     progress?.Report(new CloudSyncProgress($"发现云端版本 #{remoteManifest.Revision}，正在下载加密目录…", 0.15));
-                    byte[] remoteCatalogBytes = await backend.GetBytesAsync(CatalogKey, ct)
+                    byte[] remoteCatalogBytes = await api.GetCatalogAsync(ct)
                         ?? throw new InvalidDataException("云端缺少加密目录文件，无法同步。");
                     string remoteCatHash = Convert.ToHexString(SHA256.HashData(remoteCatalogBytes));
                     if (!string.Equals(remoteCatHash, remoteManifest.CatalogSha256, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("云端加密目录校验失败，数据可能已损坏。");
 
-                    VaultCatalog remoteCatalog = CloudSyncCrypto.OpenCatalog(remoteCatalogBytes, config.SyncPassword);
+                    VaultCatalog remoteCatalog = CloudSyncCrypto.OpenCatalog(remoteCatalogBytes, syncKey);
                     if (!_vault.TryOpenRemoteCatalogForCurrentVault(remoteCatalog, out VaultConfig? remoteOpened, out string openError) || remoteOpened == null)
                         throw new InvalidOperationException(openError);
 
-                    // Download missing media blobs if syncing media
                     downloadStage = Path.Combine(localSnapshot.VaultRoot, ".cloud-pull-" + Guid.NewGuid().ToString("N"));
                     Directory.CreateDirectory(downloadStage);
 
@@ -162,8 +431,8 @@ public sealed class CloudSyncService
                         CloudSyncBlobEntry blob = toDownload[i];
                         progress?.Report(new CloudSyncProgress($"正在下载加密媒体 ({i + 1}/{toDownload.Count})…", 0.2 + 0.35 * doneDownSize / totalDownSize));
                         string stagePath = Path.Combine(downloadStage, blob.Name);
-                        string actualSha = await backend.DownloadFileAsync(
-                            BlobPrefix + blob.Name, stagePath, blob.Length,
+                        string actualSha = await api.DownloadBlobAsync(
+                            blob.Name, stagePath, blob.Length,
                             bytes =>
                             {
                                 doneDownSize += bytes;
@@ -171,14 +440,13 @@ public sealed class CloudSyncService
                             }, ct);
                         if (!string.Equals(actualSha, blob.Sha256, StringComparison.OrdinalIgnoreCase))
                             throw new InvalidDataException($"云端加密媒体校验失败：{blob.Name}");
-                        // Validate encrypted V1/V2 header before admitting into local vault
                         using (var fs = File.OpenRead(stagePath))
                             _ = CryptoService.ReadHeader(fs, fs.Length, ct);
                         downloadedBlobs++;
                         downloadedBytes += blob.Length;
                     }
 
-                    progress?.Report(new CloudSyncProgress("正在合并收藏夹与保险库目录…", 0.58));
+                    progress?.Report(new CloudSyncProgress("正在合并收藏夹、网站组与加密保险库…", 0.58));
                     var applied = await _vault.ApplyCloudSyncCatalogAsync(
                         localSnapshot.Epoch, remoteOpened, downloadStage, mode, config.SyncMediaVault && remoteManifest.IncludesMedia, ct);
                     finalCatalog = applied.PackedCatalog;
@@ -189,7 +457,7 @@ public sealed class CloudSyncService
                     if (mode == CloudSyncMode.ForceDownload)
                     {
                         persisted.State.LastSyncedRevision = remoteManifest.Revision;
-                        persisted.State.LastSyncedCatalogSha256 = remoteManifest.CatalogSha256;
+                        persisted.State.LastSyncedCatalogSha256 = ComputeCatalogFingerprint(finalCatalog);
                         persisted.State.LastSyncedUtc = DateTime.UtcNow;
                         persisted.State.RemoteVaultIdentity = remoteManifest.VaultIdentity;
                         string pullSummary = $"已从云端覆盖同步（版本 #{remoteManifest.Revision}，下载 {downloadedBlobs} 个媒体，当前 {totalBookmarks} 条收藏 / {totalMediaItems} 个媒体）。";
@@ -200,21 +468,19 @@ public sealed class CloudSyncService
                         return new CloudSyncResult("download", remoteManifest.Revision, 0, downloadedBlobs, 0, 0, downloadedBytes, totalBookmarks, totalMediaItems, pullSummary);
                     }
 
-                    // Re-capture local snapshot after merge so upload reflects merged state + any local-only items
                     localSnapshot = await _vault.CaptureCloudSyncSnapshotAsync(config.SyncMediaVault, ct);
                     finalCatalog = localSnapshot.Catalog;
                     totalBookmarks = localSnapshot.BookmarkCount;
                     totalMediaItems = localSnapshot.MediaCount;
 
-                    // Check whether local had independent changes or blobs not present on remote
                     bool hasLocalOnlyBlobs = config.SyncMediaVault &&
                         localSnapshot.Blobs.Any(b => !remoteManifest.Blobs.Any(rb => string.Equals(rb.Name, b.Name, StringComparison.OrdinalIgnoreCase) && string.Equals(rb.Sha256, b.Sha256, StringComparison.OrdinalIgnoreCase)));
-                    bool hasLocalBookmarkOrItemAdditions =
+                    bool hasLocalAdditions =
                         localSnapshot.BookmarkCount > remoteOpened.Bookmarks.Count ||
                         localSnapshot.MediaCount > (remoteOpened.Items.Count + remoteOpened.DecoyItems.Count);
                     bool localEditedSinceLastSync = persisted.State.LastSyncedRevision > 0 &&
                         !string.Equals(prePullLocalFingerprint, persisted.State.LastSyncedCatalogSha256, StringComparison.OrdinalIgnoreCase);
-                    needUpload = hasLocalOnlyBlobs || hasLocalBookmarkOrItemAdditions || localEditedSinceLastSync;
+                    needUpload = hasLocalOnlyBlobs || hasLocalAdditions || localEditedSinceLastSync;
 
                     if (!needUpload)
                     {
@@ -233,11 +499,9 @@ public sealed class CloudSyncService
                 }
                 else
                 {
-                    // Remote revision unchanged; check if local changed since last sync
-                    string currentFingerprint = ComputeCatalogFingerprint(localSnapshot.Catalog);
                     bool missingRemoteMedia = config.SyncMediaVault &&
                         localSnapshot.Blobs.Any(b => !remoteManifest.Blobs.Any(rb => string.Equals(rb.Name, b.Name, StringComparison.OrdinalIgnoreCase) && string.Equals(rb.Sha256, b.Sha256, StringComparison.OrdinalIgnoreCase)));
-                    if (string.Equals(currentFingerprint, persisted.State.LastSyncedCatalogSha256, StringComparison.OrdinalIgnoreCase) && !missingRemoteMedia)
+                    if (string.Equals(prePullLocalFingerprint, persisted.State.LastSyncedCatalogSha256, StringComparison.OrdinalIgnoreCase) && !missingRemoteMedia)
                     {
                         persisted.State.LastSyncedUtc = DateTime.UtcNow;
                         string upToDate = $"云端与本机已是最新一致（版本 #{remoteManifest.Revision}，共 {totalBookmarks} 条收藏 / {totalMediaItems} 个媒体）。";
@@ -257,8 +521,8 @@ public sealed class CloudSyncService
                 direction = remoteManifest == null ? "initial-upload" : "force-upload";
             }
 
-            // Step 2: Upload missing media blobs + sealed catalog + sealed manifest (commit last!)
-            long newRevision = (remoteManifest?.Revision ?? 0) + 1;
+            // Step 2: Upload missing media blobs + sealed catalog + sealed manifest
+            long newRevision = Math.Max(remoteManifest?.Revision ?? 0, persisted.State.LastSyncedRevision) + 1;
             string vaultIdentity = !string.IsNullOrWhiteSpace(remoteManifest?.VaultIdentity)
                 ? remoteManifest.VaultIdentity
                 : (!string.IsNullOrWhiteSpace(persisted.State.RemoteVaultIdentity)
@@ -285,8 +549,8 @@ public sealed class CloudSyncService
                 CloudSyncBlobEntry blob = toUpload[i];
                 string filePath = localSnapshot.BlobPaths[blob.Name];
                 progress?.Report(new CloudSyncProgress($"正在上传加密媒体 ({i + 1}/{toUpload.Count})…", 0.62 + 0.28 * doneUpSize / totalUpSize));
-                await backend.UploadFileAsync(
-                    BlobPrefix + blob.Name, filePath, blob.Sha256,
+                await api.UploadBlobAsync(
+                    blob.Name, filePath, blob.Sha256,
                     bytes =>
                     {
                         doneUpSize += bytes;
@@ -297,9 +561,9 @@ public sealed class CloudSyncService
             }
 
             progress?.Report(new CloudSyncProgress("正在加密并提交云端目录清单…", 0.93));
-            byte[] sealedCatalog = CloudSyncCrypto.SealCatalog(finalCatalog, config.SyncPassword);
+            byte[] sealedCatalog = CloudSyncCrypto.SealCatalog(finalCatalog, syncKey);
             string sealedCatalogSha = Convert.ToHexString(SHA256.HashData(sealedCatalog));
-            await backend.PutBytesAsync(CatalogKey, sealedCatalog, ct);
+            await api.PutCatalogAsync(sealedCatalog, ct);
 
             var finalBlobs = config.SyncMediaVault
                 ? localSnapshot.Blobs
@@ -316,10 +580,9 @@ public sealed class CloudSyncService
                 IncludesMedia: config.SyncMediaVault || (remoteManifest?.IncludesMedia ?? false),
                 Blobs: finalBlobs);
 
-            byte[] sealedManifest = CloudSyncCrypto.SealManifest(newManifest, config.SyncPassword);
-            await backend.PutBytesAsync(ManifestKey, sealedManifest, ct);
+            byte[] sealedManifest = CloudSyncCrypto.SealManifest(newManifest, syncKey);
+            await api.PutManifestAsync(sealedManifest, newRevision, ct);
 
-            // Best-effort cleanup of orphaned blobs on ForceUpload after new manifest is safely committed
             if (mode == CloudSyncMode.ForceUpload && config.SyncMediaVault && remoteManifest != null)
             {
                 var kept = finalBlobs.Select(b => b.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -328,12 +591,12 @@ public sealed class CloudSyncService
                     if (kept.Contains(oldBlob.Name)) continue;
                     try
                     {
-                        await backend.DeleteAsync(BlobPrefix + oldBlob.Name, ct);
+                        await api.DeleteBlobAsync(oldBlob.Name, ct);
                         deletedRemoteBlobs++;
                     }
                     catch (Exception ex)
                     {
-                        AppLog.Warn($"清理远端旧媒体块失败（{ex.GetType().Name}）");
+                        AppLog.Warn($"清理云端旧媒体块失败（{ex.GetType().Name}）");
                     }
                 }
             }
@@ -357,6 +620,8 @@ public sealed class CloudSyncService
         }
         finally
         {
+            if (masterKey != null) CryptographicOperations.ZeroMemory(masterKey);
+            if (syncKey != null) CryptographicOperations.ZeroMemory(syncKey);
             if (!string.IsNullOrEmpty(downloadStage) && Directory.Exists(downloadStage))
             {
                 try { Directory.Delete(downloadStage, recursive: true); } catch { }
@@ -365,103 +630,60 @@ public sealed class CloudSyncService
         }
     }
 
-    public async Task<CloudSyncResult> RestoreFromCloudAsync(
-        CloudSyncConfig config,
-        IProgress<CloudSyncProgress>? progress = null,
-        CancellationToken ct = default)
+    public async Task RotateCloudPasswordAsync(byte[] previousMasterKey, CancellationToken ct = default)
     {
-        ArgumentNullException.ThrowIfNull(config);
-        if (!config.IsConfigured)
-            throw new ArgumentException("请先填写完整的云端存储配置与同步加密口令。");
-        if (!await _syncLock.WaitAsync(0, ct))
-            throw new InvalidOperationException("已有云端同步任务正在进行，请稍候。");
+        var persisted = _store.Load();
+        if (!persisted.Config.IsSignedIn) return;
 
-        string? stageDir = null;
+        var (newMasterKey, newSaltHex, newIterations) = _vault.CopyUnlockedCloudKeyMaterial();
         try
         {
-            using ICloudSyncBackend backend = CloudSyncBackendFactory.Create(config);
-            progress?.Report(new CloudSyncProgress("正在连接云端并读取同步清单…", 0.08));
-            byte[] manifestBytes = await backend.GetBytesAsync(ManifestKey, ct)
-                ?? throw new InvalidDataException("云端存储中未找到 Stealth 同步数据，请确认端点、Bucket/目录与前缀是否正确。");
-            CloudSyncManifest manifest = CloudSyncCrypto.OpenManifest(manifestBytes, config.SyncPassword);
-            if (manifest.SchemaVersion != 1)
-                throw new InvalidDataException($"不支持的云端同步格式版本：{manifest.SchemaVersion}");
-
-            progress?.Report(new CloudSyncProgress($"正在下载云端保险箱目录（版本 #{manifest.Revision}）…", 0.18));
-            byte[] catalogBytes = await backend.GetBytesAsync(CatalogKey, ct)
-                ?? throw new InvalidDataException("云端缺少加密目录文件。");
-            string actualCatSha = Convert.ToHexString(SHA256.HashData(catalogBytes));
-            if (!string.Equals(actualCatSha, manifest.CatalogSha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("云端加密目录校验失败。");
-            VaultCatalog remoteCatalog = CloudSyncCrypto.OpenCatalog(catalogBytes, config.SyncPassword);
-
-            stageDir = Path.Combine(_vault.GetVaultRootPath(), ".cloud-restore-stage-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(stageDir);
-
-            long totalSize = Math.Max(1, manifest.Blobs.Sum(b => b.Length));
-            long doneSize = 0;
-            for (int i = 0; i < manifest.Blobs.Count; i++)
-            {
-                ct.ThrowIfCancellationRequested();
-                CloudSyncBlobEntry blob = manifest.Blobs[i];
-                progress?.Report(new CloudSyncProgress($"正在下载加密媒体 ({i + 1}/{manifest.Blobs.Count})…", 0.22 + 0.68 * doneSize / totalSize));
-                string path = Path.Combine(stageDir, blob.Name);
-                string sha = await backend.DownloadFileAsync(
-                    BlobPrefix + blob.Name, path, blob.Length,
-                    bytes =>
-                    {
-                        doneSize += bytes;
-                        progress?.Report(new CloudSyncProgress($"正在下载加密媒体 ({i + 1}/{manifest.Blobs.Count})…", 0.22 + 0.68 * Math.Min(1.0, (double)doneSize / totalSize)));
-                    }, ct);
-                if (!string.Equals(sha, blob.Sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException($"媒体文件校验失败：{blob.Name}");
-            }
-
-            progress?.Report(new CloudSyncProgress("正在校验并写入本地保险箱…", 0.94));
-            int restoredCount = await _vault.RestoreFromCloudSyncAsync(remoteCatalog, stageDir, manifest.Blobs, ct);
-
-            // Persist sync config & state so this device is immediately linked!
-            var profile = new CloudSyncPersistedProfile
-            {
-                Config = config.Clone(),
-                State = new CloudSyncState
-                {
-                    LastSyncedRevision = manifest.Revision,
-                    LastSyncedCatalogSha256 = ComputeCatalogFingerprint(remoteCatalog),
-                    LastSyncedUtc = DateTime.UtcNow,
-                    RemoteVaultIdentity = manifest.VaultIdentity,
-                    LastSummary = $"已从云端恢复（版本 #{manifest.Revision}，恢复 {restoredCount} 个加密媒体）。"
-                }
-            };
-            _store.Save(profile);
-            StateChanged?.Invoke();
-            progress?.Report(new CloudSyncProgress("恢复完成", 1.0));
-
-            return new CloudSyncResult("restore", manifest.Revision, 0, restoredCount, 0, 0, doneSize, 0, restoredCount,
-                $"已从云端恢复保险箱（版本 #{manifest.Revision}，共 {restoredCount} 个加密媒体），请使用原保险箱密码解锁。");
+            string oldAuth = CloudSyncCrypto.DeriveAuthHashHex(previousMasterKey, persisted.Config.Email);
+            string newAuth = CloudSyncCrypto.DeriveAuthHashHex(newMasterKey, persisted.Config.Email);
+            using var api = new StealthCloudApiClient(persisted.Config.EffectiveServerUrl, persisted.Config.AccessToken);
+            await api.RotatePasswordAsync(oldAuth, newSaltHex, newIterations, newAuth, ct);
         }
         finally
         {
-            if (!string.IsNullOrEmpty(stageDir) && Directory.Exists(stageDir))
-            {
-                try { Directory.Delete(stageDir, recursive: true); } catch { }
-            }
-            _syncLock.Release();
+            CryptographicOperations.ZeroMemory(newMasterKey);
         }
+
+        // Re-upload re-encrypted catalog & re-encrypted media blobs with the new SyncKey
+        await SyncAsync(CloudSyncMode.ForceUpload, null, ct);
+    }
+
+    public async Task LogoutAsync(CancellationToken ct = default)
+    {
+        CancelAutoSync();
+        var persisted = _store.Load();
+        if (persisted.Config.IsSignedIn)
+        {
+            try
+            {
+                using var api = new StealthCloudApiClient(persisted.Config.EffectiveServerUrl, persisted.Config.AccessToken);
+                await api.LogoutAsync(ct);
+            }
+            catch { }
+        }
+        _store.Clear();
+        StateChanged?.Invoke();
+    }
+
+    private static string ValidateEmail(string email)
+    {
+        string normalized = CloudSyncCrypto.NormalizeEmail(email);
+        if (normalized.Length < 5 || !normalized.Contains('@') || !normalized.Split('@')[1].Contains('.'))
+            throw new ArgumentException("请输入有效的邮箱地址。");
+        return normalized;
     }
 
     private static string ComputeCatalogFingerprint(VaultCatalog catalog)
     {
-        // Deterministic fingerprint of both encrypted catalog slot bodies + inventory proofs
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (CatalogSlot slot in catalog.Slots)
-        {
             hash.AppendData(slot.Body);
-        }
         foreach (string proof in catalog.Inventory)
-        {
             hash.AppendData(System.Text.Encoding.UTF8.GetBytes(proof));
-        }
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 }

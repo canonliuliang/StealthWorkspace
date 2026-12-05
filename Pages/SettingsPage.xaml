@@ -50,25 +50,25 @@
             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
               <FontIcon Glyph="&#xE753;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
-              <TextBlock Text="零知识云端同步 (BYOS)" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+              <TextBlock Text="Stealth 云端同步" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
             </StackPanel>
             <Border Grid.Column="1" Background="{ThemeResource StealthBrandSubtleBrush}" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
-              <TextBlock x:Name="CloudSyncBadgeText" Text="未配置" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}" />
+              <TextBlock x:Name="CloudSyncBadgeText" Text="未登录" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}" />
             </Border>
           </Grid>
-          <TextBlock x:Name="CloudSyncStatusText" Text="支持同步文件夹（OneDrive / iCloud / 同步盘）、Cloudflare R2 / S3 与 WebDAV。收藏夹、网站组与加密保险库均在本机完成端到端加密后再写入。" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}" />
+          <TextBlock x:Name="CloudSyncStatusText" Text="登录邮箱即可在多台电脑间自动双向同步收藏夹、网站组与加密保险库。直接复用主密码本机端到端加密，无需第二套口令。" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}" />
+          <CheckBox x:Name="CloudSyncAutoCheck" Content="自动双向同步（解锁与发生变更时在后台增量同步）" IsChecked="True" Visibility="Collapsed" Checked="CloudSyncAutoCheck_Changed" Unchecked="CloudSyncAutoCheck_Changed" FontSize="13" />
           <ProgressBar x:Name="CloudSyncProgressBar" Minimum="0" Maximum="100" Value="0" Visibility="Collapsed" AutomationProperties.Name="云端同步进度" />
           <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button x:Name="CloudSyncNowBtn" Content="立即同步" Style="{ThemeResource AccentButtonStyle}" Click="CloudSyncNow_Click" IsEnabled="False" />
-            <Button x:Name="CloudSyncConfigBtn" Content="配置同步" Click="CloudSyncConfig_Click" />
-            <Button x:Name="CloudSyncCopyPairingBtn" Content="复制配对码" Click="CloudSyncCopyPairing_Click" Visibility="Collapsed" ToolTipService.ToolTip="生成经同步口令加密的配对码，在新电脑直接粘贴导入，免手打端点与密钥" />
-            <DropDownButton x:Name="CloudSyncMoreBtn" Content="更多" IsEnabled="False">
+            <Button x:Name="CloudSyncConnectBtn" Content="开启云端同步" Style="{ThemeResource AccentButtonStyle}" Click="CloudSyncConnect_Click" />
+            <Button x:Name="CloudSyncNowBtn" Content="立即同步" Style="{ThemeResource AccentButtonStyle}" Click="CloudSyncNow_Click" Visibility="Collapsed" />
+            <DropDownButton x:Name="CloudSyncMoreBtn" Content="更多" Visibility="Collapsed">
               <DropDownButton.Flyout>
                 <MenuFlyout Placement="BottomEdgeAlignedLeft">
                   <MenuFlyoutItem Text="强制上传覆盖云端" Click="CloudSyncForceUpload_Click" />
                   <MenuFlyoutItem Text="强制从云端覆盖本机" Click="CloudSyncForceDownload_Click" />
                   <MenuFlyoutSeparator />
-                  <MenuFlyoutItem Text="断开并清除本机凭据" Click="CloudSyncDisconnect_Click" />
+                  <MenuFlyoutItem Text="退出云端同步账号" Click="CloudSyncDisconnect_Click" />
                 </MenuFlyout>
               </DropDownButton.Flyout>
             </DropDownButton>

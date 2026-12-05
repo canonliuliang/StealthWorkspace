@@ -12,6 +12,7 @@ namespace StealthWorkspace.Pages;
 public sealed partial class SettingsPage
 {
     private CancellationTokenSource? _cloudSyncCts;
+    private bool _updatingCloudSyncToggles;
 
     private void RefreshCloudSyncUi()
     {
@@ -22,76 +23,92 @@ public sealed partial class SettingsPage
 
         var (config, state) = CloudSyncService.Instance.LoadProfile();
         bool busy = CloudSyncService.Instance.IsSyncing;
-        bool configured = config.IsConfigured;
+        bool signedIn = config.IsSignedIn;
 
-        CloudSyncBadgeText.Text = !configured
-            ? "未配置"
-            : config.Provider switch
-            {
-                CloudSyncProvider.SyncFolder => "同步文件夹已配置",
-                CloudSyncProvider.S3Compatible => "S3 / R2 已配置",
-                _ => "WebDAV 已配置"
-            };
+        CloudSyncBadgeText.Text = signedIn ? $"已登录 · {config.Email}" : "未登录";
 
-        if (!configured)
+        if (!signedIn)
         {
-            CloudSyncStatusText.Text = "尚未配置同步。推荐直接选一个 OneDrive / 同步盘文件夹，或使用 Cloudflare R2 / WebDAV，全程本机端到端加密。";
+            CloudSyncStatusText.Text = "登录邮箱即可在多台电脑间自动双向同步收藏夹、网站组与加密保险库。直接复用主密码本机端到端加密，无需第二套口令。";
         }
         else if (!string.IsNullOrWhiteSpace(state.LastSummary))
         {
             string timeText = state.LastSyncedUtc.HasValue
                 ? $"上次同步：{state.LastSyncedUtc.Value.ToLocalTime():yyyy-MM-dd HH:mm} · "
                 : string.Empty;
-            string scopeText = config.SyncMediaVault ? "收藏夹 + 加密保险库" : "仅收藏夹与网站组";
-            CloudSyncStatusText.Text = $"{timeText}{scopeText} · {state.LastSummary}";
+            CloudSyncStatusText.Text = timeText + state.LastSummary;
         }
         else
         {
-            string scopeText = config.SyncMediaVault ? "收藏夹 + 加密保险库" : "仅收藏夹与网站组";
-            CloudSyncStatusText.Text = $"已就绪（{scopeText}），点击「立即同步」即可与云端同步。";
+            CloudSyncStatusText.Text = "账号已连接，收藏夹、网站组与加密保险库将自动全量双向同步。";
         }
 
-        CloudSyncNowBtn.IsEnabled = configured && !busy;
-        CloudSyncConfigBtn.IsEnabled = !busy;
-        CloudSyncCopyPairingBtn.Visibility = configured ? Visibility.Visible : Visibility.Collapsed;
-        CloudSyncCopyPairingBtn.IsEnabled = configured && !busy;
-        CloudSyncMoreBtn.IsEnabled = configured && !busy;
+        _updatingCloudSyncToggles = true;
+        CloudSyncAutoCheck.IsChecked = config.AutoSync;
+        CloudSyncAutoCheck.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
+        CloudSyncAutoCheck.IsEnabled = !busy;
+        _updatingCloudSyncToggles = false;
+
+        CloudSyncConnectBtn.Visibility = signedIn ? Visibility.Collapsed : Visibility.Visible;
+        CloudSyncConnectBtn.IsEnabled = !busy;
+        CloudSyncNowBtn.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
+        CloudSyncNowBtn.IsEnabled = signedIn && !busy;
+        CloudSyncMoreBtn.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
+        CloudSyncMoreBtn.IsEnabled = signedIn && !busy;
         CloudSyncCancelBtn.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         CloudSyncProgressBar.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void CloudSyncCopyPairing_Click(object sender, RoutedEventArgs e)
+    private void CloudSyncAutoCheck_Changed(object sender, RoutedEventArgs e)
     {
-        if (CloudSyncService.Instance.IsSyncing || VaultService.Instance.IsDecoyMode) return;
-        try
-        {
-            string code = CloudSyncService.Instance.ExportPairingCode();
-            var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
-            dp.SetText(code);
-            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
-            ShowInfo("已复制加密配对码到剪贴板。在新电脑选择「配对码导入」并输入同步口令即可一步连通（未含同步口令明文）。", InfoBarSeverity.Success);
-        }
-        catch (Exception ex)
-        {
-            ShowInfo("生成配对码失败：" + ex.Message, InfoBarSeverity.Error);
-        }
+        if (_updatingCloudSyncToggles || VaultService.Instance.IsDecoyMode) return;
+        var (cfg, _) = CloudSyncService.Instance.LoadProfile();
+        if (!cfg.IsSignedIn) return;
+        CloudSyncService.Instance.UpdatePreferences(CloudSyncAutoCheck.IsChecked ?? true, syncMediaVault: true);
     }
 
-    private async void CloudSyncConfig_Click(object sender, RoutedEventArgs e)
+    private async void CloudSyncConnect_Click(object sender, RoutedEventArgs e)
     {
         if (CloudSyncService.Instance.IsSyncing || VaultService.Instance.IsDecoyMode || XamlRoot == null) return;
         var (current, _) = CloudSyncService.Instance.LoadProfile();
-        CloudSyncConfig? updated = await CloudSyncConfigDialog.ShowAsync(XamlRoot, current, restoreMode: false);
-        if (updated == null) return;
-        CloudSyncService.Instance.SaveConfig(updated);
-        RefreshCloudSyncUi();
-        ShowInfo("云端同步配置已加密保存（仅存本机 DPAPI）。", InfoBarSeverity.Success);
+        CloudAccountDialogResult? input = await CloudSyncConfigDialog.ShowConnectAsync(XamlRoot, current.Email, current.EffectiveServerUrl);
+        if (input == null) return;
+
+        using var work = VaultWork.TryBegin("连接云端同步");
+        if (work == null)
+        {
+            ShowInfo("当前有其他保险箱任务正在运行，请稍后再试。", InfoBarSeverity.Warning);
+            return;
+        }
+
+        _cloudSyncCts?.Dispose();
+        _cloudSyncCts = new CancellationTokenSource();
+        BeginCloudSyncBusy(input.IsRegister ? "正在注册账号并执行首次加密同步…" : "正在登录账号并双向同步…");
+        var progress = CreateCloudSyncProgress();
+        try
+        {
+            CloudSyncResult result = input.IsRegister
+                ? await CloudSyncService.Instance.RegisterAndSyncAsync(input.Email, input.ServerUrl, progress, _cloudSyncCts.Token)
+                : await CloudSyncService.Instance.LoginAndSyncAsync(input.Email, input.ServerUrl, progress, _cloudSyncCts.Token);
+            ShowInfo(result.Summary, InfoBarSeverity.Success);
+        }
+        catch (OperationCanceledException)
+        {
+            ShowInfo("云端同步已取消。", InfoBarSeverity.Informational);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("连接云端同步失败", ex);
+            ShowInfo("连接云端同步失败：" + ex.Message, InfoBarSeverity.Error);
+        }
+        finally
+        {
+            EndCloudSyncBusy();
+        }
     }
 
-    private async void CloudSyncNow_Click(object sender, RoutedEventArgs e)
-    {
+    private async void CloudSyncNow_Click(object sender, RoutedEventArgs e) =>
         await RunCloudSyncAsync(CloudSyncMode.SmartMerge);
-    }
 
     private async void CloudSyncForceUpload_Click(object sender, RoutedEventArgs e)
     {
@@ -106,7 +123,7 @@ public sealed partial class SettingsPage
     {
         if (!await ConfirmCloudSyncActionAsync(
             "强制从云端拉取并覆盖本机？",
-            "将使用云端最新版本的收藏夹、网站组与保险库目录覆盖本机当前列表。未上传到云端的本机新增项将会被隐藏。"))
+            "将使用云端最新版本的收藏夹、网站组与保险库目录覆盖本机当前列表。"))
             return;
         await RunCloudSyncAsync(CloudSyncMode.ForceDownload);
     }
@@ -115,18 +132,41 @@ public sealed partial class SettingsPage
     {
         if (CloudSyncService.Instance.IsSyncing) return;
         if (!await ConfirmCloudSyncActionAsync(
-            "断开云端同步？",
-            "仅清除本机保存的云端访问密钥与同步口令，不会删除本机或云端已有的任何加密数据。"))
+            "退出云端同步账号？",
+            "将退出当前云端同步会话，但不会删除本机或云端已保存的任何加密数据。"))
             return;
-        CloudSyncService.Instance.ClearConfig();
+        await CloudSyncService.Instance.LogoutAsync();
         RefreshCloudSyncUi();
-        ShowInfo("已断开云端同步并清除本机凭据。", InfoBarSeverity.Informational);
+        ShowInfo("已退出云端同步账号。", InfoBarSeverity.Informational);
     }
 
-    private void CloudSyncCancel_Click(object sender, RoutedEventArgs e)
+    private void CloudSyncCancel_Click(object sender, RoutedEventArgs e) => _cloudSyncCts?.Cancel();
+
+    private void BeginCloudSyncBusy(string message)
     {
-        _cloudSyncCts?.Cancel();
+        CloudSyncProgressBar.IsIndeterminate = false;
+        CloudSyncProgressBar.Value = 5;
+        CloudSyncProgressBar.Visibility = Visibility.Visible;
+        CloudSyncCancelBtn.Visibility = Visibility.Visible;
+        CloudSyncConnectBtn.IsEnabled = false;
+        CloudSyncNowBtn.IsEnabled = false;
+        CloudSyncMoreBtn.IsEnabled = false;
+        CloudSyncAutoCheck.IsEnabled = false;
+        CloudSyncStatusText.Text = message;
     }
+
+    private void EndCloudSyncBusy()
+    {
+        _cloudSyncCts?.Dispose();
+        _cloudSyncCts = null;
+        RefreshCloudSyncUi();
+    }
+
+    private IProgress<CloudSyncProgress> CreateCloudSyncProgress() => new Progress<CloudSyncProgress>(p =>
+    {
+        CloudSyncStatusText.Text = p.Message;
+        CloudSyncProgressBar.Value = Math.Clamp(p.Fraction * 100.0, 2.0, 100.0);
+    });
 
     private async Task<bool> ConfirmCloudSyncActionAsync(string title, string message)
     {
@@ -155,24 +195,10 @@ public sealed partial class SettingsPage
 
         _cloudSyncCts?.Dispose();
         _cloudSyncCts = new CancellationTokenSource();
-        CloudSyncProgressBar.IsIndeterminate = false;
-        CloudSyncProgressBar.Value = 5;
-        CloudSyncProgressBar.Visibility = Visibility.Visible;
-        CloudSyncCancelBtn.Visibility = Visibility.Visible;
-        CloudSyncNowBtn.IsEnabled = false;
-        CloudSyncConfigBtn.IsEnabled = false;
-        CloudSyncMoreBtn.IsEnabled = false;
-        CloudSyncStatusText.Text = "正在启动零知识加密同步…";
-
-        var progress = new Progress<CloudSyncProgress>(p =>
-        {
-            CloudSyncStatusText.Text = p.Message;
-            CloudSyncProgressBar.Value = Math.Clamp(p.Fraction * 100.0, 2.0, 100.0);
-        });
-
+        BeginCloudSyncBusy("正在同步收藏夹与加密保险库…");
         try
         {
-            CloudSyncResult result = await CloudSyncService.Instance.SyncAsync(mode, progress, _cloudSyncCts.Token);
+            CloudSyncResult result = await CloudSyncService.Instance.SyncAsync(mode, CreateCloudSyncProgress(), _cloudSyncCts.Token);
             ShowInfo(result.Summary, InfoBarSeverity.Success);
         }
         catch (OperationCanceledException)
@@ -186,9 +212,7 @@ public sealed partial class SettingsPage
         }
         finally
         {
-            _cloudSyncCts?.Dispose();
-            _cloudSyncCts = null;
-            RefreshCloudSyncUi();
+            EndCloudSyncBusy();
         }
     }
 }

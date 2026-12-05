@@ -421,8 +421,38 @@ public sealed partial class SettingsPage : Page
 
             var progress = CreateProgress("正在重新加密真实媒体…");
             _work!.Token.ThrowIfCancellationRequested();
-            await VaultService.Instance.ChangeMasterPasswordAsync(newPassword, progress, _work.Token);
-            ShowInfo("主密码已更新，全部真实媒体已重新加密。", InfoBarSeverity.Success);
+            byte[]? previousCloudKey = null;
+            if (Services.CloudSync.CloudSyncService.Instance.LoadProfile().Config.IsSignedIn)
+            {
+                try { previousCloudKey = VaultService.Instance.CopyUnlockedCloudKeyMaterial().MasterKeyCopy; }
+                catch { }
+            }
+            try
+            {
+                await VaultService.Instance.ChangeMasterPasswordAsync(newPassword, progress, _work.Token);
+                if (previousCloudKey != null)
+                {
+                    try
+                    {
+                        ShowActivity("正在同步更新云端账号密钥与加密目录…");
+                        await Services.CloudSync.CloudSyncService.Instance.RotateCloudPasswordAsync(previousCloudKey, _work.Token);
+                        ShowInfo("主密码已更新，全部本地与云端加密数据已同步完成。", InfoBarSeverity.Success);
+                    }
+                    catch (Exception cloudEx)
+                    {
+                        AppLog.Warn("云端主密码轮换未完成：" + cloudEx.Message);
+                        ShowInfo("本机主密码已更新，但云端同步暂未连上，请稍后重新登录云端同步。", InfoBarSeverity.Warning);
+                    }
+                }
+                else
+                {
+                    ShowInfo("主密码已更新，全部真实媒体已重新加密。", InfoBarSeverity.Success);
+                }
+            }
+            finally
+            {
+                if (previousCloudKey != null) System.Security.Cryptography.CryptographicOperations.ZeroMemory(previousCloudKey);
+            }
             RefreshVaultSecuritySection();
         }
         catch (Exception ex)

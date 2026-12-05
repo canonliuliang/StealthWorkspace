@@ -494,20 +494,29 @@ public sealed partial class LockPage : Page
     private async void RestoreCloud_Click(object sender, RoutedEventArgs e)
     {
         if (_busy || XamlRoot == null) return;
-        var config = await Controls.CloudSyncConfigDialog.ShowAsync(XamlRoot, null, restoreMode: true);
-        if (config == null || !IsLoaded) return;
+        var input = await Controls.CloudSyncConfigDialog.ShowRestoreAsync(XamlRoot);
+        if (input == null || !IsLoaded) return;
 
         using var restore = _restoreCts = new CancellationTokenSource();
-        SetBusy(true, "正在连接云端并拉取保险箱…");
+        SetBusy(true, "正在登录 Stealth 云端并拉取加密数据…");
         var progress = new Progress<Services.CloudSync.CloudSyncProgress>(p =>
         {
             if (IsLoaded) BusyText.Text = p.Message;
         });
         try
         {
-            var result = await Services.CloudSync.CloudSyncService.Instance.RestoreFromCloudAsync(config, progress, restore.Token);
+            var result = await Services.CloudSync.CloudSyncService.Instance.LoginAndRestoreNewDeviceAsync(
+                input.Email, input.MasterPassword, input.ServerUrl, progress, restore.Token);
+            if (!IsLoaded) return;
+            BusyText.Text = "正在自动解锁恢复的保险箱…";
+            using var verify = await VaultService.Instance.VerifyPasswordAsync(input.MasterPassword);
+            if (verify.Status == VaultUnlockStatus.Success && VaultService.Instance.ApplyUnlock(verify))
+            {
+                MainWindow.Current?.OnUnlocked();
+                return;
+            }
             CheckVaultState();
-            ShowMessage(result.Summary, InfoBarSeverity.Success);
+            ShowMessage(result.Summary + " 请使用原保险箱主密码解锁。", InfoBarSeverity.Success);
         }
         catch (OperationCanceledException) when (restore.IsCancellationRequested) { }
         catch (Exception ex) { ShowMessage("云端恢复失败：" + ex.Message, InfoBarSeverity.Error); }

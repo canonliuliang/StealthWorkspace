@@ -95,6 +95,19 @@ public partial class VaultService
 
     internal string GetVaultRootPath() => _vaultRoot;
 
+    internal (byte[] MasterKeyCopy, string RealSaltHex, int Iterations) CopyUnlockedCloudKeyMaterial()
+    {
+        lock (_sync)
+        {
+            EnsureUnlocked(requireReal: true);
+            if (_currentKey == null || _currentKey.Length != CryptoService.KeySize || _config == null)
+                throw new InvalidOperationException("主保险箱密钥未就绪，请重新解锁后重试。");
+            byte[] copy = new byte[_currentKey.Length];
+            Buffer.BlockCopy(_currentKey, 0, copy, 0, _currentKey.Length);
+            return (copy, _config.RealSaltHex, _config.Iterations);
+        }
+    }
+
     internal bool TryOpenRemoteCatalogForCurrentVault(VaultCatalog remoteCatalog, out VaultConfig? opened, out string error)
     {
         opened = null;

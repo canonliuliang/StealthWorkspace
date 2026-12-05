@@ -1,121 +1,65 @@
 using System;
 using System.IO;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace StealthWorkspace.Services.CloudSync;
 
 /// <summary>
-/// Zero-knowledge AEAD envelope for cloud sync metadata and catalog frames.
-/// Wire layout: [16B salt][12B nonce][16B GCM tag][ciphertext], authenticated with domain-specific AAD.
+/// Zero-knowledge dual-derivation cryptography for Stealth Cloud Sync.
+/// From the local vault MasterKey (already stretched with 600k PBKDF2-SHA256):
+///   - AuthHash = HKDF-SHA256(MasterKey, email, "StealthCloud/auth/v1") -> sent to server for auth
+///   - SyncKey  = HKDF-SHA256(MasterKey, email, "StealthCloud/sync-key/v1") -> never leaves device; seals manifest & catalog
+/// Frame V2 layout: [1B version=2][12B random nonce][16B GCM tag][ciphertext].
 /// </summary>
 internal static class CloudSyncCrypto
 {
-    internal const int MinimumPasswordLength = TransferEnvelope.MinimumPasswordLength;
-    private const int SaltLength = 16;
+    private const byte FrameVersionV2 = 2;
     private const int NonceLength = 12;
     private const int TagLength = 16;
-    private const int Overhead = SaltLength + NonceLength + TagLength;
-    private const int Iterations = 600_000;
+    private const int OverheadV2 = 1 + NonceLength + TagLength;
 
-    private static ReadOnlySpan<byte> ManifestPurpose => "StealthWorkspace/cloud-sync/v1/manifest"u8;
-    private static ReadOnlySpan<byte> CatalogPurpose => "StealthWorkspace/cloud-sync/v1/catalog"u8;
-    private static ReadOnlySpan<byte> PairingPurpose => "StealthWorkspace/cloud-sync/v1/pairing"u8;
-    internal const string PairingPrefix = "stealth-sync://v1/";
+    private static ReadOnlySpan<byte> AuthInfo => "StealthCloud/auth/v1"u8;
+    private static ReadOnlySpan<byte> SyncKeyInfo => "StealthCloud/sync-key/v1"u8;
+    private static ReadOnlySpan<byte> ManifestAad => "StealthWorkspace/cloud-sync/v2/manifest"u8;
+    private static ReadOnlySpan<byte> CatalogAad => "StealthWorkspace/cloud-sync/v2/catalog"u8;
 
-    private sealed record PairingPayload(
-        CloudSyncProvider Provider,
-        string SyncFolderPath,
-        string Endpoint,
-        string Region,
-        string Bucket,
-        string Prefix,
-        string AccessKeyId,
-        string SecretAccessKey,
-        string WebDavUrl,
-        string WebDavUsername,
-        string WebDavPassword,
-        bool SyncMediaVault,
-        bool AllowInsecureLocalHttp);
+    internal static string NormalizeEmail(string email) => (email ?? string.Empty).Trim().ToLowerInvariant();
 
-    internal static string CreatePairingCode(CloudSyncConfig config)
+    internal static string DeriveAuthHashHex(byte[] masterKey, string email)
     {
-        ArgumentNullException.ThrowIfNull(config);
-        if (!config.IsConfigured)
-            throw new InvalidOperationException("请先完成云端同步配置后再生成配对码。");
-        var payload = new PairingPayload(
-            config.Provider,
-            config.SyncFolderPath,
-            config.Endpoint,
-            config.Region,
-            config.Bucket,
-            config.Prefix,
-            config.AccessKeyId,
-            config.SecretAccessKey,
-            config.WebDavUrl,
-            config.WebDavUsername,
-            config.WebDavPassword,
-            config.SyncMediaVault,
-            config.AllowInsecureLocalHttp);
-        byte[] frame = Seal(JsonSerializer.SerializeToUtf8Bytes(payload), config.SyncPassword, PairingPurpose);
-        string b64 = Convert.ToBase64String(frame).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        return PairingPrefix + b64;
-    }
-
-    internal static CloudSyncConfig OpenPairingCode(string pairingCode, string syncPassword)
-    {
-        if (string.IsNullOrWhiteSpace(pairingCode))
-            throw new ArgumentException("请粘贴设备配对码。");
-        string trimmed = pairingCode.Trim();
-        if (!trimmed.StartsWith(PairingPrefix, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("配对码格式无效，应以 stealth-sync://v1/ 开头。");
-        string b64 = trimmed[PairingPrefix.Length..].Replace('-', '+').Replace('_', '/');
-        int pad = b64.Length % 4;
-        if (pad == 2) b64 += "==";
-        else if (pad == 3) b64 += "=";
-        else if (pad == 1) throw new InvalidDataException("配对码不完整或已损坏。");
-
-        byte[] frame;
-        try { frame = Convert.FromBase64String(b64); }
-        catch (FormatException) { throw new InvalidDataException("配对码字符无效，请确认已完整复制。"); }
-
-        byte[] plain = Open(frame, syncPassword, PairingPurpose);
+        if (masterKey == null || masterKey.Length != CryptoService.KeySize)
+            throw new ArgumentException("主密钥无效。");
+        byte[] salt = Encoding.UTF8.GetBytes(NormalizeEmail(email));
+        Span<byte> hash = stackalloc byte[32];
         try
         {
-            var payload = JsonSerializer.Deserialize<PairingPayload>(plain)
-                ?? throw new InvalidDataException("配对码内容无效。");
-            return new CloudSyncConfig
-            {
-                Provider = payload.Provider,
-                SyncFolderPath = payload.SyncFolderPath ?? string.Empty,
-                Endpoint = payload.Endpoint ?? string.Empty,
-                Region = string.IsNullOrWhiteSpace(payload.Region) ? "auto" : payload.Region,
-                Bucket = payload.Bucket ?? string.Empty,
-                Prefix = string.IsNullOrWhiteSpace(payload.Prefix) ? "stealth-vault" : payload.Prefix,
-                AccessKeyId = payload.AccessKeyId ?? string.Empty,
-                SecretAccessKey = payload.SecretAccessKey ?? string.Empty,
-                WebDavUrl = payload.WebDavUrl ?? string.Empty,
-                WebDavUsername = payload.WebDavUsername ?? string.Empty,
-                WebDavPassword = payload.WebDavPassword ?? string.Empty,
-                SyncPassword = syncPassword,
-                SyncMediaVault = payload.SyncMediaVault,
-                AllowInsecureLocalHttp = payload.AllowInsecureLocalHttp,
-                DeviceId = Guid.NewGuid().ToString("N"),
-                DeviceName = Environment.MachineName
-            };
+            HKDF.DeriveKey(HashAlgorithmName.SHA256, masterKey, hash, salt, AuthInfo);
+            return Convert.ToHexString(hash).ToLowerInvariant();
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(plain);
+            CryptographicOperations.ZeroMemory(hash);
         }
     }
 
-    internal static byte[] SealManifest(CloudSyncManifest manifest, string password) =>
-        Seal(JsonSerializer.SerializeToUtf8Bytes(manifest), password, ManifestPurpose);
-
-    internal static CloudSyncManifest OpenManifest(byte[] frame, string password)
+    internal static byte[] DeriveSyncKey(byte[] masterKey, string email)
     {
-        byte[] plain = Open(frame, password, ManifestPurpose);
+        if (masterKey == null || masterKey.Length != CryptoService.KeySize)
+            throw new ArgumentException("主密钥无效。");
+        byte[] salt = Encoding.UTF8.GetBytes(NormalizeEmail(email));
+        byte[] key = new byte[CryptoService.KeySize];
+        HKDF.DeriveKey(HashAlgorithmName.SHA256, masterKey, key, salt, SyncKeyInfo);
+        return key;
+    }
+
+    internal static byte[] SealManifest(CloudSyncManifest manifest, byte[] syncKey) =>
+        Seal(JsonSerializer.SerializeToUtf8Bytes(manifest), syncKey, ManifestAad);
+
+    internal static CloudSyncManifest OpenManifest(byte[] frame, byte[] syncKey)
+    {
+        byte[] plain = Open(frame, syncKey, ManifestAad);
         try
         {
             return JsonSerializer.Deserialize<CloudSyncManifest>(plain)
@@ -127,12 +71,12 @@ internal static class CloudSyncCrypto
         }
     }
 
-    internal static byte[] SealCatalog(VaultCatalog catalog, string password) =>
-        Seal(JsonSerializer.SerializeToUtf8Bytes(catalog), password, CatalogPurpose);
+    internal static byte[] SealCatalog(VaultCatalog catalog, byte[] syncKey) =>
+        Seal(JsonSerializer.SerializeToUtf8Bytes(catalog), syncKey, CatalogAad);
 
-    internal static VaultCatalog OpenCatalog(byte[] frame, string password)
+    internal static VaultCatalog OpenCatalog(byte[] frame, byte[] syncKey)
     {
-        byte[] plain = Open(frame, password, CatalogPurpose);
+        byte[] plain = Open(frame, syncKey, CatalogAad);
         try
         {
             var catalog = JsonSerializer.Deserialize<VaultCatalog>(plain)
@@ -146,17 +90,22 @@ internal static class CloudSyncCrypto
         }
     }
 
-    private static byte[] Seal(byte[] plain, string password, ReadOnlySpan<byte> purpose)
+    private static byte[] Seal(byte[] plain, byte[] syncKey, ReadOnlySpan<byte> aad)
     {
-        if (string.IsNullOrWhiteSpace(password) || password.Length < MinimumPasswordLength)
-            throw new ArgumentException($"同步口令至少需要 {MinimumPasswordLength} 个字符。");
+        if (syncKey == null || syncKey.Length != CryptoService.KeySize)
+            throw new ArgumentException("同步加密密钥无效。");
         try
         {
-            byte[] frame = new byte[checked(plain.Length + Overhead)];
-            RandomNumberGenerator.Fill(frame.AsSpan(0, SaltLength + NonceLength));
-            using var aes = CreateCipher(password, frame);
-            aes.Encrypt(frame.AsSpan(SaltLength, NonceLength), plain, frame.AsSpan(Overhead),
-                frame.AsSpan(SaltLength + NonceLength, TagLength), purpose);
+            byte[] frame = new byte[checked(plain.Length + OverheadV2)];
+            frame[0] = FrameVersionV2;
+            RandomNumberGenerator.Fill(frame.AsSpan(1, NonceLength));
+            using var aes = new AesGcm(syncKey, TagLength);
+            aes.Encrypt(
+                frame.AsSpan(1, NonceLength),
+                plain,
+                frame.AsSpan(OverheadV2),
+                frame.AsSpan(1 + NonceLength, TagLength),
+                aad);
             return frame;
         }
         finally
@@ -165,49 +114,39 @@ internal static class CloudSyncCrypto
         }
     }
 
-    private static byte[] Open(byte[] frame, string password, ReadOnlySpan<byte> purpose)
+    private static byte[] Open(byte[] frame, byte[] syncKey, ReadOnlySpan<byte> aad)
     {
-        if (frame == null || frame.Length <= Overhead)
-            throw new InvalidDataException("云端同步数据不完整。");
-        if (string.IsNullOrEmpty(password))
-            throw new InvalidDataException("请输入云端同步口令。");
-        using var aes = CreateCipher(password, frame);
-        byte[] plain = new byte[frame.Length - Overhead];
+        if (frame == null || frame.Length <= OverheadV2 || frame[0] != FrameVersionV2)
+            throw new InvalidDataException("云端同步数据格式无效或不完整。");
+        if (syncKey == null || syncKey.Length != CryptoService.KeySize)
+            throw new ArgumentException("同步加密密钥无效。");
+        using var aes = new AesGcm(syncKey, TagLength);
+        byte[] plain = new byte[frame.Length - OverheadV2];
         try
         {
-            aes.Decrypt(frame.AsSpan(SaltLength, NonceLength), frame.AsSpan(Overhead),
-                frame.AsSpan(SaltLength + NonceLength, TagLength), plain, purpose);
+            aes.Decrypt(
+                frame.AsSpan(1, NonceLength),
+                frame.AsSpan(OverheadV2),
+                frame.AsSpan(1 + NonceLength, TagLength),
+                plain,
+                aad);
             return plain;
         }
         catch (CryptographicException)
         {
             CryptographicOperations.ZeroMemory(plain);
-            throw new InvalidDataException("云端同步口令不正确，或远端同步数据已损坏。");
-        }
-    }
-
-    private static AesGcm CreateCipher(string password, byte[] frame)
-    {
-        Span<byte> key = stackalloc byte[CryptoService.KeySize];
-        try
-        {
-            Rfc2898DeriveBytes.Pbkdf2(password.AsSpan(), frame.AsSpan(0, SaltLength), key, Iterations, HashAlgorithmName.SHA256);
-            return new AesGcm(key, TagLength);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(key);
+            throw new InvalidDataException("无法用当前主密码解开云端同步数据，请确认主密码正确或云端数据未损坏。");
         }
     }
 }
 
 /// <summary>
-/// Local DPAPI-protected store for cloud sync credentials and sync revision state.
+/// Local DPAPI-protected store for Stealth Cloud Sync session and sync revision state.
 /// Scoped to the active workspace DataRoot so diagnostic/test sandboxes remain isolated.
 /// </summary>
 internal sealed class CloudSyncProfileStore
 {
-    private static readonly byte[] Entropy = "StealthWorkspace.CloudSync.Profile.v1"u8.ToArray();
+    private static readonly byte[] Entropy = "StealthWorkspace.CloudSync.Profile.v2"u8.ToArray();
     private readonly string _path;
     private readonly string _backupPath;
     private readonly object _gate = new();
@@ -225,13 +164,17 @@ internal sealed class CloudSyncProfileStore
     {
         lock (_gate)
         {
-            return TryRead(_path) ?? TryRead(_backupPath) ?? new CloudSyncPersistedProfile();
+            var profile = TryRead(_path) ?? TryRead(_backupPath);
+            if (profile == null || profile.SchemaVersion != 2)
+                return new CloudSyncPersistedProfile();
+            return profile;
         }
     }
 
     internal void Save(CloudSyncPersistedProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
+        profile.SchemaVersion = 2;
         lock (_gate)
         {
             string? dir = Path.GetDirectoryName(_path);
@@ -259,10 +202,7 @@ internal sealed class CloudSyncProfileStore
             }
             finally
             {
-                if (File.Exists(temp))
-                {
-                    try { File.Delete(temp); } catch { }
-                }
+                if (File.Exists(temp)) { try { File.Delete(temp); } catch { } }
             }
         }
     }
@@ -297,7 +237,7 @@ internal sealed class CloudSyncProfileStore
         }
         catch (Exception ex)
         {
-            AppLog.Warn($"读取云同步配置失败（{ex.GetType().Name}）");
+            AppLog.Warn($"读取云同步会话失败（{ex.GetType().Name}）");
             return null;
         }
     }

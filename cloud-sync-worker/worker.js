@@ -1,0 +1,517 @@
+// Stealth Cloud Sync Worker — Zero-Knowledge E2EE Sync API (Cloudflare Workers + D1 + optional R2)
+// Never receives plaintext master passwords, SyncKeys, bookmarks, or media.
+
+const CHUNK_SIZE = 512 * 1024; // 512 KiB per D1 chunk (safe under D1 row limits)
+const MAX_META_BYTES = 16 * 1024 * 1024; // 16 MiB for sealed manifest/catalog
+const MAX_D1_BLOB_BYTES = 25 * 1024 * 1024; // 25 MiB per blob in D1 fallback mode (unlimited in R2)
+const SESSION_TTL_SECONDS = 30 * 24 * 3600; // 30 days
+const MAX_FAILED_LOGINS = 8;
+const LOCKOUT_SECONDS = 300;
+const BLOB_NAME_RE = /^[A-Za-z0-9._-]{1,128}\.svault$/i;
+const HEX_RE = /^[0-9a-fA-F]+$/;
+
+function json(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      ...extraHeaders,
+    },
+  });
+}
+
+function errorJson(message, status = 400, code = "bad_request") {
+  return json({ ok: false, code, error: message }, status);
+}
+
+function bytesToHex(bytes) {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function hexToBytes(hex) {
+  if (!hex || hex.length % 2 !== 0 || !HEX_RE.test(hex)) return null;
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function randomHex(lengthBytes) {
+  const buf = new Uint8Array(lengthBytes);
+  crypto.getRandomValues(buf);
+  return bytesToHex(buf);
+}
+
+async function sha256Hex(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return bytesToHex(new Uint8Array(digest));
+}
+
+async function hmacSha256(secret, message) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign", "verify"]
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(message));
+  return new Uint8Array(sig);
+}
+
+async function verifyHmacHex(secret, message, expectedHex) {
+  const expected = hexToBytes(expectedHex);
+  if (!expected || expected.length !== 32) return false;
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["verify"]
+  );
+  return crypto.subtle.verify("HMAC", key, expected, enc.encode(message));
+}
+
+async function computeServerVerifier(authHashHex, serverSaltHex) {
+  const authBytes = hexToBytes(authHashHex);
+  const saltBytes = hexToBytes(serverSaltHex);
+  if (!authBytes || !saltBytes) throw new Error("Invalid hex material");
+  const baseKey = await crypto.subtle.importKey("raw", authBytes, "PBKDF2", false, ["deriveBits"]);
+  const derived = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: saltBytes, iterations: 100000 },
+    baseKey,
+    256
+  );
+  return bytesToHex(new Uint8Array(derived));
+}
+
+async function timingSafeHexEqual(secret, hexA, hexB) {
+  // Compare via HMAC verification under a per-worker secret so comparison is constant-time in Web Crypto.
+  const sigA = await hmacSha256(secret, "cmp:" + hexA.toLowerCase());
+  const sigB = await hmacSha256(secret, "cmp:" + hexB.toLowerCase());
+  if (sigA.length !== sigB.length) return false;
+  let diff = 0;
+  for (let i = 0; i < sigA.length; i++) diff |= sigA[i] ^ sigB[i];
+  return diff === 0;
+}
+
+function normalizeEmail(raw) {
+  if (typeof raw !== "string") return null;
+  const email = raw.trim().toLowerCase();
+  if (email.length < 5 || email.length > 254 || !email.includes("@")) return null;
+  const parts = email.split("@");
+  if (parts.length !== 2 || !parts[0] || !parts[1].includes(".")) return null;
+  return email;
+}
+
+async function readJson(request, maxBytes = 65536) {
+  const len = Number(request.headers.get("content-length") || "0");
+  if (len > maxBytes) throw new Error("请求体过大");
+  const text = await request.text();
+  if (text.length > maxBytes) throw new Error("请求体过大");
+  return JSON.parse(text);
+}
+
+async function issueSession(env, userId, deviceId, deviceName) {
+  const now = Math.floor(Date.now() / 1000);
+  const expiresAt = now + SESSION_TTL_SECONDS;
+  const sessionId = crypto.randomUUID();
+  const nonce = randomHex(24);
+  const payload = `${sessionId}.${userId}.${expiresAt}.${nonce}`;
+  const sig = bytesToHex(await hmacSha256(env.TOKEN_SECRET, payload));
+  const token = `${payload}.${sig}`;
+  const tokenHash = await sha256Hex(new TextEncoder().encode(token));
+
+  await env.SYNC_DB.prepare(
+    "INSERT INTO sessions (id, user_id, device_id, device_name, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+  )
+    .bind(sessionId, userId, String(deviceId || "unknown").slice(0, 64), String(deviceName || "Windows").slice(0, 64), tokenHash, expiresAt, now)
+    .run();
+
+  return { token, sessionId, expiresAtUtc: new Date(expiresAt * 1000).toISOString() };
+}
+
+async function authenticate(request, env) {
+  const auth = request.headers.get("authorization") || "";
+  if (!auth.startsWith("Bearer ")) return null;
+  const token = auth.slice(7).trim();
+  const parts = token.split(".");
+  if (parts.length !== 5) return null;
+  const [sessionId, userId, expStr, nonce, sigHex] = parts;
+  const exp = Number(expStr);
+  const now = Math.floor(Date.now() / 1000);
+  if (!Number.isFinite(exp) || exp <= now) return null;
+
+  const payload = `${sessionId}.${userId}.${expStr}.${nonce}`;
+  if (!(await verifyHmacHex(env.TOKEN_SECRET, payload, sigHex))) return null;
+
+  const tokenHash = await sha256Hex(new TextEncoder().encode(token));
+  const row = await env.SYNC_DB.prepare(
+    "SELECT s.id, s.user_id, s.token_hash, u.email, u.revision FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.user_id = ? AND s.expires_at > ?"
+  )
+    .bind(sessionId, userId, now)
+    .first();
+  if (!row) return null;
+  if (!(await timingSafeHexEqual(env.TOKEN_SECRET, row.token_hash, tokenHash))) return null;
+  return { sessionId: row.id, userId: row.user_id, email: row.email, revision: row.revision };
+}
+
+async function putObject(env, userId, objectKey, request, maxBytes) {
+  const now = Math.floor(Date.now() / 1000);
+  const r2Key = `u/${userId}/${objectKey}`;
+
+  if (env.SYNC_R2) {
+    const contentLen = Number(request.headers.get("content-length") || "0");
+    if (maxBytes && contentLen > maxBytes) return { error: errorJson("对象超过大小限制。", 413, "payload_too_large") };
+    const putRes = await env.SYNC_R2.put(r2Key, request.body);
+    const length = putRes ? putRes.size : contentLen;
+    const sha = request.headers.get("x-stealth-sha256") || "";
+    await env.SYNC_DB.prepare(
+      "INSERT OR REPLACE INTO sync_objects (user_id, object_key, byte_length, sha256, chunk_count, storage_kind, updated_at) VALUES (?, ?, ?, ?, 0, 'r2', ?)"
+    )
+      .bind(userId, objectKey, length, sha, now)
+      .run();
+    return { length };
+  }
+
+  // D1 chunked binary fallback (works out-of-the-box on free D1 5GB with no R2 billing setup)
+  const buffer = await request.arrayBuffer();
+  const limit = maxBytes || MAX_D1_BLOB_BYTES;
+  if (buffer.byteLength > limit) {
+    return {
+      error: errorJson(
+        `单文件超过当前 D1 模式上限（${Math.round(limit / 1048576)} MB）；在 Cloudflare 控制台开启免费 R2 存储并绑定 SYNC_R2 后可支持不限大小视频。`,
+        413,
+        "payload_too_large"
+      ),
+    };
+  }
+  const bytes = new Uint8Array(buffer);
+  const sha = await sha256Hex(bytes);
+  const chunkCount = Math.max(1, Math.ceil(bytes.byteLength / CHUNK_SIZE));
+
+  await env.SYNC_DB.prepare("DELETE FROM sync_chunks WHERE user_id = ? AND object_key = ?")
+    .bind(userId, objectKey)
+    .run();
+  await env.SYNC_DB.prepare(
+    "INSERT OR REPLACE INTO sync_objects (user_id, object_key, byte_length, sha256, chunk_count, storage_kind, updated_at) VALUES (?, ?, ?, ?, ?, 'd1', ?)"
+  )
+    .bind(userId, objectKey, bytes.byteLength, sha, chunkCount, now)
+    .run();
+
+  for (let i = 0; i < chunkCount; i++) {
+    const start = i * CHUNK_SIZE;
+    const end = Math.min(bytes.byteLength, start + CHUNK_SIZE);
+    const slice = bytes.subarray(start, end);
+    await env.SYNC_DB.prepare(
+      "INSERT INTO sync_chunks (user_id, object_key, chunk_index, data) VALUES (?, ?, ?, ?)"
+    )
+      .bind(userId, objectKey, i, slice)
+      .run();
+  }
+  return { length: bytes.byteLength, sha };
+}
+
+async function getObject(env, userId, objectKey, headOnly = false) {
+  const meta = await env.SYNC_DB.prepare(
+    "SELECT byte_length, sha256, chunk_count, storage_kind FROM sync_objects WHERE user_id = ? AND object_key = ?"
+  )
+    .bind(userId, objectKey)
+    .first();
+
+  if (!meta) {
+    // Also probe R2 directly if bound
+    if (env.SYNC_R2) {
+      const r2Key = `u/${userId}/${objectKey}`;
+      const r2Obj = headOnly ? await env.SYNC_R2.head(r2Key) : await env.SYNC_R2.get(r2Key);
+      if (r2Obj) {
+        return new Response(headOnly ? null : r2Obj.body, {
+          status: 200,
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-length": String(r2Obj.size),
+            "cache-control": "no-store",
+          },
+        });
+      }
+    }
+    return new Response(null, { status: 404 });
+  }
+
+  if (headOnly) {
+    return new Response(null, {
+      status: 200,
+      headers: {
+        "content-type": "application/octet-stream",
+        "content-length": String(meta.byte_length),
+        "x-stealth-sha256": meta.sha256 || "",
+        "cache-control": "no-store",
+      },
+    });
+  }
+
+  if (meta.storage_kind === "r2" && env.SYNC_R2) {
+    const r2Obj = await env.SYNC_R2.get(`u/${userId}/${objectKey}`);
+    if (!r2Obj) return new Response(null, { status: 404 });
+    return new Response(r2Obj.body, {
+      status: 200,
+      headers: {
+        "content-type": "application/octet-stream",
+        "content-length": String(r2Obj.size),
+        "cache-control": "no-store",
+      },
+    });
+  }
+
+  // Stream D1 chunks sequentially without buffering all chunks into a giant JS array if possible
+  const { results } = await env.SYNC_DB.prepare(
+    "SELECT data FROM sync_chunks WHERE user_id = ? AND object_key = ? ORDER BY chunk_index ASC"
+  )
+    .bind(userId, objectKey)
+    .all();
+
+  const assembled = new Uint8Array(meta.byte_length);
+  let offset = 0;
+  for (const row of results) {
+    const chunk = row.data instanceof Uint8Array ? row.data : new Uint8Array(row.data);
+    assembled.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new Response(assembled, {
+    status: 200,
+    headers: {
+      "content-type": "application/octet-stream",
+      "content-length": String(meta.byte_length),
+      "x-stealth-sha256": meta.sha256 || "",
+      "cache-control": "no-store",
+    },
+  });
+}
+
+async function deleteObject(env, userId, objectKey) {
+  if (env.SYNC_R2) {
+    await env.SYNC_R2.delete(`u/${userId}/${objectKey}`).catch(() => {});
+  }
+  await env.SYNC_DB.prepare("DELETE FROM sync_chunks WHERE user_id = ? AND object_key = ?")
+    .bind(userId, objectKey)
+    .run();
+  await env.SYNC_DB.prepare("DELETE FROM sync_objects WHERE user_id = ? AND object_key = ?")
+    .bind(userId, objectKey)
+    .run();
+}
+
+export default {
+  async fetch(request, env) {
+    try {
+      const url = new URL(request.url);
+      const path = url.pathname;
+      const method = request.method.toUpperCase();
+
+      if (path === "/health" && method === "GET") {
+        return json({
+          ok: true,
+          service: "stealth-cloud-sync",
+          version: 1,
+          storage: env.SYNC_R2 ? "r2" : "d1",
+          maxBlobBytes: env.SYNC_R2 ? 0 : MAX_D1_BLOB_BYTES,
+        });
+      }
+
+      // --- Auth endpoints ---
+      if (path === "/v1/auth/kdf" && method === "POST") {
+        const body = await readJson(request);
+        const email = normalizeEmail(body?.email);
+        if (!email) return errorJson("请输入有效的邮箱地址。", 400);
+
+        const user = await env.SYNC_DB.prepare("SELECT kdf_salt, kdf_iterations FROM users WHERE email = ?")
+          .bind(email)
+          .first();
+        if (user) {
+          return json({ ok: true, kdfSaltHex: user.kdf_salt, kdfIterations: user.kdf_iterations });
+        }
+        // Anti-enumeration deterministic salt for non-existent emails
+        const fake = await hmacSha256(env.TOKEN_SECRET, "fake-kdf-salt:" + email);
+        return json({ ok: true, kdfSaltHex: bytesToHex(fake.subarray(0, 16)), kdfIterations: 600000 });
+      }
+
+      if (path === "/v1/auth/register" && method === "POST") {
+        const body = await readJson(request);
+        const email = normalizeEmail(body?.email);
+        const kdfSaltHex = typeof body?.kdfSaltHex === "string" ? body.kdfSaltHex.trim() : "";
+        const kdfIterations = Number(body?.kdfIterations || 600000);
+        const authHashHex = typeof body?.authHashHex === "string" ? body.authHashHex.trim() : "";
+
+        if (!email) return errorJson("请输入有效的邮箱地址。", 400);
+        if (kdfSaltHex.length !== 32 || !HEX_RE.test(kdfSaltHex)) return errorJson("KDF 盐值格式无效。", 400);
+        if (!Number.isInteger(kdfIterations) || kdfIterations < 100000 || kdfIterations > 2000000)
+          return errorJson("KDF 迭代次数超出安全范围。", 400);
+        if (authHashHex.length !== 64 || !HEX_RE.test(authHashHex)) return errorJson("鉴权哈希格式无效。", 400);
+
+        const existing = await env.SYNC_DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+        if (existing) return errorJson("该邮箱已注册，请直接选择「登录已有账号」。", 409, "email_exists");
+
+        const userId = crypto.randomUUID();
+        const serverSalt = randomHex(16);
+        const verifier = await computeServerVerifier(authHashHex, serverSalt);
+        const now = Math.floor(Date.now() / 1000);
+
+        await env.SYNC_DB.prepare(
+          "INSERT INTO users (id, email, kdf_salt, kdf_iterations, server_salt, auth_verifier, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)"
+        )
+          .bind(userId, email, kdfSaltHex.toLowerCase(), kdfIterations, serverSalt, verifier, now, now)
+          .run();
+
+        const session = await issueSession(env, userId, body?.deviceId, body?.deviceName);
+        return json({ ok: true, userId, email, accessToken: session.token, expiresAtUtc: session.expiresAtUtc }, 201);
+      }
+
+      if (path === "/v1/auth/login" && method === "POST") {
+        const body = await readJson(request);
+        const email = normalizeEmail(body?.email);
+        const authHashHex = typeof body?.authHashHex === "string" ? body.authHashHex.trim() : "";
+        if (!email || authHashHex.length !== 64 || !HEX_RE.test(authHashHex))
+          return errorJson("邮箱或主密码不正确。", 401, "invalid_credentials");
+
+        const user = await env.SYNC_DB.prepare(
+          "SELECT id, email, server_salt, auth_verifier, failed_attempts, locked_until FROM users WHERE email = ?"
+        )
+          .bind(email)
+          .first();
+        if (!user) return errorJson("邮箱或主密码不正确。", 401, "invalid_credentials");
+
+        const now = Math.floor(Date.now() / 1000);
+        if (user.locked_until > now) {
+          const wait = user.locked_until - now;
+          return errorJson(`尝试次数过多，请 ${wait} 秒后再试。`, 429, "locked_out");
+        }
+
+        const candidate = await computeServerVerifier(authHashHex, user.server_salt);
+        const valid = await timingSafeHexEqual(env.TOKEN_SECRET, candidate, user.auth_verifier);
+        if (!valid) {
+          const nextFail = (user.failed_attempts || 0) + 1;
+          const lockUntil = nextFail >= MAX_FAILED_LOGINS ? now + LOCKOUT_SECONDS : 0;
+          await env.SYNC_DB.prepare("UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?")
+            .bind(nextFail >= MAX_FAILED_LOGINS ? 0 : nextFail, lockUntil, user.id)
+            .run();
+          return errorJson("邮箱或主密码不正确。", 401, "invalid_credentials");
+        }
+
+        await env.SYNC_DB.prepare("UPDATE users SET failed_attempts = 0, locked_until = 0, updated_at = ? WHERE id = ?")
+          .bind(now, user.id)
+          .run();
+        const session = await issueSession(env, user.id, body?.deviceId, body?.deviceName);
+        return json({ ok: true, userId: user.id, email: user.email, accessToken: session.token, expiresAtUtc: session.expiresAtUtc });
+      }
+
+      // --- Authenticated endpoints ---
+      const session = await authenticate(request, env);
+      if (!session) return errorJson("登录状态已过期或无效，请重新登录云端同步。", 401, "unauthorized");
+
+      if (path === "/v1/auth/me" && method === "GET") {
+        return json({
+          ok: true,
+          userId: session.userId,
+          email: session.email,
+          revision: session.revision,
+          storage: env.SYNC_R2 ? "r2" : "d1",
+        });
+      }
+
+      if (path === "/v1/auth/logout" && method === "POST") {
+        await env.SYNC_DB.prepare("DELETE FROM sessions WHERE id = ?").bind(session.sessionId).run();
+        return json({ ok: true });
+      }
+
+      if (path === "/v1/auth/rotate" && method === "POST") {
+        const body = await readJson(request);
+        const currentAuthHashHex = typeof body?.currentAuthHashHex === "string" ? body.currentAuthHashHex.trim() : "";
+        const newKdfSaltHex = typeof body?.newKdfSaltHex === "string" ? body.newKdfSaltHex.trim() : "";
+        const newKdfIterations = Number(body?.newKdfIterations || 600000);
+        const newAuthHashHex = typeof body?.newAuthHashHex === "string" ? body.newAuthHashHex.trim() : "";
+
+        if (currentAuthHashHex.length !== 64 || !HEX_RE.test(currentAuthHashHex) ||
+            newAuthHashHex.length !== 64 || !HEX_RE.test(newAuthHashHex) ||
+            newKdfSaltHex.length !== 32 || !HEX_RE.test(newKdfSaltHex)) {
+          return errorJson("轮换参数无效。", 400);
+        }
+
+        const user = await env.SYNC_DB.prepare("SELECT server_salt, auth_verifier FROM users WHERE id = ?")
+          .bind(session.userId)
+          .first();
+        if (!user) return errorJson("账号不存在。", 404);
+        const check = await computeServerVerifier(currentAuthHashHex, user.server_salt);
+        if (!(await timingSafeHexEqual(env.TOKEN_SECRET, check, user.auth_verifier)))
+          return errorJson("当前主密码校验失败。", 401, "invalid_credentials");
+
+        const nextServerSalt = randomHex(16);
+        const nextVerifier = await computeServerVerifier(newAuthHashHex, nextServerSalt);
+        const now = Math.floor(Date.now() / 1000);
+        await env.SYNC_DB.prepare(
+          "UPDATE users SET kdf_salt = ?, kdf_iterations = ?, server_salt = ?, auth_verifier = ?, updated_at = ? WHERE id = ?"
+        )
+          .bind(newKdfSaltHex.toLowerCase(), newKdfIterations, nextServerSalt, nextVerifier, now, session.userId)
+          .run();
+        // Revoke other devices' stale sessions
+        await env.SYNC_DB.prepare("DELETE FROM sessions WHERE user_id = ? AND id != ?")
+          .bind(session.userId, session.sessionId)
+          .run();
+        return json({ ok: true });
+      }
+
+      // --- Sync object endpoints ---
+      if (path === "/v1/sync/manifest") {
+        if (method === "GET") return getObject(env, session.userId, "sync-v1/manifest.sealed", false);
+        if (method === "HEAD") return getObject(env, session.userId, "sync-v1/manifest.sealed", true);
+        if (method === "PUT") {
+          const nextRevHeader = request.headers.get("x-stealth-revision");
+          const put = await putObject(env, session.userId, "sync-v1/manifest.sealed", request, MAX_META_BYTES);
+          if (put.error) return put.error;
+          const nextRev = Number(nextRevHeader || "0");
+          if (Number.isInteger(nextRev) && nextRev > 0) {
+            await env.SYNC_DB.prepare("UPDATE users SET revision = ?, updated_at = ? WHERE id = ?")
+              .bind(nextRev, Math.floor(Date.now() / 1000), session.userId)
+              .run();
+          }
+          return json({ ok: true, length: put.length });
+        }
+      }
+
+      if (path === "/v1/sync/catalog") {
+        if (method === "GET") return getObject(env, session.userId, "sync-v1/catalog.sealed", false);
+        if (method === "HEAD") return getObject(env, session.userId, "sync-v1/catalog.sealed", true);
+        if (method === "PUT") {
+          const put = await putObject(env, session.userId, "sync-v1/catalog.sealed", request, MAX_META_BYTES);
+          if (put.error) return put.error;
+          return json({ ok: true, length: put.length });
+        }
+      }
+
+      if (path.startsWith("/v1/sync/blobs/")) {
+        const name = decodeURIComponent(path.slice("/v1/sync/blobs/".length));
+        if (!BLOB_NAME_RE.test(name)) return errorJson("非法媒体块名称。", 400);
+        const key = "sync-v1/blobs/" + name;
+        if (method === "GET") return getObject(env, session.userId, key, false);
+        if (method === "HEAD") return getObject(env, session.userId, key, true);
+        if (method === "PUT") {
+          const put = await putObject(env, session.userId, key, request, 0);
+          if (put.error) return put.error;
+          return json({ ok: true, length: put.length });
+        }
+        if (method === "DELETE") {
+          await deleteObject(env, session.userId, key);
+          return new Response(null, { status: 204 });
+        }
+      }
+
+      return errorJson("接口不存在。", 404, "not_found");
+    } catch (err) {
+      console.error(JSON.stringify({ event: "worker_error", message: err?.message || String(err) }));
+      return errorJson("云端同步服务内部错误，请稍后重试。", 500, "internal_error");
+    }
+  },
+};

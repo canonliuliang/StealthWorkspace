@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -22,269 +23,151 @@ internal static class CloudSyncSelfTest
             if (!ok) throw new InvalidOperationException($"CloudSync test failed: {name} ({detail})");
         }
 
-        string syncRoot = Path.Combine(root, "cloud-sync");
+        string syncRoot = Path.Combine(root, "stealth-cloud-sync");
         Directory.CreateDirectory(syncRoot);
 
-        // 1. Zero-knowledge manifest/catalog encryption round-trip & tamper rejection
-        var sampleManifest = new CloudSyncManifest(1, 1, "vault-1", DateTime.UtcNow, "dev-a", "PC-A", new string('A', 64), 123, true, []);
-        byte[] sealedM = CloudSyncCrypto.SealManifest(sampleManifest, "SyncPass#2026!");
-        var openedM = CloudSyncCrypto.OpenManifest(sealedM, "SyncPass#2026!");
-        Check(openedM.Revision == 1 && openedM.VaultIdentity == "vault-1", "manifest AEAD round-trip");
+        // 1. Zero-knowledge dual derivation & AEAD frame integrity
+        byte[] testMaster = CryptoService.GenerateRandomBytes(CryptoService.KeySize);
+        string authHex = CloudSyncCrypto.DeriveAuthHashHex(testMaster, "Alice@Example.com");
+        byte[] syncKey = CloudSyncCrypto.DeriveSyncKey(testMaster, "alice@example.com");
+        byte[] otherKey = CloudSyncCrypto.DeriveSyncKey(testMaster, "bob@example.com");
+        Check(authHex.Length == 64 && !string.Equals(authHex, Convert.ToHexString(syncKey), StringComparison.OrdinalIgnoreCase),
+            "HKDF separates AuthHash and SyncKey cleanly");
 
-        bool wrongPassRejected = false;
-        try { _ = CloudSyncCrypto.OpenManifest(sealedM, "WrongPass#2026!"); }
-        catch (InvalidDataException) { wrongPassRejected = true; }
-        Check(wrongPassRejected, "wrong sync password rejected");
+        var sampleManifest = new CloudSyncManifest(1, 1, "vault-1", DateTime.UtcNow, "dev-a", "PC-A", new string('A', 64), 123, true, []);
+        byte[] sealedM = CloudSyncCrypto.SealManifest(sampleManifest, syncKey);
+        var openedM = CloudSyncCrypto.OpenManifest(sealedM, syncKey);
+        Check(openedM.Revision == 1 && openedM.VaultIdentity == "vault-1", "manifest AEAD V2 round-trip");
+
+        bool wrongKeyRejected = false;
+        try { _ = CloudSyncCrypto.OpenManifest(sealedM, otherKey); }
+        catch (InvalidDataException) { wrongKeyRejected = true; }
+        Check(wrongKeyRejected, "wrong SyncKey rejected");
 
         byte[] tampered = (byte[])sealedM.Clone();
         tampered[^1] ^= 0x5A;
         bool tamperRejected = false;
-        try { _ = CloudSyncCrypto.OpenManifest(tampered, "SyncPass#2026!"); }
+        try { _ = CloudSyncCrypto.OpenManifest(tampered, syncKey); }
         catch (InvalidDataException) { tamperRejected = true; }
         Check(tamperRejected, "tampered ciphertext rejected");
 
-        // 2. End-to-end S3 SigV4 multi-device sync, zero-knowledge inspection, restore, and two-way conflict merge
-        await using (var s3Server = new LoopbackStorageServer(requireSigV4: true))
+        // 2. Full Stealth Cloud Account Protocol (Register, Zero-Knowledge check, Fresh Restore, Two-Way Merge, Password Rotation)
+        await using var cloudServer = new LoopbackCloudSyncServer();
+        const string email = "tester@stealth.example";
+        const string masterPwd = "MasterVault#2026";
+        const string rotatedPwd = "RotatedMaster#2027";
+
+        string dirA = Path.Combine(syncRoot, "device-a");
+        string dirB = Path.Combine(syncRoot, "device-b");
+        string dirC = Path.Combine(syncRoot, "device-c");
+        string srcDir = Path.Combine(syncRoot, "sources");
+        Directory.CreateDirectory(srcDir);
+
+        byte[] payload1 = Encoding.UTF8.GetBytes("CLOUD_SECRET_MEDIA_ONE_" + new string('X', 4096));
+        byte[] payloadA2 = Encoding.UTF8.GetBytes("CLOUD_DEVICE_A_MEDIA_" + new string('Y', 2048));
+        byte[] payloadB2 = Encoding.UTF8.GetBytes("CLOUD_DEVICE_B_MEDIA_" + new string('Z', 3072));
+        string file1 = Path.Combine(srcDir, "m1.bin");
+        string fileA2 = Path.Combine(srcDir, "a2.bin");
+        string fileB2 = Path.Combine(srcDir, "b2.bin");
+        await File.WriteAllBytesAsync(file1, payload1);
+        await File.WriteAllBytesAsync(fileA2, payloadA2);
+        await File.WriteAllBytesAsync(fileB2, payloadB2);
+
+        // Device A initializes local vault, adds bookmark + media, registers with ONLY email
+        var vaultA = new VaultService(dirA);
+        await vaultA.InitializeVaultAsync(masterPwd);
+        var settingsA = new SettingsService(dirA, null, vaultA);
+        settingsA.SetBookmarkWorkspace(false);
+        Check(settingsA.AddBookmark("Private Alpha", "https://alpha.stealth.example/secret"), "device A bookmark added");
+        Check(await vaultA.ImportFileAsync(file1, shredOriginal: false) != null, "device A media 1 imported");
+
+        var syncA = new CloudSyncService(vaultA, settingsA, dirA);
+        var regPush = await syncA.RegisterAndSyncAsync(email, cloudServer.BaseUrl);
+        Check(regPush.Revision == 1 && regPush.UploadedBlobs == 1, "device A registered with email only and pushed revision #1");
+
+        // Verify ZERO master password or plaintext ever touched the cloud server
+        bool leakedPlaintext = cloudServer.SawMasterPassword(masterPwd) || cloudServer.Objects.Values.Any(bytes =>
         {
-            const string masterPwd = "MasterVault#2026";
-            const string syncPwd = "ZeroKnowledge#2026";
+            string text = Encoding.Latin1.GetString(bytes);
+            return text.Contains("alpha.stealth.example", StringComparison.OrdinalIgnoreCase) ||
+                   text.Contains("Private Alpha", StringComparison.Ordinal) ||
+                   text.Contains("CLOUD_SECRET_MEDIA_ONE", StringComparison.Ordinal);
+        });
+        Check(!leakedPlaintext, "cloud server never receives master password or plaintext data");
 
-            string dirA = Path.Combine(syncRoot, "s3-device-a");
-            string dirB = Path.Combine(syncRoot, "s3-device-b");
-            string dirD = Path.Combine(syncRoot, "s3-device-unrelated");
-            string srcDir = Path.Combine(syncRoot, "sources");
-            Directory.CreateDirectory(srcDir);
+        // Wrong password rejected on Device B login/restore
+        var vaultWrong = new VaultService(Path.Combine(syncRoot, "device-wrong"));
+        var syncWrong = new CloudSyncService(vaultWrong, null, Path.Combine(syncRoot, "device-wrong"));
+        bool wrongLoginRejected = false;
+        try { await syncWrong.LoginAndRestoreNewDeviceAsync(email, "WrongMaster#9999", cloudServer.BaseUrl); }
+        catch (UnauthorizedAccessException) { wrongLoginRejected = true; }
+        Check(wrongLoginRejected, "new device login rejects wrong master password");
 
-            byte[] payload1 = Encoding.UTF8.GetBytes("SUPER_SECRET_MEDIA_ONE_" + new string('X', 4096));
-            byte[] payloadA2 = Encoding.UTF8.GetBytes("DEVICE_A_OFFLINE_MEDIA_" + new string('Y', 2048));
-            byte[] payloadB2 = Encoding.UTF8.GetBytes("DEVICE_B_OFFLINE_MEDIA_" + new string('Z', 3072));
-            string file1 = Path.Combine(srcDir, "m1.bin");
-            string fileA2 = Path.Combine(srcDir, "a2.bin");
-            string fileB2 = Path.Combine(srcDir, "b2.bin");
-            await File.WriteAllBytesAsync(file1, payload1);
-            await File.WriteAllBytesAsync(fileA2, payloadA2);
-            await File.WriteAllBytesAsync(fileB2, payloadB2);
+        // Device B restores from cloud using ONLY email + original master password
+        var vaultB = new VaultService(dirB);
+        var settingsB = new SettingsService(dirB, null, vaultB);
+        var syncB = new CloudSyncService(vaultB, settingsB, dirB);
+        var restoreB = await syncB.LoginAndRestoreNewDeviceAsync(email, masterPwd, cloudServer.BaseUrl);
+        Check(restoreB.Revision == 1 && restoreB.DownloadedBlobs == 1, "fresh device B restored revision #1 with email + master password");
 
-            var vaultA = new VaultService(dirA);
-            await vaultA.InitializeVaultAsync(masterPwd);
-            var settingsA = new SettingsService(dirA, null, vaultA);
-            settingsA.SetBookmarkWorkspace(false);
-            Check(settingsA.AddBookmark("Private Alpha", "https://alpha.stealth.example/secret-path"), "device A bookmark added");
-            var imported1 = await vaultA.ImportFileAsync(file1, shredOriginal: false);
-            Check(imported1 != null, "device A media 1 imported");
+        using (var verifyB = await vaultB.VerifyPasswordAsync(masterPwd))
+            Check(vaultB.ApplyUnlock(verifyB), "device B unlocked restored vault with original master password");
+        settingsB.SetBookmarkWorkspace(false);
+        Check(settingsB.CurrentBookmarks.Any(b => b.Url.Contains("alpha.stealth.example", StringComparison.OrdinalIgnoreCase)),
+            "device B received encrypted bookmarks");
+        Check(vaultB.VisibleItems.Count == 1 && (await ReadDecryptedBytesAsync(vaultB, vaultB.VisibleItems[0])).SequenceEqual(payload1),
+            "device B decrypted media 1 matches original bytes");
 
-            var s3ConfigA = new CloudSyncConfig
-            {
-                Provider = CloudSyncProvider.S3Compatible,
-                Endpoint = s3Server.BaseUrl,
-                Bucket = "stealth-bucket",
-                Region = "auto",
-                Prefix = "vault-sync",
-                AccessKeyId = "AKIASTEALTHTEST",
-                SecretAccessKey = "SecretKeyForStealthSigV4Test123456",
-                SyncPassword = syncPwd,
-                SyncMediaVault = true,
-                DeviceId = "device-a",
-                DeviceName = "DeviceA"
-            };
-            var syncA = new CloudSyncService(vaultA, settingsA, dirA);
-            await syncA.TestConnectionAsync(s3ConfigA);
-            syncA.SaveConfig(s3ConfigA);
+        // Immediate no-op sync on Device B
+        var noopB = await syncB.SyncAsync(CloudSyncMode.SmartMerge);
+        Check(noopB.Direction == "noop" && noopB.UploadedBlobs == 0 && noopB.DownloadedBlobs == 0,
+            "device B immediate re-sync is a clean no-op");
 
-            var push1 = await syncA.SyncAsync(CloudSyncMode.SmartMerge);
-            Check(push1.Revision == 1 && push1.UploadedBlobs == 1, "S3 initial push uploaded catalog + 1 blob");
-            Check(s3Server.SawSigV4, "S3 backend signed requests with AWS4-HMAC-SHA256");
+        // Offline two-way concurrent edits on BOTH Device A and Device B
+        Check(settingsA.AddBookmark("Alpha Two", "https://a2.stealth.example/"), "device A offline bookmark");
+        Check(await vaultA.ImportFileAsync(fileA2, shredOriginal: false) != null, "device A offline media");
+        var pushA2 = await syncA.SyncAsync(CloudSyncMode.SmartMerge);
+        Check(pushA2.Revision == 2 && pushA2.UploadedBlobs == 1, "device A incremental push uploaded only 1 new blob");
 
-            // Verify ZERO plaintext leakage in any stored cloud object!
-            bool leakedPlaintext = s3Server.Objects.Values.Any(bytes =>
-            {
-                string text = Encoding.Latin1.GetString(bytes);
-                return text.Contains("alpha.stealth.example", StringComparison.OrdinalIgnoreCase) ||
-                       text.Contains("Private Alpha", StringComparison.Ordinal) ||
-                       text.Contains("SUPER_SECRET_MEDIA_ONE", StringComparison.Ordinal);
-            });
-            Check(!leakedPlaintext, "cloud storage contains zero plaintext bookmarks or media");
+        Check(settingsB.AddBookmark("Beta Two", "https://b2.stealth.example/"), "device B offline bookmark");
+        Check(await vaultB.ImportFileAsync(fileB2, shredOriginal: false) != null, "device B offline media");
+        var mergeB = await syncB.SyncAsync(CloudSyncMode.SmartMerge);
+        Check(mergeB.Direction == "merged" && mergeB.Revision == 3 && mergeB.DownloadedBlobs == 1 && mergeB.UploadedBlobs == 1,
+            "device B two-way merge pulled A's new blob and pushed B's new blob as revision #3");
+        Check(settingsB.CurrentBookmarks.Count == 3 && vaultB.VisibleItems.Count == 3,
+            "device B retains all 3 bookmarks and 3 media items after two-way merge");
 
-            // Device B: fresh empty vault restores directly from S3 cloud
-            var vaultB = new VaultService(dirB);
-            var settingsB = new SettingsService(dirB, null, vaultB);
-            var syncB = new CloudSyncService(vaultB, settingsB, dirB);
-            var s3ConfigB = s3ConfigA.Clone();
-            s3ConfigB.DeviceId = "device-b";
-            s3ConfigB.DeviceName = "DeviceB";
+        var pullA3 = await syncA.SyncAsync(CloudSyncMode.SmartMerge);
+        Check(pullA3.Direction == "download" && pullA3.Revision == 3 && pullA3.DownloadedBlobs == 1 && pullA3.UploadedBlobs == 0,
+            "device A pure pull fetched only B's new blob without bumping revision");
+        Check(settingsA.CurrentBookmarks.Count == 3 && vaultA.VisibleItems.Count == 3,
+            "device A has all 3 bookmarks and 3 media items after pull");
 
-            var restoreB = await syncB.RestoreFromCloudAsync(s3ConfigB);
-            Check(restoreB.Revision == 1 && restoreB.DownloadedBlobs == 1, "S3 fresh device B restored revision #1");
-
-            using (var verifyB = await vaultB.VerifyPasswordAsync(masterPwd))
-            {
-                Check(vaultB.ApplyUnlock(verifyB), "device B unlocked restored vault with original master password");
-            }
-            settingsB.SetBookmarkWorkspace(false);
-            Check(settingsB.CurrentBookmarks.Any(b => b.Url.Contains("alpha.stealth.example", StringComparison.OrdinalIgnoreCase)),
-                "device B received encrypted bookmarks");
-            Check(vaultB.VisibleItems.Count == 1, "device B received encrypted media item");
-            byte[] decryptedB1 = await ReadDecryptedBytesAsync(vaultB, vaultB.VisibleItems[0]);
-            Check(decryptedB1.SequenceEqual(payload1), "device B decrypted media 1 matches original bytes");
-
-            // Immediate no-op sync on device B should upload/download nothing
-            var noopB = await syncB.SyncAsync(CloudSyncMode.SmartMerge);
-            Check(noopB.Direction == "noop" && noopB.UploadedBlobs == 0 && noopB.DownloadedBlobs == 0,
-                "device B immediate re-sync is a clean no-op");
-
-            // Offline two-way concurrent edits on BOTH Device A and Device B
-            Check(settingsA.AddBookmark("Alpha Two", "https://a2.stealth.example/"), "device A offline bookmark");
-            Check(await vaultA.ImportFileAsync(fileA2, shredOriginal: false) != null, "device A offline media");
-            var pushA2 = await syncA.SyncAsync(CloudSyncMode.SmartMerge);
-            Check(pushA2.Revision == 2 && pushA2.UploadedBlobs == 1, "device A incremental push uploaded only 1 new blob");
-
-            Check(settingsB.AddBookmark("Beta Two", "https://b2.stealth.example/"), "device B offline bookmark");
-            Check(await vaultB.ImportFileAsync(fileB2, shredOriginal: false) != null, "device B offline media");
-            var mergeB = await syncB.SyncAsync(CloudSyncMode.SmartMerge);
-            Check(mergeB.Direction == "merged" && mergeB.Revision == 3 && mergeB.DownloadedBlobs == 1 && mergeB.UploadedBlobs == 1,
-                "device B two-way merge pulled A's new blob and pushed B's new blob as revision #3");
-            Check(settingsB.CurrentBookmarks.Count == 3 && vaultB.VisibleItems.Count == 3,
-                "device B retains all 3 bookmarks and 3 media items after two-way merge");
-
-            // Device A pulls merged revision #3
-            var pullA3 = await syncA.SyncAsync(CloudSyncMode.SmartMerge);
-            Check(pullA3.Direction == "download" && pullA3.Revision == 3 && pullA3.DownloadedBlobs == 1 && pullA3.UploadedBlobs == 0,
-                "device A pure pull fetched only B's new blob without bumping revision");
-            Check(settingsA.CurrentBookmarks.Count == 3 && vaultA.VisibleItems.Count == 3,
-                "device A has all 3 bookmarks and 3 media items after pull");
-
-            var bItemOnA = vaultA.VisibleItems.Single(i => i.FileSizeBytes == payloadB2.Length);
-            Check((await ReadDecryptedBytesAsync(vaultA, bItemOnA)).SequenceEqual(payloadB2),
-                "device A decrypts device B's merged media accurately");
-
-            // Unrelated vault (different master salt/key) must be safely rejected
-            var vaultD = new VaultService(dirD);
-            await vaultD.InitializeVaultAsync("OtherMaster#9999");
-            var syncD = new CloudSyncService(vaultD, null, dirD);
-            syncD.SaveConfig(s3ConfigA.Clone());
-            bool mismatchRejected = false;
-            try { await syncD.SyncAsync(CloudSyncMode.SmartMerge); }
-            catch (InvalidOperationException) { mismatchRejected = true; }
-            Check(mismatchRejected, "unrelated local vault safely rejected from overwriting cloud vault");
+        // Master password rotation synced to cloud -> fresh Device C logs in with NEW password!
+        byte[] oldMasterKey = vaultA.CopyUnlockedCloudKeyMaterial().MasterKeyCopy;
+        try
+        {
+            await vaultA.ChangeMasterPasswordAsync(rotatedPwd);
+            await syncA.RotateCloudPasswordAsync(oldMasterKey);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(oldMasterKey);
         }
 
-        // 3. WebDAV backend (Basic Auth + MKCOL + PUT + GET + HEAD + Restore)
-        await using (var davServer = new LoopbackStorageServer(requireSigV4: false, expectedBasicUser: "stealth", expectedBasicPass: "app-pass-123"))
-        {
-            const string davMaster = "WebDavMaster#2026";
-            const string davSyncPwd = "WebDavSyncKey#2026";
-
-            string dirSrc = Path.Combine(syncRoot, "dav-src");
-            string dirDst = Path.Combine(syncRoot, "dav-dst");
-            string srcFile = Path.Combine(syncRoot, "dav-sample.bin");
-            byte[] davBytes = Encoding.UTF8.GetBytes("WEBDAV_ENCRYPTED_PAYLOAD_" + new string('W', 2048));
-            await File.WriteAllBytesAsync(srcFile, davBytes);
-
-            var vault1 = new VaultService(dirSrc);
-            await vault1.InitializeVaultAsync(davMaster);
-            var settings1 = new SettingsService(dirSrc, null, vault1);
-            settings1.SetBookmarkWorkspace(false);
-            Check(settings1.AddBookmark("WebDAV Site", "https://dav.stealth.example/"), "WebDAV bookmark added");
-            Check(await vault1.ImportFileAsync(srcFile, shredOriginal: false) != null, "WebDAV media imported");
-
-            var davCfg = new CloudSyncConfig
-            {
-                Provider = CloudSyncProvider.WebDav,
-                WebDavUrl = davServer.BaseUrl + "/dav/Stealth/",
-                WebDavUsername = "stealth",
-                WebDavPassword = "app-pass-123",
-                Prefix = "my-sync",
-                SyncPassword = davSyncPwd,
-                SyncMediaVault = true
-            };
-            var sync1 = new CloudSyncService(vault1, settings1, dirSrc);
-            await sync1.TestConnectionAsync(davCfg);
-            sync1.SaveConfig(davCfg);
-            var davPush = await sync1.SyncAsync(CloudSyncMode.SmartMerge);
-            Check(davPush.Revision == 1 && davPush.UploadedBlobs == 1 && davServer.SawMkcol && davServer.SawBasicAuth,
-                "WebDAV backend created folders with MKCOL, sent Basic Auth, and uploaded vault");
-
-            var vault2 = new VaultService(dirDst);
-            var settings2 = new SettingsService(dirDst, null, vault2);
-            var sync2 = new CloudSyncService(vault2, settings2, dirDst);
-            var davRestore = await sync2.RestoreFromCloudAsync(davCfg.Clone());
-            Check(davRestore.Revision == 1 && davRestore.DownloadedBlobs == 1, "WebDAV restore succeeded");
-            using (var v2 = await vault2.VerifyPasswordAsync(davMaster))
-                Check(vault2.ApplyUnlock(v2), "WebDAV restored vault unlocks with original master password");
-            settings2.SetBookmarkWorkspace(false);
-            Check(settings2.CurrentBookmarks.Any(b => b.Url.Contains("dav.stealth.example", StringComparison.OrdinalIgnoreCase)) &&
-                  vault2.VisibleItems.Count == 1 &&
-                  (await ReadDecryptedBytesAsync(vault2, vault2.VisibleItems[0])).SequenceEqual(davBytes),
-                "WebDAV restored bookmarks and decrypted media match source");
-
-            // 4. Encrypted pairing code round-trip & wrong-password rejection
-            string pairingCode = sync1.ExportPairingCode();
-            Check(pairingCode.StartsWith(CloudSyncCrypto.PairingPrefix, StringComparison.Ordinal) &&
-                  !pairingCode.Contains("app-pass-123", StringComparison.Ordinal),
-                "pairing code hides credentials behind AEAD encryption");
-            var decodedPairing = CloudSyncCrypto.OpenPairingCode(pairingCode, davSyncPwd);
-            Check(decodedPairing.Provider == CloudSyncProvider.WebDav &&
-                  decodedPairing.WebDavPassword == "app-pass-123" &&
-                  decodedPairing.Prefix == "my-sync",
-                "pairing code round-trips provider credentials accurately");
-            bool badPairingRejected = false;
-            try { _ = CloudSyncCrypto.OpenPairingCode(pairingCode, "WrongSyncPass#99"); }
-            catch (InvalidDataException) { badPairingRejected = true; }
-            Check(badPairingRejected, "pairing code rejects wrong sync password");
-        }
-
-        // 5. SyncFolder backend (OneDrive / iCloud / Dropbox local sync folder)
-        {
-            const string folderMaster = "FolderMaster#2026";
-            const string folderSyncPwd = "FolderSyncPass#2026";
-            string sharedSyncFolder = Path.Combine(syncRoot, "onedrive-simulated");
-            string dirF1 = Path.Combine(syncRoot, "folder-dev-1");
-            string dirF2 = Path.Combine(syncRoot, "folder-dev-2");
-            string sampleFile = Path.Combine(syncRoot, "folder-sample.bin");
-            byte[] folderBytes = Encoding.UTF8.GetBytes("ONEDRIVE_ZERO_KNOWLEDGE_MEDIA_" + new string('F', 2048));
-            await File.WriteAllBytesAsync(sampleFile, folderBytes);
-
-            var vf1 = new VaultService(dirF1);
-            await vf1.InitializeVaultAsync(folderMaster);
-            var sf1 = new SettingsService(dirF1, null, vf1);
-            sf1.SetBookmarkWorkspace(false);
-            Check(sf1.AddBookmark("OneDrive Link", "https://onedrive.stealth.example/"), "SyncFolder bookmark added");
-            Check(await vf1.ImportFileAsync(sampleFile, shredOriginal: false) != null, "SyncFolder media imported");
-
-            var folderCfg = new CloudSyncConfig
-            {
-                Provider = CloudSyncProvider.SyncFolder,
-                SyncFolderPath = sharedSyncFolder,
-                SyncPassword = folderSyncPwd,
-                SyncMediaVault = true
-            };
-            var syncF1 = new CloudSyncService(vf1, sf1, dirF1);
-            await syncF1.TestConnectionAsync(folderCfg);
-            syncF1.SaveConfig(folderCfg);
-            var fPush = await syncF1.SyncAsync(CloudSyncMode.SmartMerge);
-            Check(fPush.Revision == 1 && fPush.UploadedBlobs == 1, "SyncFolder push wrote encrypted manifest, catalog, and blob");
-
-            // Ensure zero plaintext inside the synced folder
-            bool folderLeak = Directory.EnumerateFiles(sharedSyncFolder, "*", SearchOption.AllDirectories)
-                .Any(p => Encoding.Latin1.GetString(File.ReadAllBytes(p)).Contains("onedrive.stealth.example", StringComparison.OrdinalIgnoreCase));
-            Check(!folderLeak, "SyncFolder stores zero plaintext on disk");
-
-            // Restore on second machine via pairing code!
-            string folderPair = syncF1.ExportPairingCode();
-            var restoredCfg = CloudSyncCrypto.OpenPairingCode(folderPair, folderSyncPwd);
-            var vf2 = new VaultService(dirF2);
-            var sf2 = new SettingsService(dirF2, null, vf2);
-            var syncF2 = new CloudSyncService(vf2, sf2, dirF2);
-            var fRestore = await syncF2.RestoreFromCloudAsync(restoredCfg);
-            Check(fRestore.Revision == 1 && fRestore.DownloadedBlobs == 1, "SyncFolder restore via pairing code succeeded");
-            using (var v = await vf2.VerifyPasswordAsync(folderMaster))
-                Check(vf2.ApplyUnlock(v), "SyncFolder restored vault unlocks with original master password");
-            sf2.SetBookmarkWorkspace(false);
-            Check(sf2.CurrentBookmarks.Any(b => b.Url.Contains("onedrive.stealth.example", StringComparison.OrdinalIgnoreCase)) &&
-                  vf2.VisibleItems.Count == 1 &&
-                  (await ReadDecryptedBytesAsync(vf2, vf2.VisibleItems[0])).SequenceEqual(folderBytes),
-                "SyncFolder restored bookmarks and decrypted media match source");
-        }
+        var vaultC = new VaultService(dirC);
+        var settingsC = new SettingsService(dirC, null, vaultC);
+        var syncC = new CloudSyncService(vaultC, settingsC, dirC);
+        var restoreC = await syncC.LoginAndRestoreNewDeviceAsync(email, rotatedPwd, cloudServer.BaseUrl);
+        Check(restoreC.DownloadedBlobs == 3, "fresh device C restored all 3 re-encrypted media blobs after password rotation");
+        using (var verifyC = await vaultC.VerifyPasswordAsync(rotatedPwd))
+            Check(vaultC.ApplyUnlock(verifyC), "device C unlocked with rotated master password");
+        settingsC.SetBookmarkWorkspace(false);
+        Check(settingsC.CurrentBookmarks.Count == 3 && vaultC.VisibleItems.Count == 3,
+            "device C has all 3 bookmarks and 3 media items after password rotation");
+        var itemBOnC = vaultC.VisibleItems.Single(i => i.FileSizeBytes == payloadB2.Length);
+        Check((await ReadDecryptedBytesAsync(vaultC, itemBOnC)).SequenceEqual(payloadB2),
+            "device C decrypts re-encrypted merged media accurately");
     }
 
     private static async Task<byte[]> ReadDecryptedBytesAsync(VaultService vault, Models.VaultItem item)
@@ -295,30 +178,36 @@ internal static class CloudSyncSelfTest
         return ms.ToArray();
     }
 
-    private sealed class LoopbackStorageServer : IAsyncDisposable
+    private sealed class LoopbackCloudSyncServer : IAsyncDisposable
     {
+        private sealed class UserRecord
+        {
+            public required string Id { get; init; }
+            public required string Email { get; init; }
+            public required string KdfSaltHex { get; set; }
+            public required int KdfIterations { get; set; }
+            public required string AuthHashHex { get; set; }
+        }
+
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
         private readonly CancellationTokenSource _cts = new();
         private readonly Task _acceptLoop;
-        private readonly bool _requireSigV4;
-        private readonly string? _expectedBasic;
+        private readonly ConcurrentDictionary<string, UserRecord> _users = new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, string> _tokens = new(StringComparer.Ordinal);
+        private readonly ConcurrentBag<string> _seenBodies = new();
 
         public string BaseUrl { get; }
         public ConcurrentDictionary<string, byte[]> Objects { get; } = new(StringComparer.OrdinalIgnoreCase);
-        public bool SawSigV4 { get; private set; }
-        public bool SawBasicAuth { get; private set; }
-        public bool SawMkcol { get; private set; }
 
-        public LoopbackStorageServer(bool requireSigV4, string? expectedBasicUser = null, string? expectedBasicPass = null)
+        public LoopbackCloudSyncServer()
         {
-            _requireSigV4 = requireSigV4;
-            if (expectedBasicUser != null)
-                _expectedBasic = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{expectedBasicUser}:{expectedBasicPass ?? ""}"));
             _listener.Start();
             int port = ((IPEndPoint)_listener.LocalEndpoint).Port;
             BaseUrl = $"http://127.0.0.1:{port}";
             _acceptLoop = Task.Run(AcceptLoopAsync);
         }
+
+        public bool SawMasterPassword(string pwd) => _seenBodies.Any(b => b.Contains(pwd, StringComparison.Ordinal));
 
         private async Task AcceptLoopAsync()
         {
@@ -346,62 +235,130 @@ internal static class CloudSyncSelfTest
                     var req = await ReadRequestAsync(stream, _cts.Token);
                     if (req == null) break;
                     var (method, path, headers, body) = req.Value;
+                    string cleanPath = path.Split('?')[0];
+                    if (cleanPath.StartsWith("/v1/auth/", StringComparison.Ordinal))
+                        _seenBodies.Add(Encoding.UTF8.GetString(body));
 
-                    if (_requireSigV4)
+                    if (cleanPath == "/health" && method == "GET")
                     {
-                        if (!headers.TryGetValue("authorization", out string? auth) ||
-                            !auth.StartsWith("AWS4-HMAC-SHA256 ", StringComparison.Ordinal) ||
-                            !headers.ContainsKey("x-amz-date") ||
-                            !headers.ContainsKey("x-amz-content-sha256"))
-                        {
-                            await WriteResponseAsync(stream, 403, "Forbidden", null);
-                            continue;
-                        }
-                        SawSigV4 = true;
-                    }
-                    else if (_expectedBasic != null)
-                    {
-                        if (!headers.TryGetValue("authorization", out string? auth) || !string.Equals(auth, _expectedBasic, StringComparison.Ordinal))
-                        {
-                            await WriteResponseAsync(stream, 401, "Unauthorized", null);
-                            continue;
-                        }
-                        SawBasicAuth = true;
+                        await WriteJsonAsync(stream, 200, new { ok = true, service = "stealth-cloud-sync", storage = "d1", maxBlobBytes = 26214400 });
+                        continue;
                     }
 
-                    string key = Uri.UnescapeDataString(path.Split('?')[0]);
-                    switch (method.ToUpperInvariant())
+                    if (cleanPath == "/v1/auth/kdf" && method == "POST")
                     {
-                        case "OPTIONS":
-                            await WriteResponseAsync(stream, 200, "OK", null);
-                            break;
-                        case "MKCOL":
-                            SawMkcol = true;
-                            await WriteResponseAsync(stream, 201, "Created", null);
-                            break;
-                        case "PUT":
-                            Objects[key] = body;
-                            await WriteResponseAsync(stream, 200, "OK", null);
-                            break;
-                        case "HEAD":
-                            if (Objects.TryGetValue(key, out byte[]? headVal))
-                                await WriteResponseAsync(stream, 200, "OK", null, explicitLength: headVal.Length);
-                            else
-                                await WriteResponseAsync(stream, 404, "Not Found", null);
-                            break;
-                        case "GET":
-                            if (Objects.TryGetValue(key, out byte[]? getVal))
-                                await WriteResponseAsync(stream, 200, "OK", getVal);
-                            else
-                                await WriteResponseAsync(stream, 404, "Not Found", null);
-                            break;
-                        case "DELETE":
-                            Objects.TryRemove(key, out _);
-                            await WriteResponseAsync(stream, 204, "No Content", null);
-                            break;
-                        default:
-                            await WriteResponseAsync(stream, 405, "Method Not Allowed", null);
-                            break;
+                        using var doc = JsonDocument.Parse(body);
+                        string email = doc.RootElement.GetProperty("email").GetString()!.Trim().ToLowerInvariant();
+                        if (_users.TryGetValue(email, out var u))
+                            await WriteJsonAsync(stream, 200, new { ok = true, kdfSaltHex = u.KdfSaltHex, kdfIterations = u.KdfIterations });
+                        else
+                            await WriteJsonAsync(stream, 200, new { ok = true, kdfSaltHex = new string('0', 32), kdfIterations = 600000 });
+                        continue;
+                    }
+
+                    if (cleanPath == "/v1/auth/register" && method == "POST")
+                    {
+                        using var doc = JsonDocument.Parse(body);
+                        string email = doc.RootElement.GetProperty("email").GetString()!.Trim().ToLowerInvariant();
+                        string salt = doc.RootElement.GetProperty("kdfSaltHex").GetString()!;
+                        int iters = doc.RootElement.GetProperty("kdfIterations").GetInt32();
+                        string authHash = doc.RootElement.GetProperty("authHashHex").GetString()!;
+                        var user = new UserRecord { Id = Guid.NewGuid().ToString("N"), Email = email, KdfSaltHex = salt, KdfIterations = iters, AuthHashHex = authHash };
+                        if (!_users.TryAdd(email, user))
+                        {
+                            await WriteJsonAsync(stream, 409, new { ok = false, error = "email exists" });
+                            continue;
+                        }
+                        string token = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
+                        _tokens[token] = user.Id;
+                        await WriteJsonAsync(stream, 201, new { ok = true, userId = user.Id, email, accessToken = token, expiresAtUtc = DateTime.UtcNow.AddDays(30) });
+                        continue;
+                    }
+
+                    if (cleanPath == "/v1/auth/login" && method == "POST")
+                    {
+                        using var doc = JsonDocument.Parse(body);
+                        string email = doc.RootElement.GetProperty("email").GetString()!.Trim().ToLowerInvariant();
+                        string authHash = doc.RootElement.GetProperty("authHashHex").GetString()!;
+                        if (!_users.TryGetValue(email, out var user) || !string.Equals(user.AuthHashHex, authHash, StringComparison.OrdinalIgnoreCase))
+                        {
+                            await WriteJsonAsync(stream, 401, new { ok = false, error = "invalid credentials" });
+                            continue;
+                        }
+                        string token = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
+                        _tokens[token] = user.Id;
+                        await WriteJsonAsync(stream, 200, new { ok = true, userId = user.Id, email, accessToken = token, expiresAtUtc = DateTime.UtcNow.AddDays(30) });
+                        continue;
+                    }
+
+                    if (!headers.TryGetValue("authorization", out string? authHeader) ||
+                        !authHeader.StartsWith("Bearer ", StringComparison.Ordinal) ||
+                        !_tokens.TryGetValue(authHeader[7..].Trim(), out string? userId))
+                    {
+                        await WriteJsonAsync(stream, 401, new { ok = false, error = "unauthorized" });
+                        continue;
+                    }
+
+                    if (cleanPath == "/v1/auth/logout" && method == "POST")
+                    {
+                        _tokens.TryRemove(authHeader[7..].Trim(), out _);
+                        await WriteJsonAsync(stream, 200, new { ok = true });
+                        continue;
+                    }
+
+                    if (cleanPath == "/v1/auth/rotate" && method == "POST")
+                    {
+                        using var doc = JsonDocument.Parse(body);
+                        string curAuth = doc.RootElement.GetProperty("currentAuthHashHex").GetString()!;
+                        string newSalt = doc.RootElement.GetProperty("newKdfSaltHex").GetString()!;
+                        int newIters = doc.RootElement.GetProperty("newKdfIterations").GetInt32();
+                        string newAuth = doc.RootElement.GetProperty("newAuthHashHex").GetString()!;
+                        var user = _users.Values.First(u => u.Id == userId);
+                        if (!string.Equals(user.AuthHashHex, curAuth, StringComparison.OrdinalIgnoreCase))
+                        {
+                            await WriteJsonAsync(stream, 401, new { ok = false, error = "bad current auth" });
+                            continue;
+                        }
+                        user.KdfSaltHex = newSalt;
+                        user.KdfIterations = newIters;
+                        user.AuthHashHex = newAuth;
+                        await WriteJsonAsync(stream, 200, new { ok = true });
+                        continue;
+                    }
+
+                    string? objectKey = cleanPath switch
+                    {
+                        "/v1/sync/manifest" => $"{userId}/manifest.sealed",
+                        "/v1/sync/catalog" => $"{userId}/catalog.sealed",
+                        _ when cleanPath.StartsWith("/v1/sync/blobs/", StringComparison.Ordinal) => $"{userId}/blobs/{Uri.UnescapeDataString(cleanPath["/v1/sync/blobs/".Length..])}",
+                        _ => null
+                    };
+                    if (objectKey == null)
+                    {
+                        await WriteJsonAsync(stream, 404, new { ok = false, error = "not found" });
+                        continue;
+                    }
+
+                    if (method == "PUT")
+                    {
+                        Objects[objectKey] = body;
+                        await WriteJsonAsync(stream, 200, new { ok = true, length = body.Length });
+                    }
+                    else if (method == "GET")
+                    {
+                        if (Objects.TryGetValue(objectKey, out byte[]? data))
+                            await WriteBytesAsync(stream, 200, "OK", data);
+                        else
+                            await WriteBytesAsync(stream, 404, "Not Found", null);
+                    }
+                    else if (method == "DELETE")
+                    {
+                        Objects.TryRemove(objectKey, out _);
+                        await WriteBytesAsync(stream, 204, "No Content", null);
+                    }
+                    else
+                    {
+                        await WriteJsonAsync(stream, 405, new { ok = false });
                     }
                 }
             }
@@ -458,14 +415,18 @@ internal static class CloudSyncSelfTest
             return (reqLine[0], reqLine[1], headers, body);
         }
 
-        private static async Task WriteResponseAsync(NetworkStream stream, int code, string reason, byte[]? body, int? explicitLength = null)
+        private static Task WriteJsonAsync(NetworkStream stream, int code, object payload)
         {
-            int len = explicitLength ?? body?.Length ?? 0;
-            string header = $"HTTP/1.1 {code} {reason}\r\nContent-Length: {len}\r\nConnection: keep-alive\r\n\r\n";
-            byte[] headerBytes = Encoding.ASCII.GetBytes(header);
-            await stream.WriteAsync(headerBytes);
-            if (body != null && body.Length > 0)
-                await stream.WriteAsync(body);
+            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(payload);
+            return WriteBytesAsync(stream, code, code is >= 200 and < 300 ? "OK" : "Error", bytes, "application/json; charset=utf-8");
+        }
+
+        private static async Task WriteBytesAsync(NetworkStream stream, int code, string reason, byte[]? body, string contentType = "application/octet-stream")
+        {
+            int len = body?.Length ?? 0;
+            string header = $"HTTP/1.1 {code} {reason}\r\nContent-Type: {contentType}\r\nContent-Length: {len}\r\nConnection: keep-alive\r\n\r\n";
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(header));
+            if (body != null && body.Length > 0) await stream.WriteAsync(body);
             await stream.FlushAsync();
         }
 

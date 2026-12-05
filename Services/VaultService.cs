@@ -1302,6 +1302,8 @@ public partial class VaultService
             PublishCatalog(temp);
             candidate.Envelope = envelope;
         }
+        if (ReferenceEquals(this, VaultService.Instance) && !SmokeTest.Enabled && _isUnlocked && !_isDecoyMode && !CloudSync.CloudSyncService.Instance.IsSyncing)
+            CloudSync.CloudSyncService.Instance.ScheduleAutoSync();
     }
 
     private void PublishCatalog(string temp)
