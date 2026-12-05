@@ -192,6 +192,7 @@ public sealed partial class BrowserPage : Page
         var tabControl = new BrowserTabControl { InSecondaryWindow = DetachedHost != null, SharedBookmarkRail = () => _bookmarkRail ??= new BookmarkManager(),
             ReservedInitialUrl = initialUrl };
         tabControl.GroupActionRequested = (id, edit) => DispatchGroupActionAsync(id, edit);
+        tabControl.CreateGroupFromBookmarksRequested = links => EditWebsiteGroupAsync(null, includeOpen: false, initialMembers: links);
         tabControl.FindOpenTabRequested += FindOpenTab;
         tabControl.ResolveWebShortcut = ResolveShortcut;
         if (initialUrl == null) tabControl.FocusAddressWhenLoaded();

@@ -133,6 +133,87 @@ public partial class SettingsService
         }
     }
 
+    internal bool MoveBookmarkEntries(BookmarkSession? session, IReadOnlyList<object> entries, string destinationFolderId, out int moved, out int skipped)
+    {
+        moved = skipped = 0;
+        if (entries.Count == 0) return false;
+        lock (_saveGate)
+        {
+            if (session == null || !ReferenceEquals(session, _bookmarkSession)) return false;
+            var library = GetBookmarkLibrary();
+            if (destinationFolderId != "" && !library.Folders.Exists(f => f.Id == destinationFolderId)) return false;
+
+            var folders = library.Folders.ToBuilder();
+            var items = library.Items.ToBuilder();
+
+            foreach (var folder in entries.OfType<BookmarkFolder>().Distinct())
+            {
+                int idx = folders.FindIndex(f => f.Id == folder.Id);
+                if (idx < 0) { skipped++; continue; }
+                var current = folders[idx];
+                if (current.Id == BookmarkFolder.Other || current.ParentId == destinationFolderId
+                    || library.IsDescendant(destinationFolderId, current.Id)
+                    || folders.Any(f => f.Id != current.Id && f.ParentId == destinationFolderId && string.Equals(f.Name, current.Name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    skipped++;
+                    continue;
+                }
+                folders[idx] = current with { ParentId = destinationFolderId, Position = null };
+                moved++;
+            }
+
+            foreach (var link in entries.OfType<BookmarkItem>().Distinct())
+            {
+                int idx = items.IndexOf(link);
+                if (idx < 0) { skipped++; continue; }
+                var current = items[idx];
+                if (current.FolderId == destinationFolderId
+                    || items.Any(b => !ReferenceEquals(b, current) && b.FolderId == destinationFolderId && BrowserAddress.SamePage(b.Url, current.Url)))
+                {
+                    skipped++;
+                    continue;
+                }
+                items[idx] = new BookmarkItem
+                {
+                    Title = current.Title,
+                    Url = current.Url,
+                    CreatedAt = current.CreatedAt,
+                    FolderId = destinationFolderId,
+                    Position = null
+                };
+                moved++;
+            }
+
+            if (moved == 0) return false;
+            return SaveLibrary(session, new(items.ToImmutable(), folders.ToImmutable()));
+        }
+    }
+
+    internal bool RemoveBookmarkEntries(BookmarkSession? session, IReadOnlyList<object> entries, out int removedLinks, out int removedFolders)
+    {
+        removedLinks = removedFolders = 0;
+        if (entries.Count == 0) return false;
+        lock (_saveGate)
+        {
+            if (session == null || !ReferenceEquals(session, _bookmarkSession)) return false;
+            var library = GetBookmarkLibrary();
+            var folderIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var folder in entries.OfType<BookmarkFolder>())
+            {
+                if (!library.Folders.Contains(folder)) continue;
+                foreach (var candidate in library.Folders)
+                    if (library.IsDescendant(candidate.Id, folder.Id)) folderIds.Add(candidate.Id);
+            }
+            var selectedLinks = entries.OfType<BookmarkItem>().Where(b => library.Items.Contains(b)).ToHashSet();
+            var nextItems = library.Items.RemoveAll(b => folderIds.Contains(b.FolderId) || selectedLinks.Contains(b));
+            var nextFolders = library.Folders.RemoveAll(f => folderIds.Contains(f.Id));
+            removedLinks = library.Items.Count - nextItems.Count;
+            removedFolders = library.Folders.Count - nextFolders.Count;
+            if (removedLinks == 0 && removedFolders == 0) return false;
+            return SaveLibrary(session, new(nextItems, nextFolders));
+        }
+    }
+
     internal bool ImportBookmarkLibrary(BookmarkHtml.ImportResult incoming, BookmarkSession? session, CancellationToken token, out int added, out int foldersAdded)
     {
         added = foldersAdded = 0;

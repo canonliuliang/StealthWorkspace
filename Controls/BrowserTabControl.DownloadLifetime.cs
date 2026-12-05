@@ -12,6 +12,7 @@ public sealed partial class BrowserTabControl
         NavigationVisualChanged = null;
         NewTabRequested = null;
         GroupActionRequested = null;
+        CreateGroupFromBookmarksRequested = null;
         PopupRequested = null;
         WindowRequested = null;
         CloseRequested = null;

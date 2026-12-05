@@ -1,46 +1,151 @@
 <UserControl x:Class="StealthWorkspace.Controls.WebsiteGroupEditor"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <StackPanel Spacing="8" MinWidth="240">
-        <TextBox x:Name="GroupName" Header="组名" PlaceholderText="例如 AI 工作台" MaxLength="200" TextChanged="Name_Changed"/>
-        <Grid ColumnSpacing="6" Margin="0,4,0,0">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock Text="网站" Style="{StaticResource StealthSectionTitleStyle}" VerticalAlignment="Center"/>
-            <Button Grid.Column="1" x:Name="IncludeOpen" Content="加入已打开的网页" Click="IncludeOpen_Click" Padding="8,4"/>
-            <Button Grid.Column="2" x:Name="AddSite" Content="添加网站" Click="Add_Click" Padding="8,4"/>
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:StealthWorkspace.Controls">
+    <StackPanel Spacing="12" MinWidth="420" MaxWidth="520">
+        <TextBox x:Name="GroupName" Header="组名" PlaceholderText="例如 AI 工作台、常用新闻" MaxLength="200" TextChanged="Name_Changed"/>
+
+        <!-- Website list header & add sources -->
+        <Grid ColumnSpacing="6" Margin="0,2,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="网站" Style="{StaticResource StealthSectionTitleStyle}" VerticalAlignment="Center" />
+            <Button Grid.Column="1" x:Name="PickBookmarks" Click="ToggleBookmarkPicker_Click" Padding="10,5"
+                    AutomationProperties.Name="从收藏夹选择网站" ToolTipService.ToolTip="从收藏夹批量勾选网站加入此组">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE728;" FontSize="13" Foreground="{ThemeResource StealthBrandBrush}" />
+                    <TextBlock Text="从收藏夹添加" FontSize="13" />
+                </StackPanel>
+            </Button>
+            <Button Grid.Column="2" x:Name="IncludeOpen" Content="加入已打开" Click="IncludeOpen_Click" Padding="9,5" FontSize="13"
+                    ToolTipService.ToolTip="加入当前窗口已打开的网页" />
+            <Button Grid.Column="3" x:Name="AddSite" Click="Add_Click" Padding="9,5"
+                    AutomationProperties.Name="手动添加网站" ToolTipService.ToolTip="添加空白网址行">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                    <FontIcon Glyph="&#xE710;" FontSize="12" />
+                    <TextBlock Text="手动添加" FontSize="13" />
+                </StackPanel>
+            </Button>
         </Grid>
-        <ListView x:Name="Sites" MaxHeight="156" MinHeight="48" SelectionMode="Single" SelectionChanged="Site_Selected"
-                  AutomationProperties.Name="网站组内的网站，按打开顺序排列">
-            <ListView.ItemTemplate><DataTemplate xmlns:local="using:StealthWorkspace.Controls" x:DataType="local:WebsiteDraft">
-                <Grid ColumnSpacing="10" Padding="0,3">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <Grid Width="28" Height="28" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                        <TextBlock Text="{x:Bind Initial, Mode=OneWay}" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" />
-                        <Image Source="{x:Bind Icon, Mode=OneWay}" Width="20" Height="20" Visibility="{x:Bind IconVisibility, Mode=OneWay}"/>
-                    </Grid>
-                    <StackPanel Grid.Column="1" Spacing="1">
-                        <TextBlock Text="{x:Bind Label, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Text="{x:Bind Address, Mode=OneWay}" Style="{StaticResource StealthCaptionStyle}" TextTrimming="CharacterEllipsis"/>
-                    </StackPanel>
-                </Grid>
-            </DataTemplate></ListView.ItemTemplate>
-        </ListView>
-        <Grid ColumnSpacing="6">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock x:Name="PositionText" VerticalAlignment="Center" Style="{StaticResource StealthCaptionStyle}"/>
-            <Button Grid.Column="1" x:Name="MoveUp" Click="MoveUp_Click" Padding="8,4" AutomationProperties.Name="上移所选网站" ToolTipService.ToolTip="上移"><FontIcon Glyph="&#xE70E;" FontSize="14"/></Button>
-            <Button Grid.Column="2" x:Name="MoveDown" Click="MoveDown_Click" Padding="8,4" AutomationProperties.Name="下移所选网站" ToolTipService.ToolTip="下移"><FontIcon Glyph="&#xE70D;" FontSize="14"/></Button>
-            <Button Grid.Column="3" x:Name="Remove" Click="Remove_Click" Padding="8,4" AutomationProperties.Name="移除所选网站" ToolTipService.ToolTip="移除"><FontIcon Glyph="&#xE74D;" FontSize="14"/></Button>
-        </Grid>
-        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                CornerRadius="{StaticResource ControlCornerRadius}" Padding="12,10" Margin="0,4,0,0">
+
+        <!-- Inline multi-select Bookmark Picker -->
+        <Border x:Name="BookmarkPickerCard" Visibility="Collapsed"
+                Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                BorderBrush="{ThemeResource StealthBrandBrush}" BorderThickness="1"
+                CornerRadius="{StaticResource ControlCornerRadius}" Padding="12,10">
             <StackPanel Spacing="8">
-                <TextBlock Text="编辑当前选中网站" Style="{StaticResource StealthCaptionStyle}" FontWeight="SemiBold" />
-                <TextBox x:Name="SiteTitle" Header="网站名称" PlaceholderText="可选，默认使用域名" MaxLength="200" TextChanged="Site_Changed"/>
-                <TextBox x:Name="SiteAddress" Header="网址" PlaceholderText="https://example.com" InputScope="Url" TextChanged="Site_Changed"/>
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <TextBlock Text="从收藏夹勾选要加入的网站" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="收起" Click="CloseBookmarkPicker_Click" Style="{ThemeResource SubtleButtonStyle}" Padding="8,3" FontSize="12" />
+                </Grid>
+                <Grid>
+                    <TextBox x:Name="BookmarkSearchBox" Padding="10,5,32,5" PlaceholderText="搜索收藏标题、域名或文件夹"
+                             AutomationProperties.Name="搜索收藏夹网站" TextChanged="BookmarkSearch_Changed" />
+                    <FontIcon Margin="10,0" HorizontalAlignment="Right" IsHitTestVisible="False" Glyph="&#xE721;" FontSize="13"
+                              Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw" />
+                </Grid>
+                <Grid MinHeight="64">
+                    <ListView x:Name="BookmarkChoices" MaxHeight="168" SelectionMode="Multiple"
+                              SelectionChanged="BookmarkChoices_SelectionChanged"
+                              AutomationProperties.Name="可选收藏夹网站">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="6,4" />
+                                <Setter Property="MinHeight" Value="38" />
+                                <Setter Property="CornerRadius" Value="6" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="local:BookmarkGroupChoice">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="1">
+                                        <TextBlock Text="{x:Bind Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{x:Bind Subtitle}" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <Border Grid.Column="1" Visibility="{x:Bind AlreadyAddedVisibility}" Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                            CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+                                        <TextBlock Text="已在组内" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </Border>
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <TextBlock x:Name="BookmarkChoicesEmpty" Text="收藏夹中暂无匹配的网页链接" Visibility="Collapsed"
+                               Style="{StaticResource StealthCaptionStyle}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Grid>
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <TextBlock x:Name="BookmarkPickedCount" Text="已选 0 项" Style="{StaticResource StealthCaptionStyle}" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" x:Name="SelectAllBookmarksBtn" Content="全选当前" Click="SelectAllBookmarks_Click" Style="{ThemeResource SubtleButtonStyle}" Padding="8,4" FontSize="12" />
+                    <Button Grid.Column="2" x:Name="AddPickedBookmarksBtn" Content="添加所选" Click="AddPickedBookmarks_Click"
+                            Style="{ThemeResource AccentButtonStyle}" IsEnabled="False" Padding="12,4" FontSize="12.5" />
+                </Grid>
             </StackPanel>
         </Border>
-        <TextBlock x:Name="Feedback" Style="{StaticResource StealthCaptionStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+
+        <!-- Website list container -->
+        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                CornerRadius="{StaticResource ControlCornerRadius}" Padding="4">
+            <StackPanel Spacing="4">
+                <ListView x:Name="Sites" MaxHeight="168" MinHeight="56" SelectionMode="Single" SelectionChanged="Site_Selected"
+                          AutomationProperties.Name="网站组内的网站，按打开顺序排列">
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Padding" Value="8,4" />
+                            <Setter Property="CornerRadius" Value="6" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="local:WebsiteDraft">
+                            <Grid ColumnSpacing="10" Padding="0,2">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                <Grid Width="28" Height="28" CornerRadius="6" Background="{ThemeResource StealthBrandSubtleBrush}">
+                                    <TextBlock Text="{x:Bind Initial, Mode=OneWay}" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}" />
+                                    <Image Source="{x:Bind Icon, Mode=OneWay}" Width="18" Height="18" Visibility="{x:Bind IconVisibility, Mode=OneWay}" />
+                                </Grid>
+                                <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                    <TextBlock Text="{x:Bind Label, Mode=OneWay}" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{x:Bind DisplayAddress, Mode=OneWay}" Style="{StaticResource StealthCaptionStyle}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+                <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="8,6,4,4">
+                    <Grid ColumnSpacing="4">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="PositionText" VerticalAlignment="Center" Style="{StaticResource StealthCaptionStyle}" />
+                        <Button Grid.Column="1" x:Name="MoveUp" Click="MoveUp_Click" Width="30" Height="28" Padding="0" Style="{ThemeResource SubtleButtonStyle}" AutomationProperties.Name="上移所选网站" ToolTipService.ToolTip="上移"><FontIcon Glyph="&#xE70E;" FontSize="12" /></Button>
+                        <Button Grid.Column="2" x:Name="MoveDown" Click="MoveDown_Click" Width="30" Height="28" Padding="0" Style="{ThemeResource SubtleButtonStyle}" AutomationProperties.Name="下移所选网站" ToolTipService.ToolTip="下移"><FontIcon Glyph="&#xE70D;" FontSize="12" /></Button>
+                        <Button Grid.Column="3" x:Name="Remove" Click="Remove_Click" Width="30" Height="28" Padding="0" Style="{StaticResource DestructiveButtonStyle}" AutomationProperties.Name="移除所选网站" ToolTipService.ToolTip="移除"><FontIcon Glyph="&#xE74D;" FontSize="12" /></Button>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </Border>
+
+        <!-- Edit selected website -->
+        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                CornerRadius="{StaticResource ControlCornerRadius}" Padding="12,10">
+            <StackPanel Spacing="8">
+                <TextBlock Text="编辑当前选中网站" Style="{StaticResource StealthCaptionStyle}" FontWeight="SemiBold" />
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="2*" /><ColumnDefinition Width="3*" /></Grid.ColumnDefinitions>
+                    <TextBox x:Name="SiteTitle" Header="网站名称" PlaceholderText="可选，默认域名" MaxLength="200" TextChanged="Site_Changed" />
+                    <TextBox x:Name="SiteAddress" Grid.Column="1" Header="网址" PlaceholderText="https://example.com" InputScope="Url" TextChanged="Site_Changed" />
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <TextBlock x:Name="Feedback" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource SystemFillColorCriticalBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
     </StackPanel>
 </UserControl>

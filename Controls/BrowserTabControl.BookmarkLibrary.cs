@@ -9,6 +9,7 @@ public sealed partial class BrowserTabControl
 {
     internal Func<BookmarkManager>? SharedBookmarkRail { get; set; }
     internal Func<string?, bool, Task>? GroupActionRequested { get; set; }
+    internal Func<IReadOnlyList<BookmarkItem>, Task>? CreateGroupFromBookmarksRequested { get; set; }
     private BookmarkLibrary? _barSnapshot;
     private SettingsService.BookmarkSession? _railSession;
     private BookmarkManager? _railManager;
@@ -64,6 +65,7 @@ public sealed partial class BrowserTabControl
             _railManager = manager;
             manager.Open(session, session.RailFolderId);
             manager.ClosePane = CloseBookmarkPane;
+            manager.OpenWorkspace = OpenBookmarkWorkspaceAsync;
             manager.Import = ImportBrowserBookmarksAsync;
             manager.Export = ExportBrowserBookmarksAsync;
             manager.SaveCurrentPage = () =>
@@ -85,6 +87,25 @@ public sealed partial class BrowserTabControl
             if (_isSelected) _railManager.SyncFolderFromSession();
             if (changed) _railManager.RefreshLibrary();
         }
+    }
+
+    private async Task OpenBookmarkWorkspaceAsync()
+    {
+        if (_isDisposed || !IsLoaded || XamlRoot == null || SettingsService.Instance.ActiveBookmarkSession is not { } session) return;
+        var dialog = new BookmarkWorkspaceDialog(session, _railManager?.CurrentFolderId ?? "")
+        {
+            XamlRoot = XamlRoot,
+            ImportRequested = ImportBrowserBookmarksAsync,
+            ExportRequested = ExportBrowserBookmarksAsync,
+            OpenLinksRequested = urls =>
+            {
+                if (_isDisposed || !ReferenceEquals(session, SettingsService.Instance.ActiveBookmarkSession)) return;
+                foreach (string url in urls) OpenBrowserLink(url, BrowserTarget.BackgroundTab);
+            }
+        };
+        await WorkspaceDialogs.ShowAsync(dialog, () => !_isDisposed && ReferenceEquals(session, SettingsService.Instance.ActiveBookmarkSession));
+        if (!_isDisposed && dialog.PendingGroupLinks is { Length: > 0 } links && CreateGroupFromBookmarksRequested != null)
+            await CreateGroupFromBookmarksRequested(links);
     }
 
     private void ClearBookmarkRail()

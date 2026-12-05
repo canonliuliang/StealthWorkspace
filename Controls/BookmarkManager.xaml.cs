@@ -49,6 +49,7 @@ public sealed partial class BookmarkManager : UserControl
     internal string CurrentFolderId => _current;
     internal Action? ClosePane { get; set; }
     internal Action? SaveCurrentPage { get; set; }
+    internal Func<Task>? OpenWorkspace { get; set; }
     internal Func<Task>? Export { get; set; }
     internal Func<Task>? Import { get; set; }
     internal Action<string, BrowserTarget>? OpenLink { get; set; }
@@ -67,7 +68,7 @@ public sealed partial class BookmarkManager : UserControl
     {
         _searchTimer.Stop();
         ClosePane = SaveCurrentPage = null;
-        Import = Export = null;
+        OpenWorkspace = Import = Export = null;
         OpenLink = null;
     }
 
@@ -143,6 +144,7 @@ public sealed partial class BookmarkManager : UserControl
     {
         if (SessionActive && !Editing) Refresh();
     }
+    private async void OpenWorkspace_Click(object sender, RoutedEventArgs args) { if (SessionActive && OpenWorkspace != null) await OpenWorkspace(); }
     private async void Import_Click(object sender, RoutedEventArgs args) { if (SessionActive && Import != null) await Import(); }
     private async void Export_Click(object sender, RoutedEventArgs args) { if (SessionActive && Export != null) await Export(); }
 

@@ -91,19 +91,19 @@
                                     <Flyout.FlyoutPresenterStyle>
                                         <Style TargetType="FlyoutPresenter">
                                             <Setter Property="Padding" Value="0" />
-                                            <Setter Property="MinWidth" Value="360" />
-                                            <Setter Property="MaxWidth" Value="360" />
-                                            <Setter Property="MaxHeight" Value="510" />
+                                            <Setter Property="MinWidth" Value="372" />
+                                            <Setter Property="MaxWidth" Value="372" />
+                                            <Setter Property="MaxHeight" Value="540" />
                                             <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
                                             <Setter Property="BorderThickness" Value="1" />
                                             <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
-                                            <Setter Property="Background" Value="{ThemeResource ApplicationPageBackgroundThemeBrush}" />
+                                            <Setter Property="Background" Value="{ThemeResource StealthSurfaceBrush}" />
                                             <Setter Property="IsDefaultShadowEnabled" Value="True" />
                                             <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
                                         </Style>
                                     </Flyout.FlyoutPresenterStyle>
 
-                                    <Grid x:Name="PrivacyContent" x:Load="False" Width="360" MaxHeight="510" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+                                    <Grid x:Name="PrivacyContent" x:Load="False" Width="372" MaxHeight="540" Background="{ThemeResource StealthSurfaceBrush}">
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
@@ -112,29 +112,28 @@
                                         </Grid.RowDefinitions>
 
                                         <!-- Hub Header -->
-                                        <Border Grid.Row="0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="16,14" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                                            <Grid ColumnSpacing="8">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <icons:PrivacyShield xmlns:icons="using:StealthWorkspace.Controls" x:Name="PermissionShield" Width="32" Height="32" VerticalAlignment="Center" />
-                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                    <TextBlock x:Name="FlyoutDomainText" Text="站点隐私" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis" />
+                                        <Grid Grid.Row="0" ColumnSpacing="10" Padding="16,14,12,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <icons:PrivacyShield xmlns:icons="using:StealthWorkspace.Controls" x:Name="PermissionShield" Width="30" Height="30" VerticalAlignment="Center" />
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                                <TextBlock x:Name="FlyoutDomainText" Text="站点隐私" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis" />
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
                                                     <TextBlock x:Name="SessionStateText" Text="尚未打开网页" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                    <TextBlock x:Name="DefaultProtectionText" FontSize="12" TextWrapping="Wrap" />
                                                 </StackPanel>
-                                                <Button x:Name="ClosePrivacyButton" Grid.Column="3" Click="CloseFlyout_Click" Style="{ThemeResource SubtleButtonStyle}" Width="32" Height="32" Padding="0" AutomationProperties.Name="关闭站点隐私" ToolTipService.ToolTip="关闭">
-                                                    <FontIcon Glyph="&#xE711;" FontSize="{StaticResource AuxiliaryIconSize}" />
-                                                </Button>
-                                            </Grid>
-                                        </Border>
+                                                <TextBlock x:Name="DefaultProtectionText" FontSize="11.5" Foreground="{ThemeResource StealthBrandBrush}" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <Button x:Name="ClosePrivacyButton" Grid.Column="2" Click="CloseFlyout_Click" Style="{ThemeResource SubtleButtonStyle}" Width="30" Height="30" Padding="0" VerticalAlignment="Top" AutomationProperties.Name="关闭站点隐私" ToolTipService.ToolTip="关闭">
+                                                <FontIcon Glyph="&#xE711;" FontSize="{StaticResource AuxiliaryIconSize}" />
+                                            </Button>
+                                        </Grid>
 
                                         <!-- Segmented Tabs Row -->
-                                        <Border Grid.Row="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="6,4" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                                            <SelectorBar x:Name="PrivacySections" AutomationProperties.Name="站点隐私分类" HorizontalAlignment="Center">
+                                        <Border Grid.Row="1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="10,0,10,4">
+                                            <SelectorBar x:Name="PrivacySections" AutomationProperties.Name="站点隐私分类" HorizontalAlignment="Stretch">
                                                 <SelectorBarItem x:Name="PermissionsSection" Text="权限" AutomationProperties.Name="网页权限" />
                                                 <SelectorBarItem x:Name="CookiesSection" Text="登录" />
                                                 <SelectorBarItem x:Name="StorageSection" Text="网站文件" AutomationProperties.Name="网站存储" />
@@ -142,70 +141,73 @@
                                             </SelectorBar>
                                         </Border>
 
-                                        <!-- Panel Contents (Opaque Layer Fill) -->
-                                        <Grid x:Name="PrivacyPanels" Grid.Row="2" MinHeight="300" MaxHeight="340" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+                                        <!-- Panel Contents -->
+                                        <Grid x:Name="PrivacyPanels" Grid.Row="2" MinHeight="280" MaxHeight="360">
                                             <!-- Panel 1: Hardware & Sensor Firewall -->
-                                            <ScrollViewer x:Name="PanelFirewall" Padding="14,10" Visibility="Visible" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                                <StackPanel>
-                                                    <ComboBox x:Name="PermissionScope" AutomationProperties.Name="权限适用范围" HorizontalAlignment="Stretch"
-                                                              SelectionChanged="PermissionScope_SelectionChanged">
-                                                        <ComboBoxItem x:Name="CurrentSiteScope" Content="本站 · 离开本站或关闭标签页后还原" />
-                                                        <ComboBoxItem Content="所有网站 · 保存为默认设置" />
-                                                    </ComboBox>
-                                                    <TextBlock Text="开启后允许网站发起权限请求，关闭后直接阻止。视频通话可仅对本站开启摄像头和麦克风。" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,6,0,2" />
-                                                    <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="0,10">
-                                                        <Grid ColumnSpacing="12" MinHeight="36">
-                                                            <Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition Width="*" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
-                                                            <FontIcon Glyph="&#xE722;" FontSize="{StaticResource ToolbarIconSize}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                                                <TextBlock Text="摄像头" FontSize="14" />
-                                                                <TextBlock Text="允许网页请求使用摄像头" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                            </StackPanel>
-                                                            <ToggleSwitch x:Name="CameraRequestToggle" Grid.Column="2" Toggled="PermissionToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="48" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="允许网页请求使用摄像头" ToolTipService.ToolTip="开启后可请求权限，关闭后阻止" />
-                                                        </Grid>
-                                                    </Border>
-                                                    <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="0,10">
-                                                        <Grid ColumnSpacing="12" MinHeight="36">
-                                                            <Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition Width="*" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
-                                                            <FontIcon Glyph="&#xE720;" FontSize="{StaticResource ToolbarIconSize}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                                                <TextBlock Text="麦克风" FontSize="14" />
-                                                                <TextBlock Text="允许网页请求使用麦克风" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                            </StackPanel>
-                                                            <ToggleSwitch x:Name="MicRequestToggle" Grid.Column="2" Toggled="PermissionToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="48" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="允许网页请求使用麦克风" ToolTipService.ToolTip="开启后可请求权限，关闭后阻止" />
-                                                        </Grid>
-                                                    </Border>
-                                                    <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="0,10">
-                                                        <Grid ColumnSpacing="12" MinHeight="36">
-                                                            <Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition Width="*" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
-                                                            <FontIcon Glyph="&#xE81D;" FontSize="{StaticResource ToolbarIconSize}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                                                <TextBlock Text="位置信息" FontSize="14" />
-                                                                <TextBlock Text="允许网页请求位置信息" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                            </StackPanel>
-                                                            <ToggleSwitch x:Name="GeoRequestToggle" Grid.Column="2" Toggled="PermissionToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="48" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="允许网页请求位置信息" ToolTipService.ToolTip="开启后可请求权限，关闭后阻止" />
-                                                        </Grid>
-                                                    </Border>
-                                                    <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="0,10">
-                                                        <Grid ColumnSpacing="12" MinHeight="36">
-                                                            <Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition Width="*" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
-                                                            <FontIcon Glyph="&#xE7E7;" FontSize="{StaticResource ToolbarIconSize}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                                                <TextBlock Text="通知" FontSize="14" />
-                                                                <TextBlock Text="允许网页请求发送通知" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                            </StackPanel>
-                                                            <ToggleSwitch x:Name="NotifyRequestToggle" Grid.Column="2" Toggled="PermissionToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="48" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="允许网页请求发送通知" ToolTipService.ToolTip="开启后可请求权限，关闭后阻止" />
-                                                        </Grid>
-                                                    </Border>
-                                                    <Grid ColumnSpacing="12" Padding="0,10" MinHeight="56">
-                                                        <Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                                        <FontIcon Glyph="&#xE77F;" FontSize="{StaticResource ToolbarIconSize}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                                            <TextBlock Text="剪贴板读取" FontSize="14" />
-                                                            <TextBlock Text="阻止网页静默读取剪贴板" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <ScrollViewer x:Name="PanelFirewall" Padding="14,12" Visibility="Visible" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                                <StackPanel Spacing="10">
+                                                    <StackPanel Spacing="6">
+                                                        <ComboBox x:Name="PermissionScope" AutomationProperties.Name="权限适用范围" HorizontalAlignment="Stretch"
+                                                                  SelectionChanged="PermissionScope_SelectionChanged">
+                                                            <ComboBoxItem x:Name="CurrentSiteScope" Content="本站 · 离开本站或关闭标签页后还原" />
+                                                            <ComboBoxItem Content="所有网站 · 保存为默认设置" />
+                                                        </ComboBox>
+                                                        <TextBlock Text="开启后允许发起权限询问，关闭后直接阻止。" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="2,0,0,0" />
+                                                    </StackPanel>
+                                                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="10" Padding="12,2">
+                                                        <StackPanel>
+                                                            <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="0,8">
+                                                                <Grid ColumnSpacing="10" MinHeight="32">
+                                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                                    <Border Width="28" Height="28" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                                                        <FontIcon Glyph="&#xE722;" FontSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                                                    </Border>
+                                                                    <TextBlock Grid.Column="1" Text="摄像头" FontSize="13.5" VerticalAlignment="Center" />
+                                                                    <ToggleSwitch x:Name="CameraRequestToggle" Grid.Column="2" Toggled="PermissionToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="44" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="允许网页请求使用摄像头" ToolTipService.ToolTip="开启后可请求权限，关闭后阻止" />
+                                                                </Grid>
+                                                            </Border>
+                                                            <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="0,8">
+                                                                <Grid ColumnSpacing="10" MinHeight="32">
+                                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                                    <Border Width="28" Height="28" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                                                        <FontIcon Glyph="&#xE720;" FontSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                                                    </Border>
+                                                                    <TextBlock Grid.Column="1" Text="麦克风" FontSize="13.5" VerticalAlignment="Center" />
+                                                                    <ToggleSwitch x:Name="MicRequestToggle" Grid.Column="2" Toggled="PermissionToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="44" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="允许网页请求使用麦克风" ToolTipService.ToolTip="开启后可请求权限，关闭后阻止" />
+                                                                </Grid>
+                                                            </Border>
+                                                            <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="0,8">
+                                                                <Grid ColumnSpacing="10" MinHeight="32">
+                                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                                    <Border Width="28" Height="28" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                                                        <FontIcon Glyph="&#xE81D;" FontSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                                                    </Border>
+                                                                    <TextBlock Grid.Column="1" Text="位置信息" FontSize="13.5" VerticalAlignment="Center" />
+                                                                    <ToggleSwitch x:Name="GeoRequestToggle" Grid.Column="2" Toggled="PermissionToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="44" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="允许网页请求位置信息" ToolTipService.ToolTip="开启后可请求权限，关闭后阻止" />
+                                                                </Grid>
+                                                            </Border>
+                                                            <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="0,8">
+                                                                <Grid ColumnSpacing="10" MinHeight="32">
+                                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                                    <Border Width="28" Height="28" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                                                        <FontIcon Glyph="&#xE7E7;" FontSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                                                    </Border>
+                                                                    <TextBlock Grid.Column="1" Text="通知" FontSize="13.5" VerticalAlignment="Center" />
+                                                                    <ToggleSwitch x:Name="NotifyRequestToggle" Grid.Column="2" Toggled="PermissionToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="44" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="允许网页请求发送通知" ToolTipService.ToolTip="开启后可请求权限，关闭后阻止" />
+                                                                </Grid>
+                                                            </Border>
+                                                            <Grid ColumnSpacing="10" Padding="0,8" MinHeight="32">
+                                                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                                <Border Width="28" Height="28" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                                                    <FontIcon Glyph="&#xE77F;" FontSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                                                </Border>
+                                                                <TextBlock Grid.Column="1" Text="剪贴板静默读取" FontSize="13.5" VerticalAlignment="Center" />
+                                                                <Border Grid.Column="2" Background="{ThemeResource StealthBrandSubtleBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+                                                                    <TextBlock Text="已阻止" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}" />
+                                                                </Border>
+                                                            </Grid>
                                                         </StackPanel>
-                                                        <TextBlock Grid.Column="2" Text="已阻止" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                    </Grid>
+                                                    </Border>
                                                     <Expander Header="设备信息与跟踪防护" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                                                         <StackPanel Spacing="8">
                                                             <TextBlock x:Name="TrackerStatus" Style="{StaticResource StealthCaptionStyle}" TextWrapping="Wrap"/>
@@ -378,8 +380,8 @@
                                         </Grid>
 
                                         <!-- Hub Footer -->
-                                        <Border Grid.Row="3" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="16,10" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                                            <TextBlock x:Name="HubStatusText" Text="输入网址或关键词后开始浏览。" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
+                                        <Border Grid.Row="3" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="14,9">
+                                            <TextBlock x:Name="HubStatusText" Text="输入网址或关键词后开始浏览。" FontSize="11.5" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
                                         </Border>
                                     </Grid>
                                 </Flyout>

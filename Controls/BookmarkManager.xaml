@@ -9,9 +9,13 @@
             <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <Grid ColumnSpacing="2">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBlock Text="收藏夹" FontSize="17" FontWeight="SemiBold" Margin="3,0" VerticalAlignment="Center"/>
-            <ToggleButton x:Name="AllLevels" Grid.Column="1" Width="32" Height="32" Padding="0"
+            <Button x:Name="OpenWorkspaceBtn" Grid.Column="1" Width="32" Height="32" Padding="0" Style="{ThemeResource SubtleButtonStyle}"
+                    Click="OpenWorkspace_Click" ToolTipService.ToolTip="打开收藏夹管理面板（批量移动、删除、存为网站组）" AutomationProperties.Name="收藏夹管理面板">
+                <FontIcon Glyph="&#xE74C;" FontSize="{StaticResource ToolbarIconSize}"/>
+            </Button>
+            <ToggleButton x:Name="AllLevels" Grid.Column="2" Width="32" Height="32" Padding="0"
                           Background="Transparent" BorderThickness="0"
                           Checked="AllLevels_Changed" Unchecked="AllLevels_Changed" AutomationProperties.Name="显示全部层级"
                           ToolTipService.ToolTip="显示全部层级的收藏和文件夹">
@@ -25,15 +29,17 @@
                 </ToggleButton.Resources>
                 <FontIcon Glyph="&#xE8FD;" FontSize="{StaticResource ToolbarIconSize}"/>
             </ToggleButton>
-            <Button x:Name="MoreActions" Grid.Column="2" Width="32" Height="32" Padding="0" Style="{ThemeResource SubtleButtonStyle}"
-                    ToolTipService.ToolTip="导入和导出收藏" AutomationProperties.Name="导入和导出收藏">
+            <Button x:Name="MoreActions" Grid.Column="3" Width="32" Height="32" Padding="0" Style="{ThemeResource SubtleButtonStyle}"
+                    ToolTipService.ToolTip="更多操作与导入导出" AutomationProperties.Name="导入和导出收藏">
                 <FontIcon Glyph="&#xE712;" FontSize="{StaticResource ToolbarIconSize}"/>
                 <Button.Flyout><MenuFlyout>
+                    <MenuFlyoutItem Text="打开管理面板（批量操作）…" Icon="Manage" Click="OpenWorkspace_Click"/>
+                    <MenuFlyoutSeparator/>
                     <MenuFlyoutItem x:Name="ImportButton" Text="从 Chrome 导入…" Click="Import_Click"/>
                     <MenuFlyoutItem x:Name="ExportButton" Text="导出为 HTML…" Click="Export_Click"/>
                 </MenuFlyout></Button.Flyout>
             </Button>
-            <Button x:Name="CloseRail" Grid.Column="3" Width="32" Height="32" Padding="0" Style="{ThemeResource SubtleButtonStyle}"
+            <Button x:Name="CloseRail" Grid.Column="4" Width="32" Height="32" Padding="0" Style="{ThemeResource SubtleButtonStyle}"
                     ToolTipService.ToolTip="收起收藏夹" AutomationProperties.Name="收起收藏夹" Click="Close_Click">
                 <FontIcon Glyph="&#xE974;" FontSize="{StaticResource ToolbarIconSize}"/>
             </Button>

@@ -579,6 +579,7 @@ public sealed partial class BrowserTabControl : UserControl
             AudioPlayingChanged = null;
             NewTabRequested = null;
             GroupActionRequested = null;
+            CreateGroupFromBookmarksRequested = null;
             PopupRequested = null;
             WindowRequested = null;
             CloseRequested = null;

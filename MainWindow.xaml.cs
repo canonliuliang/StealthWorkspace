@@ -1473,11 +1473,11 @@ public sealed partial class MainWindow : Window
             caption.PreferredHeightOption = preferred;
         double inset = ExtendsContentIntoTitleBar ? caption.RightInset / _layoutRoot.RasterizationScale : 0;
         QuickLockButton.Margin = new Thickness(0, 0, inset, 0);
-        QuickLockButton.VerticalAlignment = integrated ? VerticalAlignment.Bottom : VerticalAlignment.Center;
+        QuickLockButton.VerticalAlignment = VerticalAlignment.Center;
         browser?.SetCaptionSpace(integrated, QuickLockButton.Width + inset);
         TitleBarRow.Height = new GridLength(fullScreen || integrated ? 0 : 44);
         Grid.SetRow(TitleBarHost, integrated ? 1 : 0);
-        TitleBarHost.Height = integrated ? 42 : 44;
+        TitleBarHost.Height = integrated ? 32 : 44;
         TitleBarHost.Visibility = fullScreen ? Visibility.Collapsed : Visibility.Visible;
         AppTitleBar.Visibility = integrated ? Visibility.Collapsed : Visibility.Visible;
         if (_navigation != null) _navigation.IsPaneToggleButtonVisible = integrated;

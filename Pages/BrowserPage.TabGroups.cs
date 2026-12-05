@@ -54,7 +54,7 @@ public sealed partial class BrowserPage
         finally { _openingSiteGroup = false; }
     }
 
-    private async Task EditWebsiteGroupAsync(BookmarkFolder? group, bool includeOpen)
+    private async Task EditWebsiteGroupAsync(BookmarkFolder? group, bool includeOpen, IReadOnlyList<BookmarkItem>? initialMembers = null)
     {
         var settings = SettingsService.Instance;
         var session = settings.PersonalBookmarkSession;
@@ -83,11 +83,12 @@ public sealed partial class BrowserPage
         bool Taken(string name) => library.Folders.Any(f => f.Id != group?.Id && f.ParentId == (group?.ParentId ?? "") &&
             string.Equals(name, f.Name, StringComparison.OrdinalIgnoreCase));
         var editor = new WebsiteGroupEditor();
-        editor.SetGroup(group?.Name ?? "", includeOpen ? opened : members, opened, Icon, Taken);
+        editor.SetGroup(group?.Name ?? "", initialMembers ?? (includeOpen ? opened : members), opened, Icon, Taken);
         var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = group == null ? "新建网站组" : "编辑网站组",
             Content = editor, PrimaryButtonText = "保存", CloseButtonText = "取消",
             SecondaryButtonText = group == null ? "" : "删除此组", DefaultButton = ContentDialogButton.Primary,
             IsPrimaryButtonEnabled = editor.CanSave };
+        dialog.Resources["ContentDialogMaxWidth"] = 580d;
         editor.Changed += () => dialog.IsPrimaryButtonEnabled = editor.CanSave;
         bool saved = false;
         dialog.PrimaryButtonClick += async (_, args) =>
