@@ -23,7 +23,7 @@ public sealed partial class VaultPage
         Grid.SetRow(CollectionSelector, row);
         Grid.SetColumn(CollectionSelector, row == 1 ? 0 : 1);
         Grid.SetColumnSpan(CollectionSelector, row == 1 ? 3 : 1);
-        CollectionSelector.Margin = row == 1 ? new Thickness(0, 8, 0, 0) : new Thickness(8, 0, 0, 0);
+        CollectionSelector.Margin = row == 1 ? new Thickness(0, 8, 0, 0) : new Thickness(0);
     }
     private void CollectionsChanged()
     {

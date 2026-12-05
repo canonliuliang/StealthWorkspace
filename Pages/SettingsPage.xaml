@@ -5,19 +5,24 @@
       <RowDefinition Height="*" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
-  <ScrollViewer x:Name="SettingsScroll" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto">
-    <StackPanel x:Name="SettingsSections" Spacing="20" HorizontalAlignment="Stretch">
+  <ScrollViewer x:Name="SettingsScroll" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto" Padding="0,0,0,12">
+    <StackPanel x:Name="SettingsSections" Spacing="16" HorizontalAlignment="Stretch">
       <!-- Page Header -->
       <StackPanel Spacing="6">
         <TextBlock Text="设置" Style="{StaticResource StealthPageTitleStyle}" />
         <TextBlock Text="管理屏幕捕获保护、保险箱锁定、老板键和退出清理。" Style="{StaticResource StealthCaptionStyle}" />
       </StackPanel>
       <StackPanel x:Name="SearchSettingControls" Spacing="6">
-        <TextBox x:Name="SettingsSearch" PlaceholderText="查找设置" AutomationProperties.Name="查找设置" ToolTipService.ToolTip="查找设置（Ctrl+F）" TextChanged="SettingsSearch_TextChanged" />
+        <Grid>
+          <TextBox x:Name="SettingsSearch" Padding="10,5,32,5" PlaceholderText="查找设置" AutomationProperties.Name="查找设置" ToolTipService.ToolTip="查找设置（Ctrl+F）" TextChanged="SettingsSearch_TextChanged" />
+          <FontIcon Margin="10,0" HorizontalAlignment="Right" IsHitTestVisible="False" Glyph="&#xE721;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw" />
+        </Grid>
         <TextBlock x:Name="SettingsMatches" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}" />
       </StackPanel>
       <Button x:Name="SettingsAboutButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-              AutomationProperties.Name="关于 Stealth" Click="OpenAbout_Click" Padding="16,10">
+              Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+              CornerRadius="{StaticResource OverlayCornerRadius}"
+              AutomationProperties.Name="关于 Stealth" Click="OpenAbout_Click" Padding="16,12">
         <Grid ColumnSpacing="12">
           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <ContentControl Template="{StaticResource WorkspaceBrandTemplate}" Width="34" Height="34" IsTabStop="False" AutomationProperties.AccessibilityView="Raw" />
@@ -35,8 +40,8 @@
           <StackPanel Orientation="Horizontal" Spacing="8">
             <Button x:Name="BackupButton" Content="创建加密备份" Click="Backup_Click" />
             <Button x:Name="TransferButton" Content="创建换机迁移包" Click="Backup_Click" />
+            <Button x:Name="VerifyBackupButton" Content="检查备份或迁移包" Click="VerifyBackup_Click" />
           </StackPanel>
-          <Button x:Name="VerifyBackupButton" Content="检查备份或迁移包" Click="VerifyBackup_Click" />
         </StackPanel>
       </Border>
       <!-- GROUP 1: 硬件防窥与显示保护 -->
@@ -47,9 +52,9 @@
             <TextBlock Text="屏幕捕获与显示保护" Style="{StaticResource StealthSectionTitleStyle}" />
           </StackPanel>
         </Expander.Header>
-        <StackPanel Spacing="8">
+        <StackPanel Spacing="0">
           <!-- Card 1: Anti-Capture Display Affinity -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+          <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="4,8,4,14">
             <Grid ColumnSpacing="20">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -63,7 +68,7 @@
             </Grid>
           </Border>
           <!-- Card 2: Anti-Peek Thumbnail -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+          <Border Padding="4,14,4,8">
             <Grid ColumnSpacing="20">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -86,9 +91,9 @@
             <TextBlock Text="隐私保险箱与锁定策略" Style="{StaticResource StealthSectionTitleStyle}" />
           </StackPanel>
         </Expander.Header>
-        <StackPanel Spacing="8">
+        <StackPanel Spacing="0">
           <!-- Card 1: Auto-Lock Timeout -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+          <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="4,8,4,14">
             <Grid RowSpacing="12">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -107,7 +112,7 @@
             </Grid>
           </Border>
           <!-- Card 2: Lock on Minimize -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+          <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="4,14">
             <Grid ColumnSpacing="20">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -120,7 +125,7 @@
               <ToggleSwitch x:Name="LockOnMinimizeToggle" Toggled="LockOnMinimizeToggle_Toggled" IsOn="False" OnContent="开启" OffContent="关闭" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="窗口最小化时立即自动锁屏" Grid.Column="1" />
             </Grid>
           </Border>
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+          <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="4,14">
             <Grid ColumnSpacing="20">
               <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
               <StackPanel Spacing="4">
@@ -131,7 +136,7 @@
             </Grid>
           </Border>
           <!-- Card 3: File Shredding Standard -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+          <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="4,14">
             <Grid RowSpacing="12">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -149,7 +154,7 @@
             </Grid>
           </Border>
           <!-- Card 4: Clear Clipboard on Lock -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+          <Border Padding="4,14,4,8">
             <Grid ColumnSpacing="20">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -172,8 +177,8 @@
             <TextBlock Text="保险箱与密码管理" Style="{StaticResource StealthSectionTitleStyle}" />
           </StackPanel>
         </Expander.Header>
-        <StackPanel Spacing="8">
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+        <StackPanel Spacing="0">
+          <Border Padding="4,8">
             <StackPanel Spacing="12">
               <Grid RowSpacing="12">
                 <Grid.RowDefinitions>
@@ -184,7 +189,7 @@
                   <TextBlock Text="主密码与诱饵密码" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                   <TextBlock x:Name="VaultSecurityStatusText" Text="正在读取状态…" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
-                <StackPanel Orientation="Vertical" Spacing="8" VerticalAlignment="Center" Grid.Row="1" HorizontalAlignment="Left">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Grid.Row="1" HorizontalAlignment="Left">
                   <Button x:Name="ChangeMasterPwdBtn" Content="修改主密码" Click="ChangeMasterPwdBtn_Click" />
                   <Button x:Name="DecoyPwdBtn" Content="设置诱饵密码" Click="DecoyPwdBtn_Click" />
                   <Button x:Name="ClearDecoyBtn" Style="{StaticResource DestructiveButtonStyle}" Content="移除诱饵空间" Click="ClearDecoyBtn_Click" />
@@ -204,8 +209,8 @@
             <TextBlock Text="老板键与快速隐藏" Style="{StaticResource StealthSectionTitleStyle}" />
           </StackPanel>
         </Expander.Header>
-        <StackPanel Spacing="8">
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+        <StackPanel Spacing="0">
+          <Border Padding="4,8">
             <StackPanel Spacing="14">
               <Grid ColumnSpacing="20">
                 <Grid.ColumnDefinitions>
@@ -256,8 +261,8 @@
             <TextBlock Text="浏览器" Style="{StaticResource StealthSectionTitleStyle}" />
           </StackPanel>
         </Expander.Header>
-        <StackPanel Spacing="8">
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+        <StackPanel Spacing="0">
+          <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="4,8,4,14">
             <StackPanel Spacing="8">
               <TextBlock Text="解锁后打开" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
               <ComboBox x:Name="StartPageCombo" MaxWidth="480" SelectionChanged="StartPageCombo_SelectionChanged" HorizontalAlignment="Stretch" AutomationProperties.Name="解锁后打开">
@@ -277,7 +282,7 @@
               </ComboBox>
             </StackPanel>
           </Border>
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+          <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="4,14">
             <Grid ColumnSpacing="20">
               <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
               <StackPanel Spacing="4">
@@ -287,7 +292,7 @@
               <ToggleSwitch x:Name="EncryptDownloadsToggle" Grid.Column="1" Toggled="DownloadPreference_Toggled" OnContent="开启" OffContent="关闭" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="普通下载自动存入媒体库" />
             </Grid>
           </Border>
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+          <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="4,14">
             <Grid ColumnSpacing="20">
               <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
               <StackPanel Spacing="4">
@@ -298,7 +303,7 @@
             </Grid>
           </Border>
           <!-- Card 1: Default Search Engine -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+          <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="4,14">
             <Grid RowSpacing="12">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -317,7 +322,7 @@
             </Grid>
           </Border>
           <!-- Card 2: Auto Burn on Exit -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+          <Border Padding="4,14,4,8">
             <Grid RowSpacing="12">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -340,9 +345,9 @@
             <TextBlock Text="活动记录与清理" Style="{StaticResource StealthSectionTitleStyle}" />
           </StackPanel>
         </Expander.Header>
-        <StackPanel Spacing="8">
+        <StackPanel Spacing="0">
           <!-- Card 1: Thumbcache -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+          <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="4,8,4,14">
             <Grid ColumnSpacing="20">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -356,7 +361,7 @@
             </Grid>
           </Border>
           <!-- Card 2: DNS Cache Flush -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+          <Border Padding="4,14,4,8">
             <Grid ColumnSpacing="20">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -379,9 +384,9 @@
             <TextBlock Text="外观与窗口标题" Style="{StaticResource StealthSectionTitleStyle}" />
           </StackPanel>
         </Expander.Header>
-        <StackPanel Spacing="8">
+        <StackPanel Spacing="0">
           <!-- Camouflage Dropdown -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+          <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="4,8,4,14">
             <Grid RowSpacing="12">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -400,7 +405,7 @@
             </Grid>
           </Border>
           <!-- Theme Selection -->
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+          <Border Padding="4,14,4,8">
             <Grid RowSpacing="12">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -427,8 +432,8 @@
             <TextBlock Text="运行环境" Style="{StaticResource StealthSectionTitleStyle}" />
           </StackPanel>
         </Expander.Header>
-        <StackPanel Spacing="8">
-          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20">
+        <StackPanel Spacing="0">
+          <Border Padding="4,8">
             <StackPanel Spacing="10">
               <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions>
@@ -469,7 +474,7 @@
       </Expander>
     </StackPanel>
   </ScrollViewer>
-    <Grid Grid.Row="1">
+    <Grid Grid.Row="1" Margin="0,12,0,0">
       <InfoBar x:Name="SettingsInfoBar" HorizontalAlignment="Stretch" IsOpen="False"
                IsClosable="True" AutomationProperties.LiveSetting="Polite">
         <ProgressBar x:Name="SettingsProgress" Margin="0,0,16,10" Visibility="Collapsed" AutomationProperties.Name="当前操作进度" />

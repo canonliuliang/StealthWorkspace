@@ -1,7 +1,7 @@
 <ContentDialog x:Class="StealthWorkspace.Controls.AboutDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     AutomationProperties.Name="关于 Stealth" CornerRadius="{StaticResource OverlayCornerRadius}"
-    CloseButtonText="关闭" DefaultButton="Close">
+    CloseButtonText="关闭" DefaultButton="None">
     <ContentDialog.Resources>
         <Style x:Key="AboutDisclosureStyle" TargetType="Expander">
             <Setter Property="HorizontalAlignment" Value="Stretch"/>
@@ -33,10 +33,25 @@
                     <TextBlock Text="项目维护　canonliuliang" Style="{StaticResource StealthCaptionStyle}"/>
                 </StackPanel>
             </Border>
-            <StackPanel Orientation="Horizontal" Spacing="4">
-                <HyperlinkButton x:Name="WebsiteLink" Content="官方网站" Padding="6,4" ToolTipService.ToolTip="在默认浏览器打开官网"/>
-                <HyperlinkButton x:Name="RepositoryLink" Content="GitHub 仓库" Padding="6,4"/>
-                <HyperlinkButton x:Name="IssuesLink" Content="问题反馈" Padding="6,4"/>
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <HyperlinkButton x:Name="WebsiteLink" Padding="2,4" ToolTipService.ToolTip="在默认浏览器打开官网">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <TextBlock Text="官方网站" />
+                        <FontIcon Glyph="&#xE8A7;" FontSize="11" VerticalAlignment="Center" Opacity="0.75" />
+                    </StackPanel>
+                </HyperlinkButton>
+                <HyperlinkButton x:Name="RepositoryLink" Padding="2,4">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <TextBlock Text="GitHub 仓库" />
+                        <FontIcon Glyph="&#xE8A7;" FontSize="11" VerticalAlignment="Center" Opacity="0.75" />
+                    </StackPanel>
+                </HyperlinkButton>
+                <HyperlinkButton x:Name="IssuesLink" Padding="2,4">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <TextBlock Text="问题反馈" />
+                        <FontIcon Glyph="&#xE8A7;" FontSize="11" VerticalAlignment="Center" Opacity="0.75" />
+                    </StackPanel>
+                </HyperlinkButton>
             </StackPanel>
             <StackPanel Spacing="7">
                 <Expander x:Name="ChangesSection" Style="{StaticResource AboutDisclosureStyle}" Header="本版更新">

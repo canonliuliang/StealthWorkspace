@@ -55,7 +55,8 @@
                 </StackPanel>
 
                 <!-- Modern Privacy Omnibox (Address Bar) -->
-                <Border Grid.Column="1"
+                <Border x:Name="AddressBarChrome"
+                        Grid.Column="1"
                         Background="{ThemeResource ControlFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                         BorderThickness="1"
@@ -404,11 +405,22 @@
                                  CornerRadius="0"
                                  Padding="4,6"
                                  FontSize="14"
-                                 VerticalAlignment="Center" ItemTemplate="{StaticResource AddressSuggestionTemplate}" />
+                                 VerticalAlignment="Center" ItemTemplate="{StaticResource AddressSuggestionTemplate}">
+                            <AutoSuggestBox.Resources>
+                                <SolidColorBrush x:Key="TextControlBackground" Color="Transparent" />
+                                <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
+                                <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
+                                <SolidColorBrush x:Key="TextControlBorderBrush" Color="Transparent" />
+                                <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent" />
+                                <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
+                                <Thickness x:Key="TextControlBorderThemeThickness">0</Thickness>
+                                <Thickness x:Key="TextControlBorderThemeThicknessFocused">0</Thickness>
+                            </AutoSuggestBox.Resources>
+                        </AutoSuggestBox>
                         <Button Grid.Column="2" AutomationProperties.AutomationId="OpenAddress" AutomationProperties.Name="转到输入的地址"
                                 ToolTipService.ToolTip="转到输入的地址 (Enter)" Click="OpenAddress_Click"
-                                Style="{ThemeResource SubtleButtonStyle}" Width="32" Height="32" Padding="0">
-                            <FontIcon Glyph="&#xE72A;" FontSize="{StaticResource ToolbarIconSize}"/>
+                                Style="{ThemeResource SubtleButtonStyle}" Width="28" Height="28" Padding="0" Opacity="0.72">
+                            <FontIcon Glyph="&#xE751;" FontSize="{StaticResource AuxiliaryIconSize}"/>
                         </Button>
                     </Grid>
                 </Border>

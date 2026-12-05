@@ -35,7 +35,9 @@
         </Grid.RowDefinitions>
 
         <!-- Floating Top Overlay Bar -->
-        <Border x:Name="PlayerTopBar" Grid.Row="0" Background="{ThemeResource StealthSurfaceBrush}" Padding="16,10" Canvas.ZIndex="10">
+        <Border x:Name="PlayerTopBar" Grid.Row="0" Background="{ThemeResource StealthSurfaceBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1"
+                Padding="16,10" Canvas.ZIndex="10">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -52,15 +54,18 @@
                 </Button>
 
                 <!-- Media Title & Info Badge -->
-                <Grid Grid.Column="1" ColumnSpacing="8" VerticalAlignment="Center" Margin="10,0">
+                <Grid Grid.Column="1" ColumnSpacing="8" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="10,0">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                     <TextBlock x:Name="MediaTitleText" Text="未选择媒体" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                    <TextBlock x:Name="MediaFormatBadge" Grid.Column="1" Text="MP4" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                    <Border x:Name="MediaFormatPill" Grid.Column="1" Visibility="Collapsed" Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                            CornerRadius="{StaticResource BadgeCornerRadius}" Padding="6,2" VerticalAlignment="Center">
+                        <TextBlock x:Name="MediaFormatBadge" Text="" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                    </Border>
                 </Grid>
 
                 <!-- Action Controls (Speed, Stretch, Boss Key) -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <DropDownButton x:Name="SpeedButton" IsEnabled="False" Content="1.0x" AutomationProperties.Name="播放速度" Style="{ThemeResource SubtleButtonStyle}">
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <DropDownButton x:Name="SpeedButton" IsEnabled="False" Content="1.0x" AutomationProperties.Name="播放速度" Background="Transparent" BorderThickness="0" Padding="8,5">
                         <DropDownButton.Flyout>
                             <MenuFlyout>
                                 <RadioMenuFlyoutItem Text="0.75x" Click="Speed_Click" Tag="0.75" GroupName="PlaybackSpeed" />
@@ -76,7 +81,7 @@
                         <FontIcon Glyph="&#xE799;" FontSize="{StaticResource ToolbarIconSize}" />
                     </ToggleButton>
 
-                    <DropDownButton x:Name="ImageFitButton" Content="图片尺寸" Visibility="Collapsed" AutomationProperties.Name="图片显示尺寸" Style="{ThemeResource SubtleButtonStyle}">
+                    <DropDownButton x:Name="ImageFitButton" Content="图片尺寸" Visibility="Collapsed" AutomationProperties.Name="图片显示尺寸" Background="Transparent" BorderThickness="0" Padding="8,5">
                         <DropDownButton.Flyout>
                             <MenuFlyout>
                                 <MenuFlyoutItem Text="适应窗口" KeyboardAcceleratorTextOverride="0" Click="ImageFit_Click" />
@@ -92,9 +97,11 @@
                     <Button x:Name="FullScreenButton" Visibility="Collapsed" Click="FullScreen_Click" AutomationProperties.Name="切换全屏" ToolTipService.ToolTip="切换全屏（F）" Style="{ThemeResource SubtleButtonStyle}" MinHeight="32" MinWidth="32">
                         <FontIcon Glyph="&#xE740;" FontSize="{StaticResource ToolbarIconSize}" />
                     </Button>
+                    <Border x:Name="DeleteDivider" Width="1" Height="16" Margin="4,0" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Visibility="Collapsed" VerticalAlignment="Center" />
                     <Button x:Name="DeleteButton" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Visibility="Collapsed" Click="DeleteCurrent_Click" AutomationProperties.Name="删除当前项" ToolTipService.ToolTip="删除当前项" Style="{ThemeResource SubtleButtonStyle}" MinHeight="32" MinWidth="32">
                         <FontIcon Glyph="&#xE74D;" FontSize="{StaticResource ToolbarIconSize}" />
                     </Button>
+                    <Border x:Name="BossKeyDivider" Width="1" Height="16" Margin="4,0" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Visibility="Collapsed" VerticalAlignment="Center" />
                     <!-- Instant Boss Key -->
                     <Button AutomationProperties.Name="快速最小化 (Ctrl + Alt + B)" Click="PlayerBossKey_Click" Style="{ThemeResource SubtleButtonStyle}" Padding="8,4" ToolTipService.ToolTip="快速最小化 (Ctrl + Alt + B)" MinHeight="32" MinWidth="32">
                         <FontIcon Glyph="&#xED1A;" FontSize="{StaticResource ToolbarIconSize}" />
@@ -134,7 +141,7 @@
                           VerticalScrollBarVisibility="Auto"
                           ZoomMode="Enabled"
                           MinZoomFactor="1" MaxZoomFactor="16" ViewChanged="ImageContainer_ViewChanged"
-                          SizeChanged="ImageContainer_SizeChanged" IsTabStop="True" AutomationProperties.Name="图片阅读区域"
+                          SizeChanged="ImageContainer_SizeChanged" IsTabStop="True" UseSystemFocusVisuals="False" AutomationProperties.Name="图片阅读区域"
                           Visibility="Collapsed">
                 <Grid x:Name="ImageStage" Padding="12">
                     <Canvas x:Name="ImageBounds" HorizontalAlignment="Center">
@@ -166,7 +173,8 @@
                      HorizontalAlignment="Stretch"
                      Margin="16,16,16,0" />
         </Grid>
-        <Border x:Name="NavigationBar" Grid.Row="2" Visibility="Collapsed" Background="{ThemeResource StealthSurfaceBrush}" Padding="12,10">
+        <Border x:Name="NavigationBar" Grid.Row="2" Visibility="Collapsed" Background="{ThemeResource StealthSurfaceBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="12,10">
             <Grid ColumnSpacing="16">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" MinWidth="140" /></Grid.ColumnDefinitions>
                 <TextBlock x:Name="NavigationHint" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" TextTrimming="CharacterEllipsis" />

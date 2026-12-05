@@ -413,7 +413,7 @@ public sealed partial class CleanerPage : Page
         OpProgressRing.IsActive = busy && showProgress;
     }
 
-    private void UpdateCleanAction() => CleanBtn.IsEnabled = !_isBusy && Items.Any(item => item.CanClean && item.IsSelected);
+    private void UpdateCleanAction() => CleanBtn.IsEnabled = !_isBusy && Items.Any(item => item.CanClean && item.IsSelected && (item.DetectedCount > 0 || !item.IsSizeKnown));
 
     private async void OpenStorage_Click(object sender, RoutedEventArgs e)
     {

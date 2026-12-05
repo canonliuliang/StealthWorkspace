@@ -75,6 +75,8 @@ public sealed partial class VaultPage : Page
     public VaultPage()
     {
         InitializeComponent();
+        StatusText.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
+            StatusText.Visibility = string.IsNullOrWhiteSpace(StatusText.Text) ? Visibility.Collapsed : Visibility.Visible);
         _searchDebounce.Tick += (_, _) =>
         {
             _searchDebounce.Stop();
@@ -339,6 +341,8 @@ public sealed partial class VaultPage : Page
             EmptyDescriptionText.Text = "选择「查看全部媒体」可浏览当前空间中的文件。";
         }
         UpdateCollectionCommands();
+        EmptyImportButton.Visibility = totalCount == 0 && _collectionName == null && _batchId == null
+            ? Visibility.Visible : Visibility.Collapsed;
         if (InExplorer)
         {
             StatsSummaryText.Text = $"此位置显示 {_entries.Count} 项";

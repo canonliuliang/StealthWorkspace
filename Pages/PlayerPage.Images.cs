@@ -94,7 +94,9 @@ public sealed partial class PlayerPage
     private void UpdateImageZoomLabel()
     {
         if (ImageZoomResetButton == null) return;
-        string label = $"{_displayScale * ImageContainer.ZoomFactor:P0}";
+        double effective = _displayScale * ImageContainer.ZoomFactor;
+        if (Math.Abs(effective - 1.0) < 0.015) effective = 1.0;
+        string label = $"{effective:P0}";
         if (!Equals(ImageZoomResetButton.Content, label)) ImageZoomResetButton.Content = label;
     }
 

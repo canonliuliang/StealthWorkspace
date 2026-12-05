@@ -37,6 +37,7 @@
             </TitleBar>
 
             <Button x:Name="QuickLockButton" Grid.Column="1" VerticalAlignment="Center" Click="QuickLockBtn_Click"
+                    Opacity="0" IsHitTestVisible="False" IsTabStop="False"
                     AutomationProperties.AutomationId="LockWorkspace" AutomationProperties.Name="锁定工作区"
                     AutomationProperties.ItemStatus="locked" ToolTipService.ToolTip="锁定工作区"
                     Style="{ThemeResource SubtleButtonStyle}" Width="32" Height="32" Padding="0">

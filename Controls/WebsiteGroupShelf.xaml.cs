@@ -39,7 +39,9 @@ public sealed partial class WebsiteGroupShelf : UserControl
                 return new WebsiteGroupRow(group.Id, group.Name, sites.Length, summary);
             }).ToArray();
         GroupList.ItemsSource = groups;
-        GroupList.Visibility = groups?.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        bool hasGroups = groups?.Length > 0;
+        GroupList.Visibility = hasGroups ? Visibility.Visible : Visibility.Collapsed;
+        EmptyGroupNotice.Visibility = hasGroups ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void Open_Click(object sender, RoutedEventArgs e) => Requested?.Invoke((string)((Button)sender).Tag, false);

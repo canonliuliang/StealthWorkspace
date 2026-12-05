@@ -163,6 +163,7 @@ public sealed partial class BrowserPage : Page
         var tabItem = new TabViewItem
         {
             Header = savedTab?.ToString() ?? "新标签页",
+            HeaderTemplate = BrowserTabView.Resources["TabHeaderTemplate"] as DataTemplate,
             IconSource = new FontIconSource { Glyph = "\uE774" },
             IsClosable = true,
         };

@@ -770,8 +770,6 @@ public sealed partial class MainWindow : Window
             status = "设置文件暂不可访问。解除占用后重启，即可读取并保存最新设置。";
         else if (_pendingResidueCount > 0)
             status = $"Windows 资源管理器有 {_pendingResidueCount} 个缩略图缓存文件。";
-        else if (!BossKeyService.Instance.IsBossKeyEnabled && SettingsService.Instance.Data.BossKeyEnabled)
-            status = BossKeyService.Instance.LastBossKeyError;
         else if (SettingsService.Instance.LoadFailed)
             status = "设置未能读取，本次启动使用默认配置。";
         if (status == null) _cleanerItem.InfoBadge = null;
@@ -1115,6 +1113,9 @@ public sealed partial class MainWindow : Window
                 _navigation.IsPaneVisible = false;
             }
             AppTitleBar.IsPaneToggleButtonVisible = false;
+            QuickLockButton.Opacity = 0;
+            QuickLockButton.IsHitTestVisible = false;
+            QuickLockButton.IsTabStop = false;
             AutomationProperties.SetItemStatus(QuickLockButton, "locked");
             if (_cleanerItem != null)
             {
@@ -1177,6 +1178,9 @@ public sealed partial class MainWindow : Window
         _isLocked = false;
         RefreshIdleDeadline();
         AppTitleBar.IsPaneToggleButtonVisible = true;
+        QuickLockButton.Opacity = 1;
+        QuickLockButton.IsHitTestVisible = true;
+        QuickLockButton.IsTabStop = true;
         AutomationProperties.SetItemStatus(QuickLockButton, "unlocked");
         RefreshWorkspaceStatus();
 
@@ -1256,6 +1260,16 @@ public sealed partial class MainWindow : Window
     private void SelectMenuItem(string tag)
     {
         if (_navigation == null) return;
+        if (string.Equals(tag, "settings", StringComparison.Ordinal) && _navigation.SettingsItem is NavigationViewItem settingsItem)
+        {
+            if (!ReferenceEquals(_navigation.SelectedItem, settingsItem))
+            {
+                _suppressNavSelection = true;
+                try { _navigation.SelectedItem = settingsItem; }
+                finally { _suppressNavSelection = false; }
+            }
+            return;
+        }
         foreach (var menuItem in _navigation.MenuItems.OfType<NavigationViewItem>())
         {
             if (string.Equals(menuItem.Tag?.ToString(), tag, StringComparison.Ordinal))
@@ -1452,17 +1466,18 @@ public sealed partial class MainWindow : Window
         if (_layoutRoot == null || _shutdownStarted || _windowClosed) return;
         var browser = NavFrame.Content as BrowserPage;
         bool fullScreen = AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
-        bool integrated = !fullScreen && browser != null && ExtendsContentIntoTitleBar && RootGrid.ActualWidth >= 760;
+        bool integrated = !fullScreen && browser != null && ExtendsContentIntoTitleBar && RootGrid.ActualWidth >= 480;
         var caption = AppWindow.TitleBar;
         var preferred = integrated ? TitleBarHeightOption.Standard : TitleBarHeightOption.Tall;
         if (ExtendsContentIntoTitleBar && !fullScreen && caption.PreferredHeightOption != preferred)
             caption.PreferredHeightOption = preferred;
         double inset = ExtendsContentIntoTitleBar ? caption.RightInset / _layoutRoot.RasterizationScale : 0;
         QuickLockButton.Margin = new Thickness(0, 0, inset, 0);
+        QuickLockButton.VerticalAlignment = integrated ? VerticalAlignment.Bottom : VerticalAlignment.Center;
         browser?.SetCaptionSpace(integrated, QuickLockButton.Width + inset);
         TitleBarRow.Height = new GridLength(fullScreen || integrated ? 0 : 44);
         Grid.SetRow(TitleBarHost, integrated ? 1 : 0);
-        TitleBarHost.Height = integrated ? 32 : 44;
+        TitleBarHost.Height = integrated ? 42 : 44;
         TitleBarHost.Visibility = fullScreen ? Visibility.Collapsed : Visibility.Visible;
         AppTitleBar.Visibility = integrated ? Visibility.Collapsed : Visibility.Visible;
         if (_navigation != null) _navigation.IsPaneToggleButtonVisible = integrated;

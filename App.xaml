@@ -99,6 +99,9 @@
                     </Border>
                 </Viewbox>
             </ControlTemplate>
+            <Style TargetType="CheckBox" BasedOn="{StaticResource DefaultCheckBoxStyle}">
+                <Setter Property="CornerRadius" Value="4" />
+            </Style>
             <Style x:Key="DestructiveButtonStyle" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
                 <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
             </Style>

@@ -124,10 +124,12 @@ public sealed partial class PlayerPage : Page
         MediaTitleText.Text = "未选择媒体";
         ToolTipService.SetToolTip(MediaTitleText, null);
         MediaFormatBadge.Text = "";
+        MediaFormatPill.Visibility = Visibility.Collapsed;
+        PlayerTopBar.Visibility = Visibility.Collapsed;
         PlayerEmptyNotice.Visibility = Visibility.Visible;
         if (PlayerElement != null) PlayerElement.Visibility = Visibility.Collapsed;
         ImageContainer.Visibility = NavigationBar.Visibility = Visibility.Collapsed;
-        ImageFitButton.Visibility = RotateButton.Visibility = DeleteButton.Visibility = Visibility.Collapsed;
+        ImageFitButton.Visibility = RotateButton.Visibility = DeleteButton.Visibility = DeleteDivider.Visibility = BossKeyDivider.Visibility = Visibility.Collapsed;
         SpeedButton.Visibility = StretchButton.Visibility = FullScreenButton.Visibility = Visibility.Collapsed;
         PlaybackInfoBar.IsOpen = false;
         EndLoadingFeedback();
@@ -203,7 +205,10 @@ public sealed partial class PlayerPage : Page
         MediaError = null;
         MediaTitleText.Text = item.OriginalFileName;
         ToolTipService.SetToolTip(MediaTitleText, item.OriginalFileName);
-        MediaFormatBadge.Text = (item.FileExtension ?? string.Empty).TrimStart('.').ToUpperInvariant();
+        string format = (item.FileExtension ?? string.Empty).TrimStart('.').ToUpperInvariant();
+        MediaFormatBadge.Text = format;
+        MediaFormatPill.Visibility = format.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        PlayerTopBar.Visibility = _fullScreen ? Visibility.Collapsed : Visibility.Visible;
         if (!_loadingDelay.IsEnabled && LoadingFeedback.Visibility != Visibility.Visible)
             _loadingDelay.Start();
         PlaybackInfoBar.IsOpen = false;
@@ -216,13 +221,13 @@ public sealed partial class PlayerPage : Page
         // measured viewport while the old plaintext pixels are released immediately.
         ImageContainer.Visibility = image ? Visibility.Visible : Visibility.Collapsed;
         NavigationBar.Visibility = _fullScreen ? Visibility.Collapsed : Visibility.Visible;
-        NavigationHint.Text = image ? "← / → 或 Page Up / Page Down 切换图片" : item.MediaType is "Audio" or "Video" ? "← / → 跳转 5 秒　↑ / ↓ 音量" : "";
+        NavigationHint.Text = image ? (_queue.Count > 1 ? "← / → 或 Page Up / Page Down 切换图片" : "") : item.MediaType is "Audio" or "Video" ? "← / → 跳转 5 秒　↑ / ↓ 音量" : "";
         UpdateNavigation();
         SpeedButton.Visibility = item.MediaType is "Audio" or "Video" ? Visibility.Visible : Visibility.Collapsed;
         StretchButton.Visibility = item.MediaType == "Video" ? Visibility.Visible : Visibility.Collapsed;
         FullScreenButton.Visibility = image || item.MediaType == "Video" ? Visibility.Visible : Visibility.Collapsed;
         ImageFitButton.Visibility = ImageZoomControls.Visibility = RotateButton.Visibility = image ? Visibility.Visible : Visibility.Collapsed;
-        DeleteButton.Visibility = Visibility.Visible;
+        DeleteButton.Visibility = DeleteDivider.Visibility = BossKeyDivider.Visibility = Visibility.Visible;
         UpdateDeleteButton();
 
         VaultImageDecoder.OpenedImage? openedImage = null;
@@ -575,7 +580,7 @@ public sealed partial class PlayerPage : Page
         if (_fullScreen == enable || MainWindow.Current is not { } window) return;
         window.SetFullScreenMode(enable);
         _fullScreen = enable && window.AppWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen;
-        PlayerTopBar.Visibility = _fullScreen ? Visibility.Collapsed : Visibility.Visible;
+        PlayerTopBar.Visibility = _fullScreen || CurrentItem == null ? Visibility.Collapsed : Visibility.Visible;
         NavigationBar.Visibility = _fullScreen || CurrentItem == null ? Visibility.Collapsed : Visibility.Visible;
         ExitFullScreenButton.Visibility = _fullScreen ? Visibility.Visible : Visibility.Collapsed;
         if (_fullScreen && IsImageReady) ImageContainer.Focus(FocusState.Programmatic);

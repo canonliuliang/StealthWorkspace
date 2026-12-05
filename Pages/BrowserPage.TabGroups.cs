@@ -86,7 +86,8 @@ public sealed partial class BrowserPage
         editor.SetGroup(group?.Name ?? "", includeOpen ? opened : members, opened, Icon, Taken);
         var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = group == null ? "新建网站组" : "编辑网站组",
             Content = editor, PrimaryButtonText = "保存", CloseButtonText = "取消",
-            SecondaryButtonText = group == null ? "" : "删除此组", IsPrimaryButtonEnabled = editor.CanSave };
+            SecondaryButtonText = group == null ? "" : "删除此组", DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = editor.CanSave };
         editor.Changed += () => dialog.IsPrimaryButtonEnabled = editor.CanSave;
         bool saved = false;
         dialog.PrimaryButtonClick += async (_, args) =>

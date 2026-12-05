@@ -2538,6 +2538,8 @@ public sealed partial class BrowserTabControl : UserControl
 
     private void UrlTextBox_GotFocus(object sender, RoutedEventArgs e)
     {
+        if (Application.Current.Resources.TryGetValue("AccentFillColorDefaultBrush", out var brush) && brush is Microsoft.UI.Xaml.Media.Brush accent)
+            AddressBarChrome.BorderBrush = accent;
         SelectAddressText();
     }
 

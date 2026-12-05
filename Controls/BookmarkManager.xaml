@@ -12,8 +12,17 @@
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBlock Text="收藏夹" FontSize="17" FontWeight="SemiBold" Margin="3,0" VerticalAlignment="Center"/>
             <ToggleButton x:Name="AllLevels" Grid.Column="1" Width="32" Height="32" Padding="0"
+                          Background="Transparent" BorderThickness="0"
                           Checked="AllLevels_Changed" Unchecked="AllLevels_Changed" AutomationProperties.Name="显示全部层级"
                           ToolTipService.ToolTip="显示全部层级的收藏和文件夹">
+                <ToggleButton.Resources>
+                    <StaticResource x:Key="ToggleButtonBackgroundChecked" ResourceKey="StealthBrandSubtleBrush" />
+                    <StaticResource x:Key="ToggleButtonBackgroundCheckedPointerOver" ResourceKey="StealthBrandSubtleBrush" />
+                    <StaticResource x:Key="ToggleButtonBackgroundCheckedPressed" ResourceKey="StealthBrandSubtleBrush" />
+                    <StaticResource x:Key="ToggleButtonForegroundChecked" ResourceKey="StealthBrandBrush" />
+                    <StaticResource x:Key="ToggleButtonForegroundCheckedPointerOver" ResourceKey="StealthBrandBrush" />
+                    <StaticResource x:Key="ToggleButtonForegroundCheckedPressed" ResourceKey="StealthBrandBrush" />
+                </ToggleButton.Resources>
                 <FontIcon Glyph="&#xE8FD;" FontSize="{StaticResource ToolbarIconSize}"/>
             </ToggleButton>
             <Button x:Name="MoreActions" Grid.Column="2" Width="32" Height="32" Padding="0" Style="{ThemeResource SubtleButtonStyle}"
@@ -30,9 +39,9 @@
             </Button>
         </Grid>
         <Grid Grid.Row="1" x:Name="SearchRow">
-            <TextBox x:Name="Filter" Padding="32,5,8,5" MaxLength="200" PlaceholderText="搜索收藏"
+            <TextBox x:Name="Filter" Padding="10,5,32,5" MaxLength="200" PlaceholderText="搜索收藏"
                      AutomationProperties.Name="搜索全部收藏和文件夹" TextChanged="Filter_Changed"/>
-            <FontIcon Margin="10,0" HorizontalAlignment="Left" IsHitTestVisible="False" Glyph="&#xE721;" FontSize="{StaticResource ToolbarIconSize}"
+            <FontIcon Margin="10,0" HorizontalAlignment="Right" IsHitTestVisible="False" Glyph="&#xE721;" FontSize="{StaticResource ToolbarIconSize}"
                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw"/>
         </Grid>
         <Grid Grid.Row="2" ColumnSpacing="4" x:Name="Actions">
@@ -61,6 +70,7 @@
         <Grid Grid.Row="4">
             <ListView x:Name="Rows" AutomationProperties.AutomationId="Rows" SelectionMode="Single" IsItemClickEnabled="True"
                       ContainerContentChanging="RowContainer_Changing" ItemClick="Row_Click" KeyDown="Rows_KeyDown"
+                      Padding="0,0,8,0"
                       HorizontalContentAlignment="Stretch" AutomationProperties.Name="收藏列表">
                 <ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions>
                 <ListView.ItemContainerStyle><Style TargetType="ListViewItem">
@@ -85,7 +95,7 @@
                                 <TextBlock Text="{x:Bind ParentPath}" Visibility="{x:Bind DetailVisibility}" FontSize="11" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                             </StackPanel>
                             <Button Grid.Column="2" Tag="{x:Bind}" Click="EditEntry_Click" MinWidth="28" MinHeight="28" Padding="4"
-                                    Style="{ThemeResource SubtleButtonStyle}" ToolTipService.ToolTip="编辑或移动"
+                                    Opacity="0.45" Style="{ThemeResource SubtleButtonStyle}" ToolTipService.ToolTip="编辑或移动"
                                     AutomationProperties.Name="{x:Bind EditLabel}" AutomationProperties.AutomationId="{x:Bind EditId}">
                                 <FontIcon Glyph="&#xE70F;" FontSize="{StaticResource AuxiliaryIconSize}"/>
                             </Button>

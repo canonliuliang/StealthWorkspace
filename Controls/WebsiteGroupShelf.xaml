@@ -9,6 +9,12 @@
             <Button Grid.Column="1" x:Name="CreateGroupButton" Click="New_Click" Content="新建网站组"
                     AutomationProperties.Name="新建网站组" Padding="10,4"/>
         </Grid>
+        <Border Grid.Row="1" x:Name="EmptyGroupNotice" Visibility="Collapsed"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                CornerRadius="{StaticResource ControlCornerRadius}" Padding="14,12">
+            <TextBlock Text="尚无网站组。把常用网站保存为一组，可一键批量打开。" Style="{StaticResource StealthCaptionStyle}" TextAlignment="Center" />
+        </Border>
         <ListView Grid.Row="1" x:Name="GroupList" MaxHeight="240" SelectionMode="None" IsItemClickEnabled="False"
                   AutomationProperties.Name="网站组快捷打开">
             <ListView.ItemContainerStyle><Style TargetType="ListViewItem">

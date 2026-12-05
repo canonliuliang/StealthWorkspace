@@ -32,8 +32,15 @@
             <Button Grid.Column="2" x:Name="MoveDown" Click="MoveDown_Click" Padding="8,4" AutomationProperties.Name="下移所选网站" ToolTipService.ToolTip="下移"><FontIcon Glyph="&#xE70D;" FontSize="14"/></Button>
             <Button Grid.Column="3" x:Name="Remove" Click="Remove_Click" Padding="8,4" AutomationProperties.Name="移除所选网站" ToolTipService.ToolTip="移除"><FontIcon Glyph="&#xE74D;" FontSize="14"/></Button>
         </Grid>
-        <TextBox x:Name="SiteTitle" Header="网站名称" PlaceholderText="可选，默认使用域名" MaxLength="200" TextChanged="Site_Changed"/>
-        <TextBox x:Name="SiteAddress" Header="网址" PlaceholderText="https://example.com" InputScope="Url" TextChanged="Site_Changed"/>
+        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                CornerRadius="{StaticResource ControlCornerRadius}" Padding="12,10" Margin="0,4,0,0">
+            <StackPanel Spacing="8">
+                <TextBlock Text="编辑当前选中网站" Style="{StaticResource StealthCaptionStyle}" FontWeight="SemiBold" />
+                <TextBox x:Name="SiteTitle" Header="网站名称" PlaceholderText="可选，默认使用域名" MaxLength="200" TextChanged="Site_Changed"/>
+                <TextBox x:Name="SiteAddress" Header="网址" PlaceholderText="https://example.com" InputScope="Url" TextChanged="Site_Changed"/>
+            </StackPanel>
+        </Border>
         <TextBlock x:Name="Feedback" Style="{StaticResource StealthCaptionStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
     </StackPanel>
 </UserControl>
