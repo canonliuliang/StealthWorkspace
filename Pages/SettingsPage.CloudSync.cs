@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using StealthWorkspace.Controls;
 using StealthWorkspace.Services;
 using StealthWorkspace.Services.CloudSync;
@@ -13,6 +15,29 @@ public sealed partial class SettingsPage
 {
     private CancellationTokenSource? _cloudSyncCts;
     private bool _updatingCloudSyncToggles;
+    private bool _cloudSyncEventsSubscribed;
+
+    private void SubscribeCloudSyncEvents()
+    {
+        if (_cloudSyncEventsSubscribed) return;
+        CloudSyncService.Instance.StateChanged += OnCloudSyncStateChanged;
+        _cloudSyncEventsSubscribed = true;
+    }
+
+    private void UnsubscribeCloudSyncEvents()
+    {
+        if (!_cloudSyncEventsSubscribed) return;
+        CloudSyncService.Instance.StateChanged -= OnCloudSyncStateChanged;
+        _cloudSyncEventsSubscribed = false;
+    }
+
+    private void OnCloudSyncStateChanged()
+    {
+        DispatcherQueue?.TryEnqueue(() =>
+        {
+            if (IsLoaded) RefreshCloudSyncUi();
+        });
+    }
 
     private void RefreshCloudSyncUi()
     {
@@ -24,39 +49,81 @@ public sealed partial class SettingsPage
         var (config, state) = CloudSyncService.Instance.LoadProfile();
         bool busy = CloudSyncService.Instance.IsSyncing;
         bool signedIn = config.IsSignedIn;
-
-        CloudSyncBadgeText.Text = signedIn ? $"已登录 · {config.Email}" : "未登录";
+        bool revoked = signedIn && state.SessionRevoked;
 
         if (!signedIn)
         {
+            CloudSyncBadgeText.Text = "未登录";
+            SetCloudSyncBadgeTone(isWarning: false);
             CloudSyncStatusText.Text = "登录邮箱即可在多台电脑间自动双向同步收藏夹、网站组与加密保险库。直接复用主密码本机端到端加密，无需第二套口令。";
+            CloudSyncMetricsStrip.Visibility = Visibility.Collapsed;
         }
-        else if (!string.IsNullOrWhiteSpace(state.LastSummary))
+        else if (revoked)
         {
-            string timeText = state.LastSyncedUtc.HasValue
-                ? $"上次同步：{state.LastSyncedUtc.Value.ToLocalTime():yyyy-MM-dd HH:mm} · "
-                : string.Empty;
-            CloudSyncStatusText.Text = timeText + state.LastSummary;
+            CloudSyncBadgeText.Text = "登录已失效";
+            SetCloudSyncBadgeTone(isWarning: true);
+            CloudSyncStatusText.Text = !string.IsNullOrWhiteSpace(state.LastSummary)
+                ? state.LastSummary
+                : "当前设备登录已失效或已在其他设备下线，请重新登录云端同步。";
+            CloudSyncMetricsStrip.Visibility = Visibility.Visible;
+            CloudSyncMetricsText.Text = $"账号：{config.Email} · 本机：{config.DeviceName} · 点击「重新登录」恢复同步（本机保险箱数据完好）";
         }
         else
         {
-            CloudSyncStatusText.Text = "账号已连接，收藏夹、网站组与加密保险库将自动全量双向同步。";
+            CloudSyncBadgeText.Text = $"已登录 · {config.Email}";
+            SetCloudSyncBadgeTone(isWarning: false);
+
+            if (!string.IsNullOrWhiteSpace(state.LastSummary))
+            {
+                string timeText = state.LastSyncedUtc.HasValue
+                    ? $"上次同步：{state.LastSyncedUtc.Value.ToLocalTime():yyyy-MM-dd HH:mm} · "
+                    : string.Empty;
+                CloudSyncStatusText.Text = timeText + state.LastSummary;
+            }
+            else
+            {
+                CloudSyncStatusText.Text = "账号已连接，收藏夹、网站组与加密保险库将自动全量双向同步。";
+            }
+
+            var metrics = new List<string>();
+            if (state.LastSyncedRevision > 0) metrics.Add($"云端版本 #{state.LastSyncedRevision}");
+            if (state.LastKnownBookmarkCount > 0 || state.LastKnownMediaCount > 0)
+                metrics.Add($"{state.LastKnownBookmarkCount} 条收藏 / {state.LastKnownMediaCount} 个媒体");
+            metrics.Add($"当前设备：{config.DeviceName}");
+            if (state.History.Count > 0) metrics.Add($"近期记录 {state.History.Count} 条");
+            CloudSyncMetricsText.Text = string.Join(" · ", metrics);
+            CloudSyncMetricsStrip.Visibility = Visibility.Visible;
         }
 
         _updatingCloudSyncToggles = true;
         CloudSyncAutoCheck.IsChecked = config.AutoSync;
-        CloudSyncAutoCheck.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
+        CloudSyncAutoCheck.Visibility = signedIn && !revoked ? Visibility.Visible : Visibility.Collapsed;
         CloudSyncAutoCheck.IsEnabled = !busy;
         _updatingCloudSyncToggles = false;
 
-        CloudSyncConnectBtn.Visibility = signedIn ? Visibility.Collapsed : Visibility.Visible;
+        CloudSyncConnectBtn.Content = revoked ? "重新登录" : "开启云端同步";
+        CloudSyncConnectBtn.Visibility = (!signedIn || revoked) ? Visibility.Visible : Visibility.Collapsed;
         CloudSyncConnectBtn.IsEnabled = !busy;
-        CloudSyncNowBtn.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
-        CloudSyncNowBtn.IsEnabled = signedIn && !busy;
+        CloudSyncNowBtn.Visibility = (signedIn && !revoked) ? Visibility.Visible : Visibility.Collapsed;
+        CloudSyncNowBtn.IsEnabled = signedIn && !revoked && !busy;
+        CloudSyncDetailsBtn.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
+        CloudSyncDetailsBtn.IsEnabled = signedIn && !busy;
         CloudSyncMoreBtn.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
         CloudSyncMoreBtn.IsEnabled = signedIn && !busy;
         CloudSyncCancelBtn.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         CloudSyncProgressBar.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SetCloudSyncBadgeTone(bool isWarning)
+    {
+        if (CloudSyncBadgeBorder == null || CloudSyncBadgeText == null) return;
+        bool isDark = ActualTheme == ElementTheme.Dark;
+        string bgKey = isWarning ? "SystemFillColorCautionBackgroundBrush" : "StealthBrandSubtleBrush";
+        string fgKey = isWarning ? "SystemFillColorCautionBrush" : "StealthBrandBrush";
+        if (CloudSyncDetailsDialog.ResolveThemeBrush(isDark, bgKey) is Brush bgBrush)
+            CloudSyncBadgeBorder.Background = bgBrush;
+        if (CloudSyncDetailsDialog.ResolveThemeBrush(isDark, fgKey) is Brush fgBrush)
+            CloudSyncBadgeText.Foreground = fgBrush;
     }
 
     private void CloudSyncAutoCheck_Changed(object sender, RoutedEventArgs e)
@@ -70,8 +137,13 @@ public sealed partial class SettingsPage
     private async void CloudSyncConnect_Click(object sender, RoutedEventArgs e)
     {
         if (CloudSyncService.Instance.IsSyncing || VaultService.Instance.IsDecoyMode || XamlRoot == null) return;
-        var (current, _) = CloudSyncService.Instance.LoadProfile();
-        CloudAccountDialogResult? input = await CloudSyncConfigDialog.ShowConnectAsync(XamlRoot, current.Email, current.EffectiveServerUrl);
+        var (current, state) = CloudSyncService.Instance.LoadProfile();
+        bool preferLogin = current.IsSignedIn && state.SessionRevoked;
+        CloudAccountDialogResult? input = await CloudSyncConfigDialog.ShowConnectAsync(
+            XamlRoot,
+            current.Email,
+            current.EffectiveServerUrl,
+            preferLogin);
         if (input == null) return;
 
         using var work = VaultWork.TryBegin("连接云端同步");
@@ -109,6 +181,13 @@ public sealed partial class SettingsPage
 
     private async void CloudSyncNow_Click(object sender, RoutedEventArgs e) =>
         await RunCloudSyncAsync(CloudSyncMode.SmartMerge);
+
+    private async void CloudSyncDetails_Click(object sender, RoutedEventArgs e)
+    {
+        if (CloudSyncService.Instance.IsSyncing || VaultService.Instance.IsDecoyMode || XamlRoot == null) return;
+        await CloudSyncDetailsDialog.ShowAsync(XamlRoot);
+        RefreshCloudSyncUi();
+    }
 
     private async void CloudSyncForceUpload_Click(object sender, RoutedEventArgs e)
     {
@@ -150,6 +229,7 @@ public sealed partial class SettingsPage
         CloudSyncCancelBtn.Visibility = Visibility.Visible;
         CloudSyncConnectBtn.IsEnabled = false;
         CloudSyncNowBtn.IsEnabled = false;
+        CloudSyncDetailsBtn.IsEnabled = false;
         CloudSyncMoreBtn.IsEnabled = false;
         CloudSyncAutoCheck.IsEnabled = false;
         CloudSyncStatusText.Text = message;

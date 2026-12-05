@@ -39,6 +39,7 @@ public sealed partial class SettingsPage : Page
         {
             VaultWork.Changed -= UpdateActions;
             UnsubscribeUpdateEvents();
+            UnsubscribeCloudSyncEvents();
             _isLoaded = false;
         };
     }
@@ -104,6 +105,7 @@ public sealed partial class SettingsPage : Page
 
         RefreshVaultSecuritySection();
         SubscribeUpdateEvents();
+        SubscribeCloudSyncEvents();
         RefreshAppUpdateUi();
 
         if (_pendingNotification is { } pending && ReferenceEquals(pending.Session, _pageSession))

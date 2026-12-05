@@ -76,16 +76,25 @@
               <FontIcon Glyph="&#xE753;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
               <TextBlock Text="Stealth 云端同步" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
             </StackPanel>
-            <Border Grid.Column="1" Background="{ThemeResource StealthBrandSubtleBrush}" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
+            <Border x:Name="CloudSyncBadgeBorder" Grid.Column="1" Background="{ThemeResource StealthBrandSubtleBrush}" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
               <TextBlock x:Name="CloudSyncBadgeText" Text="未登录" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}" />
             </Border>
           </Grid>
           <TextBlock x:Name="CloudSyncStatusText" Text="登录邮箱即可在多台电脑间自动双向同步收藏夹、网站组与加密保险库。直接复用主密码本机端到端加密，无需第二套口令。" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}" />
+          <Border x:Name="CloudSyncMetricsStrip" Visibility="Collapsed" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="10,6">
+            <TextBlock x:Name="CloudSyncMetricsText" Style="{StaticResource StealthCaptionStyle}" TextWrapping="Wrap" />
+          </Border>
           <CheckBox x:Name="CloudSyncAutoCheck" Content="自动双向同步（解锁与发生变更时在后台增量同步）" IsChecked="True" Visibility="Collapsed" Checked="CloudSyncAutoCheck_Changed" Unchecked="CloudSyncAutoCheck_Changed" FontSize="13" />
           <ProgressBar x:Name="CloudSyncProgressBar" Minimum="0" Maximum="100" Value="0" Visibility="Collapsed" AutomationProperties.Name="云端同步进度" />
           <StackPanel Orientation="Horizontal" Spacing="8">
             <Button x:Name="CloudSyncConnectBtn" Content="开启云端同步" Style="{ThemeResource AccentButtonStyle}" Click="CloudSyncConnect_Click" />
             <Button x:Name="CloudSyncNowBtn" Content="立即同步" Style="{ThemeResource AccentButtonStyle}" Click="CloudSyncNow_Click" Visibility="Collapsed" />
+            <Button x:Name="CloudSyncDetailsBtn" Click="CloudSyncDetails_Click" Visibility="Collapsed" AutomationProperties.Name="已登录设备与同步状态明细">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <FontIcon Glyph="&#xE7F4;" FontSize="13" />
+                <TextBlock Text="设备与明细" />
+              </StackPanel>
+            </Button>
             <DropDownButton x:Name="CloudSyncMoreBtn" Content="更多" Visibility="Collapsed">
               <DropDownButton.Flyout>
                 <MenuFlyout Placement="BottomEdgeAlignedLeft">

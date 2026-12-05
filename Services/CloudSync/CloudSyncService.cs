@@ -35,7 +35,90 @@ public sealed class CloudSyncService
     public (CloudSyncConfig Config, CloudSyncState State) LoadProfile()
     {
         var profile = _store.Load();
-        return (profile.Config.Clone(), profile.State);
+        return (profile.Config.Clone(), profile.State.Clone());
+    }
+
+    public void ClearHistory()
+    {
+        var current = _store.Load();
+        current.State.History.Clear();
+        _store.Save(current);
+        StateChanged?.Invoke();
+    }
+
+    public async Task<CloudSyncOverview> GetOverviewAsync(CancellationToken ct = default)
+    {
+        if (_vault.IsDecoyMode)
+            throw new InvalidOperationException("诱饵空间不提供云端同步。");
+        var persisted = _store.Load();
+        if (!persisted.Config.IsSignedIn)
+            throw new InvalidOperationException("尚未登录云端同步账号。");
+
+        using var api = new StealthCloudApiClient(persisted.Config.EffectiveServerUrl, persisted.Config.AccessToken);
+        try
+        {
+            CloudSyncOverview overview = await api.GetOverviewAsync(ct);
+            if (persisted.State.SessionRevoked)
+            {
+                persisted.State.SessionRevoked = false;
+                persisted.State.LastError = string.Empty;
+                _store.Save(persisted);
+                StateChanged?.Invoke();
+            }
+            return overview;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            MarkSessionRevoked(ex.Message);
+            throw new UnauthorizedAccessException("当前设备登录已失效或已在其他设备下线，请重新登录云端同步。", ex);
+        }
+    }
+
+    public async Task<bool> RevokeDeviceSessionAsync(string sessionId, CancellationToken ct = default)
+    {
+        if (_vault.IsDecoyMode)
+            throw new InvalidOperationException("诱饵空间不提供云端同步。");
+        var persisted = _store.Load();
+        if (!persisted.Config.IsSignedIn)
+            throw new InvalidOperationException("尚未登录云端同步账号。");
+
+        using var api = new StealthCloudApiClient(persisted.Config.EffectiveServerUrl, persisted.Config.AccessToken);
+        try
+        {
+            bool revokedCurrent = await api.RevokeSessionAsync(sessionId, ct);
+            if (revokedCurrent)
+            {
+                CancelAutoSync();
+                _store.Clear();
+                StateChanged?.Invoke();
+            }
+            return revokedCurrent;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            MarkSessionRevoked(ex.Message);
+            throw new UnauthorizedAccessException("当前设备登录已失效或已在其他设备下线，请重新登录云端同步。", ex);
+        }
+    }
+
+    public async Task<int> RevokeOtherDeviceSessionsAsync(CancellationToken ct = default)
+    {
+        if (_vault.IsDecoyMode)
+            throw new InvalidOperationException("诱饵空间不提供云端同步。");
+        var persisted = _store.Load();
+        if (!persisted.Config.IsSignedIn)
+            throw new InvalidOperationException("尚未登录云端同步账号。");
+
+        using var api = new StealthCloudApiClient(persisted.Config.EffectiveServerUrl, persisted.Config.AccessToken);
+        try
+        {
+            return await api.RevokeOtherSessionsAsync(ct);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            MarkSessionRevoked(ex.Message);
+            throw new UnauthorizedAccessException("当前设备登录已失效或已在其他设备下线，请重新登录云端同步。", ex);
+        }
     }
 
     public void UpdatePreferences(bool autoSync, bool syncMediaVault)
@@ -65,8 +148,8 @@ public sealed class CloudSyncService
     public void ScheduleAutoSync(int delayMs = 4000)
     {
         if (SmokeTest.Enabled || !_vault.IsUnlocked || _vault.IsDecoyMode) return;
-        var (cfg, _) = LoadProfile();
-        if (!cfg.IsSignedIn || !cfg.AutoSync) return;
+        var (cfg, state) = LoadProfile();
+        if (!cfg.IsSignedIn || !cfg.AutoSync || state.SessionRevoked) return;
 
         CancellationTokenSource cts;
         lock (_debounceGate)
@@ -129,6 +212,7 @@ public sealed class CloudSyncService
                     ServerUrl = effectiveUrl,
                     Email = auth.Email,
                     UserId = auth.UserId,
+                    SessionId = auth.SessionId ?? string.Empty,
                     AccessToken = auth.AccessToken,
                     TokenExpiresUtc = auth.ExpiresAtUtc,
                     AutoSync = true,
@@ -181,6 +265,9 @@ public sealed class CloudSyncService
             progress?.Report(new CloudSyncProgress("正在登录云端同步账号…", 0.12));
             CloudAuthResult auth = await api.LoginAsync(normalizedEmail, authHash, deviceId, deviceName, ct);
 
+            var restoredState = existingProfile.State.Clone();
+            restoredState.SessionRevoked = false;
+            restoredState.LastError = string.Empty;
             var profile = new CloudSyncPersistedProfile
             {
                 Config = new CloudSyncConfig
@@ -188,6 +275,7 @@ public sealed class CloudSyncService
                     ServerUrl = effectiveUrl,
                     Email = auth.Email,
                     UserId = auth.UserId,
+                    SessionId = auth.SessionId ?? string.Empty,
                     AccessToken = auth.AccessToken,
                     TokenExpiresUtc = auth.ExpiresAtUtc,
                     AutoSync = true,
@@ -195,7 +283,7 @@ public sealed class CloudSyncService
                     DeviceId = deviceId,
                     DeviceName = deviceName
                 },
-                State = existingProfile.State
+                State = restoredState
             };
             _store.Save(profile);
             StateChanged?.Invoke();
@@ -288,6 +376,28 @@ public sealed class CloudSyncService
             progress?.Report(new CloudSyncProgress("正在写入本地加密保险箱…", 0.94));
             int restoredCount = await _vault.RestoreFromCloudSyncAsync(remoteCatalog, stageDir, manifest.Blobs, ct);
 
+            string restoreSummary = $"已从云端恢复（版本 #{manifest.Revision}，恢复 {restoredCount} 个加密媒体）。";
+            var restoreState = new CloudSyncState
+            {
+                LastSyncedRevision = manifest.Revision,
+                LastSyncedCatalogSha256 = ComputeCatalogFingerprint(remoteCatalog),
+                LastSyncedUtc = DateTime.UtcNow,
+                RemoteVaultIdentity = manifest.VaultIdentity,
+                LastSummary = restoreSummary,
+                LastKnownMediaCount = restoredCount
+            };
+            restoreState.AddHistory(new CloudSyncHistoryEntry
+            {
+                TimestampUtc = DateTime.UtcNow,
+                Direction = "restore",
+                Succeeded = true,
+                Revision = manifest.Revision,
+                DownloadedBlobs = restoredCount,
+                DownloadedBytes = doneSize,
+                TotalMediaItems = restoredCount,
+                Summary = restoreSummary
+            });
+
             var profile = new CloudSyncPersistedProfile
             {
                 Config = new CloudSyncConfig
@@ -295,6 +405,7 @@ public sealed class CloudSyncService
                     ServerUrl = effectiveUrl,
                     Email = auth.Email,
                     UserId = auth.UserId,
+                    SessionId = auth.SessionId ?? string.Empty,
                     AccessToken = auth.AccessToken,
                     TokenExpiresUtc = auth.ExpiresAtUtc,
                     AutoSync = true,
@@ -302,14 +413,7 @@ public sealed class CloudSyncService
                     DeviceId = deviceId,
                     DeviceName = deviceName
                 },
-                State = new CloudSyncState
-                {
-                    LastSyncedRevision = manifest.Revision,
-                    LastSyncedCatalogSha256 = ComputeCatalogFingerprint(remoteCatalog),
-                    LastSyncedUtc = DateTime.UtcNow,
-                    RemoteVaultIdentity = manifest.VaultIdentity,
-                    LastSummary = $"已从云端恢复（版本 #{manifest.Revision}，恢复 {restoredCount} 个加密媒体）。"
-                }
+                State = restoreState
             };
             _store.Save(profile);
             StateChanged?.Invoke();
@@ -456,16 +560,11 @@ public sealed class CloudSyncService
 
                     if (mode == CloudSyncMode.ForceDownload)
                     {
-                        persisted.State.LastSyncedRevision = remoteManifest.Revision;
-                        persisted.State.LastSyncedCatalogSha256 = ComputeCatalogFingerprint(finalCatalog);
-                        persisted.State.LastSyncedUtc = DateTime.UtcNow;
-                        persisted.State.RemoteVaultIdentity = remoteManifest.VaultIdentity;
                         string pullSummary = $"已从云端覆盖同步（版本 #{remoteManifest.Revision}，下载 {downloadedBlobs} 个媒体，当前 {totalBookmarks} 条收藏 / {totalMediaItems} 个媒体）。";
-                        persisted.State.LastSummary = pullSummary;
-                        _store.Save(persisted);
-                        StateChanged?.Invoke();
+                        var pullResult = new CloudSyncResult("download", remoteManifest.Revision, 0, downloadedBlobs, 0, 0, downloadedBytes, totalBookmarks, totalMediaItems, pullSummary);
+                        SaveSyncSuccess(persisted, pullResult, ComputeCatalogFingerprint(finalCatalog), remoteManifest.VaultIdentity);
                         progress?.Report(new CloudSyncProgress("同步完成", 1.0));
-                        return new CloudSyncResult("download", remoteManifest.Revision, 0, downloadedBlobs, 0, 0, downloadedBytes, totalBookmarks, totalMediaItems, pullSummary);
+                        return pullResult;
                     }
 
                     localSnapshot = await _vault.CaptureCloudSyncSnapshotAsync(config.SyncMediaVault, ct);
@@ -484,16 +583,11 @@ public sealed class CloudSyncService
 
                     if (!needUpload)
                     {
-                        persisted.State.LastSyncedRevision = remoteManifest.Revision;
-                        persisted.State.LastSyncedCatalogSha256 = ComputeCatalogFingerprint(finalCatalog);
-                        persisted.State.LastSyncedUtc = DateTime.UtcNow;
-                        persisted.State.RemoteVaultIdentity = remoteManifest.VaultIdentity;
                         string summary = $"已拉取云端更新（版本 #{remoteManifest.Revision}，下载 {downloadedBlobs} 个加密媒体，共 {totalBookmarks} 条收藏 / {totalMediaItems} 个媒体）。";
-                        persisted.State.LastSummary = summary;
-                        _store.Save(persisted);
-                        StateChanged?.Invoke();
+                        var downResult = new CloudSyncResult("download", remoteManifest.Revision, 0, downloadedBlobs, 0, 0, downloadedBytes, totalBookmarks, totalMediaItems, summary);
+                        SaveSyncSuccess(persisted, downResult, ComputeCatalogFingerprint(finalCatalog), remoteManifest.VaultIdentity);
                         progress?.Report(new CloudSyncProgress("同步完成", 1.0));
-                        return new CloudSyncResult("download", remoteManifest.Revision, 0, downloadedBlobs, 0, 0, downloadedBytes, totalBookmarks, totalMediaItems, summary);
+                        return downResult;
                     }
                     direction = "merged";
                 }
@@ -503,13 +597,11 @@ public sealed class CloudSyncService
                         localSnapshot.Blobs.Any(b => !remoteManifest.Blobs.Any(rb => string.Equals(rb.Name, b.Name, StringComparison.OrdinalIgnoreCase) && string.Equals(rb.Sha256, b.Sha256, StringComparison.OrdinalIgnoreCase)));
                     if (string.Equals(prePullLocalFingerprint, persisted.State.LastSyncedCatalogSha256, StringComparison.OrdinalIgnoreCase) && !missingRemoteMedia)
                     {
-                        persisted.State.LastSyncedUtc = DateTime.UtcNow;
                         string upToDate = $"云端与本机已是最新一致（版本 #{remoteManifest.Revision}，共 {totalBookmarks} 条收藏 / {totalMediaItems} 个媒体）。";
-                        persisted.State.LastSummary = upToDate;
-                        _store.Save(persisted);
-                        StateChanged?.Invoke();
+                        var noopResult = new CloudSyncResult("noop", remoteManifest.Revision, 0, 0, 0, 0, 0, totalBookmarks, totalMediaItems, upToDate);
+                        SaveSyncSuccess(persisted, noopResult, null, null);
                         progress?.Report(new CloudSyncProgress("已是最新", 1.0));
-                        return new CloudSyncResult("noop", remoteManifest.Revision, 0, 0, 0, 0, 0, totalBookmarks, totalMediaItems, upToDate);
+                        return noopResult;
                     }
                     needUpload = true;
                     direction = "upload";
@@ -601,22 +693,27 @@ public sealed class CloudSyncService
                 }
             }
 
-            persisted.State.LastSyncedRevision = newRevision;
-            persisted.State.LastSyncedCatalogSha256 = ComputeCatalogFingerprint(finalCatalog);
-            persisted.State.LastSyncedUtc = DateTime.UtcNow;
-            persisted.State.RemoteVaultIdentity = vaultIdentity;
             string finalSummary = direction switch
             {
                 "merged" => $"已完成双向合并同步（版本 #{newRevision}，上传 {uploadedBlobs} 个 / 下载 {downloadedBlobs} 个媒体，共 {totalBookmarks} 条收藏 / {totalMediaItems} 个媒体）。",
                 "force-upload" => $"已强制上传覆盖云端（版本 #{newRevision}，上传 {uploadedBlobs} 个媒体，清理 {deletedRemoteBlobs} 个旧块）。",
                 _ => $"已上传至云端（版本 #{newRevision}，新增上传 {uploadedBlobs} 个加密媒体，共 {totalBookmarks} 条收藏 / {totalMediaItems} 个媒体）。"
             };
-            persisted.State.LastSummary = finalSummary;
-            _store.Save(persisted);
-            StateChanged?.Invoke();
+            var finalResult = new CloudSyncResult(direction, newRevision, uploadedBlobs, downloadedBlobs, deletedRemoteBlobs, uploadedBytes, downloadedBytes, totalBookmarks, totalMediaItems, finalSummary);
+            SaveSyncSuccess(persisted, finalResult, ComputeCatalogFingerprint(finalCatalog), vaultIdentity);
             progress?.Report(new CloudSyncProgress("同步完成", 1.0));
-
-            return new CloudSyncResult(direction, newRevision, uploadedBlobs, downloadedBlobs, deletedRemoteBlobs, uploadedBytes, downloadedBytes, totalBookmarks, totalMediaItems, finalSummary);
+            return finalResult;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            const string revokedMsg = "当前设备登录已失效或已在其他设备下线，请重新登录云端同步。";
+            SaveSyncFailure(persisted, revokedMsg, sessionRevoked: true);
+            throw new UnauthorizedAccessException(revokedMsg, ex);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            SaveSyncFailure(persisted, ex.Message, sessionRevoked: false);
+            throw;
         }
         finally
         {
@@ -666,6 +763,75 @@ public sealed class CloudSyncService
             catch { }
         }
         _store.Clear();
+        StateChanged?.Invoke();
+    }
+
+    private void SaveSyncSuccess(CloudSyncPersistedProfile persisted, CloudSyncResult result, string? catalogSha, string? vaultIdentity)
+    {
+        DateTime nowUtc = DateTime.UtcNow;
+        persisted.State.LastSyncedRevision = result.Revision;
+        if (!string.IsNullOrEmpty(catalogSha))
+            persisted.State.LastSyncedCatalogSha256 = catalogSha;
+        if (!string.IsNullOrEmpty(vaultIdentity))
+            persisted.State.RemoteVaultIdentity = vaultIdentity;
+        persisted.State.LastSyncedUtc = nowUtc;
+        persisted.State.LastSummary = result.Summary;
+        persisted.State.LastError = string.Empty;
+        persisted.State.SessionRevoked = false;
+        persisted.State.LastKnownBookmarkCount = result.TotalBookmarks;
+        persisted.State.LastKnownMediaCount = result.TotalMediaItems;
+        persisted.State.AddHistory(new CloudSyncHistoryEntry
+        {
+            TimestampUtc = nowUtc,
+            Direction = result.Direction,
+            Succeeded = true,
+            Revision = result.Revision,
+            UploadedBlobs = result.UploadedBlobs,
+            DownloadedBlobs = result.DownloadedBlobs,
+            DeletedRemoteBlobs = result.DeletedRemoteBlobs,
+            UploadedBytes = result.UploadedBytes,
+            DownloadedBytes = result.DownloadedBytes,
+            TotalBookmarks = result.TotalBookmarks,
+            TotalMediaItems = result.TotalMediaItems,
+            Summary = result.Summary
+        });
+        _store.Save(persisted);
+        StateChanged?.Invoke();
+    }
+
+    private void SaveSyncFailure(CloudSyncPersistedProfile persisted, string message, bool sessionRevoked)
+    {
+        DateTime nowUtc = DateTime.UtcNow;
+        persisted.State.LastError = message;
+        if (sessionRevoked)
+        {
+            persisted.State.SessionRevoked = true;
+            persisted.State.LastSummary = message;
+        }
+        persisted.State.AddHistory(new CloudSyncHistoryEntry
+        {
+            TimestampUtc = nowUtc,
+            Direction = "error",
+            Succeeded = false,
+            Revision = persisted.State.LastSyncedRevision,
+            TotalBookmarks = persisted.State.LastKnownBookmarkCount,
+            TotalMediaItems = persisted.State.LastKnownMediaCount,
+            Summary = message
+        });
+        _store.Save(persisted);
+        StateChanged?.Invoke();
+    }
+
+    private void MarkSessionRevoked(string detail)
+    {
+        var current = _store.Load();
+        if (!current.Config.IsSignedIn) return;
+        current.State.SessionRevoked = true;
+        current.State.LastError = string.IsNullOrWhiteSpace(detail)
+            ? "当前设备登录已失效或已在其他设备下线，请重新登录云端同步。"
+            : detail;
+        current.State.LastSummary = "当前设备登录已失效或已在其他设备下线，请重新登录云端同步。";
+        _store.Save(current);
         StateChanged?.Invoke();
     }
 

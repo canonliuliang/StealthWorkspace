@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -12,8 +13,10 @@ using System.Threading.Tasks;
 namespace StealthWorkspace.Services.CloudSync;
 
 internal sealed record CloudKdfParams(string KdfSaltHex, int KdfIterations);
-internal sealed record CloudAuthResult(string UserId, string Email, string AccessToken, DateTime ExpiresAtUtc);
+internal sealed record CloudAuthResult(string UserId, string Email, string AccessToken, DateTime ExpiresAtUtc, string? SessionId = null);
 internal sealed record CloudHealthResult(bool Ok, string Service, string Storage, long MaxBlobBytes);
+internal sealed record CloudRevokeSessionResult(bool Ok, string? RevokedSessionId, bool RevokedCurrent);
+internal sealed record CloudRevokeOthersResult(bool Ok, int RevokedCount);
 
 internal sealed class StealthCloudApiClient : IDisposable
 {
@@ -60,9 +63,18 @@ internal sealed class StealthCloudApiClient : IDisposable
 
     private Uri BuildUri(string relativePath) => new(_baseUri, relativePath.TrimStart('/'));
 
+    private static string SafeAppVersion()
+    {
+        try { return AppInfo.ProductVersion; }
+        catch { return string.Empty; }
+    }
+
     private HttpRequestMessage CreateRequest(HttpMethod method, string relativePath, HttpContent? content = null, bool authenticated = true)
     {
         var req = new HttpRequestMessage(method, BuildUri(relativePath));
+        string appVer = SafeAppVersion();
+        if (!string.IsNullOrWhiteSpace(appVer))
+            req.Headers.TryAddWithoutValidation("x-stealth-app-version", appVer);
         if (authenticated && !string.IsNullOrWhiteSpace(_accessToken))
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
         if (content != null) req.Content = content;
@@ -128,7 +140,7 @@ internal sealed class StealthCloudApiClient : IDisposable
         using var req = CreateRequest(
             HttpMethod.Post,
             "v1/auth/register",
-            JsonBody(new { email, kdfSaltHex, kdfIterations, authHashHex, deviceId, deviceName }),
+            JsonBody(new { email, kdfSaltHex, kdfIterations, authHashHex, deviceId, deviceName, appVersion = SafeAppVersion() }),
             authenticated: false);
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         await EnsureSuccessAsync(resp, "注册云端同步账号", ct);
@@ -147,7 +159,7 @@ internal sealed class StealthCloudApiClient : IDisposable
         using var req = CreateRequest(
             HttpMethod.Post,
             "v1/auth/login",
-            JsonBody(new { email, authHashHex, deviceId, deviceName }),
+            JsonBody(new { email, authHashHex, deviceId, deviceName, appVersion = SafeAppVersion() }),
             authenticated: false);
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         await EnsureSuccessAsync(resp, "登录云端同步账号", ct);
@@ -161,6 +173,49 @@ internal sealed class StealthCloudApiClient : IDisposable
         using var req = CreateRequest(HttpMethod.Post, "v1/auth/logout", authenticated: true);
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         // Best effort on logout
+    }
+
+    internal async Task<CloudSyncOverview> GetOverviewAsync(CancellationToken ct)
+    {
+        using var req = CreateRequest(HttpMethod.Get, "v1/sync/overview", authenticated: true);
+        using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        await EnsureSuccessAsync(resp, "获取云端设备与同步状态", ct);
+        string text = await resp.Content.ReadAsStringAsync(ct);
+        var dto = JsonSerializer.Deserialize<CloudSyncOverview>(text, JsonOptions)
+            ?? throw new InvalidDataException("无法解析云端状态概览响应。");
+        return new CloudSyncOverview(
+            dto.UserId ?? string.Empty,
+            dto.Email ?? string.Empty,
+            dto.Revision,
+            string.IsNullOrWhiteSpace(dto.Storage) ? "d1" : dto.Storage,
+            dto.MaxBlobBytes,
+            dto.Usage ?? new CloudSyncStorageUsage(0, 0, 0, 0, 0, null),
+            dto.Devices ?? new List<CloudSyncDeviceSession>());
+    }
+
+    internal async Task<bool> RevokeSessionAsync(string sessionId, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+            throw new ArgumentException("设备会话标识无效。");
+        using var req = CreateRequest(
+            HttpMethod.Delete,
+            "v1/auth/sessions/" + Uri.EscapeDataString(sessionId.Trim()),
+            authenticated: true);
+        using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        await EnsureSuccessAsync(resp, "远程下线设备", ct);
+        string text = await resp.Content.ReadAsStringAsync(ct);
+        var dto = JsonSerializer.Deserialize<CloudRevokeSessionResult>(text, JsonOptions);
+        return dto?.RevokedCurrent ?? false;
+    }
+
+    internal async Task<int> RevokeOtherSessionsAsync(CancellationToken ct)
+    {
+        using var req = CreateRequest(HttpMethod.Post, "v1/auth/sessions/revoke-others", authenticated: true);
+        using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        await EnsureSuccessAsync(resp, "下线其他全部设备", ct);
+        string text = await resp.Content.ReadAsStringAsync(ct);
+        var dto = JsonSerializer.Deserialize<CloudRevokeOthersResult>(text, JsonOptions);
+        return dto?.RevokedCount ?? 0;
     }
 
     internal async Task RotatePasswordAsync(

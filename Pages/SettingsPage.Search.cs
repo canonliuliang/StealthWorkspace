@@ -21,7 +21,7 @@ public sealed partial class SettingsPage
         if (!decoy)
         {
             _searchSections.Add((BackupSection, [new(BackupSection, ReadControlText(BackupSection))]));
-            _searchSections.Add((CloudSyncSection, [new(CloudSyncSection, ReadControlText(CloudSyncSection) + " 云同步 账号 登录 邮箱 Cloudflare 收藏夹 保险库 零知识")]));
+            _searchSections.Add((CloudSyncSection, [new(CloudSyncSection, ReadControlText(CloudSyncSection) + " 云同步 账号 登录 邮箱 Cloudflare 收藏夹 保险库 零知识 设备 同步记录 同步状态 空间 下线")]));
         }
         foreach (var group in SettingsSections.Children.OfType<Expander>())
         {

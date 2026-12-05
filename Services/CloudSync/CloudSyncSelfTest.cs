@@ -143,6 +143,55 @@ internal static class CloudSyncSelfTest
         Check(settingsA.CurrentBookmarks.Count == 3 && vaultA.VisibleItems.Count == 3,
             "device A has all 3 bookmarks and 3 media items after pull");
 
+        // 3. Overview, storage stats, multi-device session listing, remote revocation & history persistence
+        CloudSyncOverview overviewA = await syncA.GetOverviewAsync();
+        Check(overviewA.Email == email && overviewA.Revision == 3 && overviewA.Storage == "d1",
+            "overview reports account email, revision #3 and storage kind");
+        Check(overviewA.Usage.BlobCount == 3 && overviewA.Usage.BlobBytes > 0 && overviewA.Usage.MetaBytes > 0 &&
+              overviewA.Usage.TotalBytes == overviewA.Usage.BlobBytes + overviewA.Usage.MetaBytes,
+            "overview reports exact cloud storage usage breakdown");
+        Check(overviewA.Devices.Count == 2 && overviewA.Devices[0].IsCurrent && !overviewA.Devices[1].IsCurrent,
+            "overview lists both active devices with current device first");
+
+        // Remotely revoke Device B from Device A
+        CloudSyncDeviceSession deviceBSession = overviewA.Devices.Single(d => !d.IsCurrent);
+        bool revokedCurrent = await syncA.RevokeDeviceSessionAsync(deviceBSession.SessionId);
+        Check(!revokedCurrent, "revoking other device reports revokedCurrent=false");
+
+        bool deviceBRevokedOnOverview = false;
+        try { _ = await syncB.GetOverviewAsync(); }
+        catch (UnauthorizedAccessException) { deviceBRevokedOnOverview = true; }
+        Check(deviceBRevokedOnOverview && syncB.LoadProfile().State.SessionRevoked,
+            "remotely revoked device B immediately rejected with 401 and marked SessionRevoked");
+
+        bool deviceBRevokedOnSync = false;
+        try { _ = await syncB.SyncAsync(CloudSyncMode.SmartMerge); }
+        catch (UnauthorizedAccessException) { deviceBRevokedOnSync = true; }
+        Check(deviceBRevokedOnSync, "remotely revoked device B rejected on SyncAsync too");
+
+        // Device B cleanly re-authenticates and clears SessionRevoked without losing local data
+        var reloginB = await syncB.LoginAndSyncAsync(email, cloudServer.BaseUrl);
+        Check(reloginB.Revision == 3 && !syncB.LoadProfile().State.SessionRevoked,
+            "revoked device B cleanly re-authenticated and cleared SessionRevoked");
+
+        // History persistence & cap check
+        var persistedStateA = new CloudSyncService(vaultA, settingsA, dirA).LoadProfile().State;
+        Check(persistedStateA.History.Count >= 3 && persistedStateA.History[0].Direction == "download" && persistedStateA.History[0].Revision == 3,
+            "sync history persists across profile reloads in newest-first order");
+
+        var capState = new CloudSyncState();
+        for (int i = 1; i <= 25; i++)
+        {
+            capState.AddHistory(new CloudSyncHistoryEntry { TimestampUtc = DateTime.UtcNow.AddSeconds(i), Direction = "upload", Revision = i, Summary = $"rev {i}" });
+        }
+        capState.AddHistory(new CloudSyncHistoryEntry { TimestampUtc = DateTime.UtcNow.AddSeconds(26), Direction = "noop", Revision = 25, Summary = "noop 1" });
+        capState.AddHistory(new CloudSyncHistoryEntry { TimestampUtc = DateTime.UtcNow.AddSeconds(27), Direction = "noop", Revision = 25, Summary = "noop 2" });
+        Check(capState.History.Count == CloudSyncState.MaxHistoryEntries &&
+              capState.History[0].Direction == "noop" &&
+              capState.History[0].Summary == "noop 2" &&
+              capState.History[1].Revision == 25,
+            "sync history caps at 20 entries and coalesces consecutive identical no-op checks");
+
         // Master password rotation synced to cloud -> fresh Device C logs in with NEW password!
         byte[] oldMasterKey = vaultA.CopyUnlockedCloudKeyMaterial().MasterKeyCopy;
         try
@@ -168,6 +217,28 @@ internal static class CloudSyncSelfTest
         var itemBOnC = vaultC.VisibleItems.Single(i => i.FileSizeBytes == payloadB2.Length);
         Check((await ReadDecryptedBytesAsync(vaultC, itemBOnC)).SequenceEqual(payloadB2),
             "device C decrypts re-encrypted merged media accurately");
+
+        // Fresh Device D joins after password rotation -> Device A revokes all other devices in one click
+        string dirD = Path.Combine(syncRoot, "device-d");
+        var vaultD = new VaultService(dirD);
+        var syncD = new CloudSyncService(vaultD, null, dirD);
+        _ = await syncD.LoginAndRestoreNewDeviceAsync(email, rotatedPwd, cloudServer.BaseUrl);
+        CloudSyncOverview beforeRevokeAll = await syncA.GetOverviewAsync();
+        Check(beforeRevokeAll.Devices.Count == 3, "overview lists all 3 active devices (A, C, D) after password rotation");
+
+        int revokedOthers = await syncA.RevokeOtherDeviceSessionsAsync();
+        Check(revokedOthers == 2, "revoke-others revoked exactly 2 other devices");
+        CloudSyncOverview afterRevokeAll = await syncA.GetOverviewAsync();
+        Check(afterRevokeAll.Devices.Count == 1 && afterRevokeAll.Devices[0].IsCurrent,
+            "only current device A remains active after revoke-others");
+
+        bool deviceCKicked = false;
+        try { _ = await syncC.GetOverviewAsync(); }
+        catch (UnauthorizedAccessException) { deviceCKicked = true; }
+        Check(deviceCKicked, "device C rejected after revoke-others");
+
+        syncA.ClearHistory();
+        Check(syncA.LoadProfile().State.History.Count == 0, "ClearHistory empties persisted history cleanly");
     }
 
     private static async Task<byte[]> ReadDecryptedBytesAsync(VaultService vault, Models.VaultItem item)
@@ -187,13 +258,28 @@ internal static class CloudSyncSelfTest
             public required string KdfSaltHex { get; set; }
             public required int KdfIterations { get; set; }
             public required string AuthHashHex { get; set; }
+            public long Revision { get; set; }
+            public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+        }
+
+        private sealed class SessionRecord
+        {
+            public required string SessionId { get; init; }
+            public required string UserId { get; init; }
+            public required string DeviceId { get; init; }
+            public required string DeviceName { get; init; }
+            public string AppVersion { get; set; } = string.Empty;
+            public required string Token { get; init; }
+            public DateTime CreatedAtUtc { get; init; } = DateTime.UtcNow;
+            public DateTime LastSeenAtUtc { get; set; } = DateTime.UtcNow;
+            public DateTime ExpiresAtUtc { get; init; } = DateTime.UtcNow.AddDays(30);
         }
 
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
         private readonly CancellationTokenSource _cts = new();
         private readonly Task _acceptLoop;
         private readonly ConcurrentDictionary<string, UserRecord> _users = new(StringComparer.OrdinalIgnoreCase);
-        private readonly ConcurrentDictionary<string, string> _tokens = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, SessionRecord> _sessionsByToken = new(StringComparer.Ordinal);
         private readonly ConcurrentBag<string> _seenBodies = new();
 
         public string BaseUrl { get; }
@@ -269,9 +355,21 @@ internal static class CloudSyncSelfTest
                             await WriteJsonAsync(stream, 409, new { ok = false, error = "email exists" });
                             continue;
                         }
+                        string deviceId = doc.RootElement.TryGetProperty("deviceId", out var didProp) ? didProp.GetString() ?? "unknown" : "unknown";
+                        string deviceName = doc.RootElement.TryGetProperty("deviceName", out var dnameProp) ? dnameProp.GetString() ?? "Windows" : "Windows";
+                        string appVer = doc.RootElement.TryGetProperty("appVersion", out var verProp) ? verProp.GetString() ?? "" : "";
                         string token = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
-                        _tokens[token] = user.Id;
-                        await WriteJsonAsync(stream, 201, new { ok = true, userId = user.Id, email, accessToken = token, expiresAtUtc = DateTime.UtcNow.AddDays(30) });
+                        var session = new SessionRecord
+                        {
+                            SessionId = Guid.NewGuid().ToString("D"),
+                            UserId = user.Id,
+                            DeviceId = deviceId,
+                            DeviceName = deviceName,
+                            AppVersion = appVer,
+                            Token = token
+                        };
+                        _sessionsByToken[token] = session;
+                        await WriteJsonAsync(stream, 201, new { ok = true, userId = user.Id, email, sessionId = session.SessionId, accessToken = token, expiresAtUtc = session.ExpiresAtUtc });
                         continue;
                     }
 
@@ -285,24 +383,114 @@ internal static class CloudSyncSelfTest
                             await WriteJsonAsync(stream, 401, new { ok = false, error = "invalid credentials" });
                             continue;
                         }
+                        string deviceId = doc.RootElement.TryGetProperty("deviceId", out var didProp) ? didProp.GetString() ?? "unknown" : "unknown";
+                        string deviceName = doc.RootElement.TryGetProperty("deviceName", out var dnameProp) ? dnameProp.GetString() ?? "Windows" : "Windows";
+                        string appVer = doc.RootElement.TryGetProperty("appVersion", out var verProp) ? verProp.GetString() ?? "" : "";
+                        foreach (var kv in _sessionsByToken.Where(kv => kv.Value.UserId == user.Id && kv.Value.DeviceId == deviceId).ToList())
+                            _sessionsByToken.TryRemove(kv.Key, out _);
                         string token = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
-                        _tokens[token] = user.Id;
-                        await WriteJsonAsync(stream, 200, new { ok = true, userId = user.Id, email, accessToken = token, expiresAtUtc = DateTime.UtcNow.AddDays(30) });
+                        var session = new SessionRecord
+                        {
+                            SessionId = Guid.NewGuid().ToString("D"),
+                            UserId = user.Id,
+                            DeviceId = deviceId,
+                            DeviceName = deviceName,
+                            AppVersion = appVer,
+                            Token = token
+                        };
+                        _sessionsByToken[token] = session;
+                        await WriteJsonAsync(stream, 200, new { ok = true, userId = user.Id, email, sessionId = session.SessionId, accessToken = token, expiresAtUtc = session.ExpiresAtUtc });
                         continue;
                     }
 
                     if (!headers.TryGetValue("authorization", out string? authHeader) ||
                         !authHeader.StartsWith("Bearer ", StringComparison.Ordinal) ||
-                        !_tokens.TryGetValue(authHeader[7..].Trim(), out string? userId))
+                        !_sessionsByToken.TryGetValue(authHeader[7..].Trim(), out SessionRecord? currentSession))
                     {
                         await WriteJsonAsync(stream, 401, new { ok = false, error = "unauthorized" });
                         continue;
                     }
+                    string userId = currentSession.UserId;
+                    currentSession.LastSeenAtUtc = DateTime.UtcNow;
+                    if (headers.TryGetValue("x-stealth-app-version", out string? hdrVer) && !string.IsNullOrWhiteSpace(hdrVer))
+                        currentSession.AppVersion = hdrVer;
 
                     if (cleanPath == "/v1/auth/logout" && method == "POST")
                     {
-                        _tokens.TryRemove(authHeader[7..].Trim(), out _);
+                        _sessionsByToken.TryRemove(currentSession.Token, out _);
                         await WriteJsonAsync(stream, 200, new { ok = true });
+                        continue;
+                    }
+
+                    if (cleanPath == "/v1/auth/sessions/revoke-others" && method == "POST")
+                    {
+                        int revoked = 0;
+                        foreach (var kv in _sessionsByToken.Where(kv => kv.Value.UserId == userId && kv.Value.SessionId != currentSession.SessionId).ToList())
+                        {
+                            if (_sessionsByToken.TryRemove(kv.Key, out _)) revoked++;
+                        }
+                        await WriteJsonAsync(stream, 200, new { ok = true, revokedCount = revoked });
+                        continue;
+                    }
+
+                    if (cleanPath.StartsWith("/v1/auth/sessions/", StringComparison.Ordinal) && method == "DELETE")
+                    {
+                        string targetId = Uri.UnescapeDataString(cleanPath["/v1/auth/sessions/".Length..]).Trim();
+                        var match = _sessionsByToken.FirstOrDefault(kv => kv.Value.UserId == userId && kv.Value.SessionId == targetId);
+                        if (match.Value == null)
+                        {
+                            await WriteJsonAsync(stream, 404, new { ok = false, error = "session not found" });
+                            continue;
+                        }
+                        _sessionsByToken.TryRemove(match.Key, out _);
+                        await WriteJsonAsync(stream, 200, new { ok = true, revokedSessionId = targetId, revokedCurrent = targetId == currentSession.SessionId });
+                        continue;
+                    }
+
+                    if (cleanPath == "/v1/sync/overview" && method == "GET")
+                    {
+                        var user = _users.Values.First(u => u.Id == userId);
+                        string prefix = $"{userId}/";
+                        var userObjects = Objects.Where(kv => kv.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList();
+                        long totalBytes = userObjects.Sum(kv => (long)kv.Value.Length);
+                        var blobs = userObjects.Where(kv => kv.Key.StartsWith($"{userId}/blobs/", StringComparison.OrdinalIgnoreCase)).ToList();
+                        long blobBytes = blobs.Sum(kv => (long)kv.Value.Length);
+                        long metaBytes = totalBytes - blobBytes;
+                        var devices = _sessionsByToken.Values
+                            .Where(s => s.UserId == userId)
+                            .OrderByDescending(s => s.SessionId == currentSession.SessionId)
+                            .ThenByDescending(s => s.LastSeenAtUtc)
+                            .Select(s => new
+                            {
+                                sessionId = s.SessionId,
+                                deviceId = s.DeviceId,
+                                deviceName = s.DeviceName,
+                                appVersion = s.AppVersion,
+                                createdAtUtc = s.CreatedAtUtc,
+                                lastSeenAtUtc = s.LastSeenAtUtc,
+                                expiresAtUtc = s.ExpiresAtUtc,
+                                isCurrent = s.SessionId == currentSession.SessionId
+                            })
+                            .ToList();
+                        await WriteJsonAsync(stream, 200, new
+                        {
+                            ok = true,
+                            userId,
+                            email = user.Email,
+                            revision = user.Revision,
+                            storage = "d1",
+                            maxBlobBytes = 26214400,
+                            usage = new
+                            {
+                                totalBytes,
+                                objectCount = userObjects.Count,
+                                blobCount = blobs.Count,
+                                blobBytes,
+                                metaBytes,
+                                lastUpdatedAtUtc = user.UpdatedAtUtc
+                            },
+                            devices
+                        });
                         continue;
                     }
 
@@ -322,6 +510,8 @@ internal static class CloudSyncSelfTest
                         user.KdfSaltHex = newSalt;
                         user.KdfIterations = newIters;
                         user.AuthHashHex = newAuth;
+                        foreach (var kv in _sessionsByToken.Where(kv => kv.Value.UserId == userId && kv.Value.SessionId != currentSession.SessionId).ToList())
+                            _sessionsByToken.TryRemove(kv.Key, out _);
                         await WriteJsonAsync(stream, 200, new { ok = true });
                         continue;
                     }
@@ -342,6 +532,14 @@ internal static class CloudSyncSelfTest
                     if (method == "PUT")
                     {
                         Objects[objectKey] = body;
+                        if (cleanPath == "/v1/sync/manifest" &&
+                            headers.TryGetValue("x-stealth-revision", out string? revStr) &&
+                            long.TryParse(revStr, out long nextRev) && nextRev > 0)
+                        {
+                            var user = _users.Values.First(u => u.Id == userId);
+                            user.Revision = nextRev;
+                            user.UpdatedAtUtc = DateTime.UtcNow;
+                        }
                         await WriteJsonAsync(stream, 200, new { ok = true, length = body.Length });
                     }
                     else if (method == "GET")

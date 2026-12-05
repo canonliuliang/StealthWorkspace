@@ -8,6 +8,7 @@ const SESSION_TTL_SECONDS = 30 * 24 * 3600; // 30 days
 const MAX_FAILED_LOGINS = 8;
 const LOCKOUT_SECONDS = 300;
 const BLOB_NAME_RE = /^[A-Za-z0-9._-]{1,128}\.svault$/i;
+const SESSION_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const HEX_RE = /^[0-9a-fA-F]+$/;
 
 const ALLOWED_RELEASE_PREFIX = "https://github.com/canonliuliang/StealthWorkspace/releases/download/";
@@ -120,7 +121,12 @@ async function readJson(request, maxBytes = 65536) {
   return JSON.parse(text);
 }
 
-async function issueSession(env, userId, deviceId, deviceName) {
+function sanitizeAppVersion(raw) {
+  if (typeof raw !== "string") return "";
+  return raw.trim().replace(/[^\w.\-\s()]/g, "").slice(0, 32);
+}
+
+async function issueSession(env, userId, deviceId, deviceName, appVersion = "") {
   const now = Math.floor(Date.now() / 1000);
   const expiresAt = now + SESSION_TTL_SECONDS;
   const sessionId = crypto.randomUUID();
@@ -129,11 +135,24 @@ async function issueSession(env, userId, deviceId, deviceName) {
   const sig = bytesToHex(await hmacSha256(env.TOKEN_SECRET, payload));
   const token = `${payload}.${sig}`;
   const tokenHash = await sha256Hex(new TextEncoder().encode(token));
+  const cleanDeviceId = String(deviceId || "unknown").trim().slice(0, 64) || "unknown";
+  const cleanDeviceName = String(deviceName || "Windows").trim().slice(0, 64) || "Windows";
+  const cleanAppVersion = sanitizeAppVersion(appVersion);
+
+  // Clean up expired sessions and replace stale sessions belonging to the same device ID
+  await env.SYNC_DB.prepare("DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?")
+    .bind(userId, now)
+    .run();
+  if (cleanDeviceId !== "unknown") {
+    await env.SYNC_DB.prepare("DELETE FROM sessions WHERE user_id = ? AND device_id = ?")
+      .bind(userId, cleanDeviceId)
+      .run();
+  }
 
   await env.SYNC_DB.prepare(
-    "INSERT INTO sessions (id, user_id, device_id, device_name, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    "INSERT INTO sessions (id, user_id, device_id, device_name, token_hash, expires_at, created_at, last_seen_at, app_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
   )
-    .bind(sessionId, userId, String(deviceId || "unknown").slice(0, 64), String(deviceName || "Windows").slice(0, 64), tokenHash, expiresAt, now)
+    .bind(sessionId, userId, cleanDeviceId, cleanDeviceName, tokenHash, expiresAt, now, now, cleanAppVersion)
     .run();
 
   return { token, sessionId, expiresAtUtc: new Date(expiresAt * 1000).toISOString() };
@@ -155,13 +174,64 @@ async function authenticate(request, env) {
 
   const tokenHash = await sha256Hex(new TextEncoder().encode(token));
   const row = await env.SYNC_DB.prepare(
-    "SELECT s.id, s.user_id, s.token_hash, u.email, u.revision FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.user_id = ? AND s.expires_at > ?"
+    "SELECT s.id, s.user_id, s.device_id, s.device_name, s.token_hash, s.last_seen_at, s.app_version, u.email, u.revision, u.updated_at AS user_updated_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.user_id = ? AND s.expires_at > ?"
   )
     .bind(sessionId, userId, now)
     .first();
   if (!row) return null;
   if (!(await timingSafeHexEqual(env.TOKEN_SECRET, row.token_hash, tokenHash))) return null;
-  return { sessionId: row.id, userId: row.user_id, email: row.email, revision: row.revision };
+
+  const headerVer = sanitizeAppVersion(request.headers.get("x-stealth-app-version") || "");
+  const lastSeen = Number(row.last_seen_at || 0);
+  const currentVer = typeof row.app_version === "string" ? row.app_version : "";
+  if (now - lastSeen >= 60 || (headerVer && headerVer !== currentVer)) {
+    const nextVer = headerVer || currentVer;
+    await env.SYNC_DB.prepare("UPDATE sessions SET last_seen_at = ?, app_version = ? WHERE id = ?")
+      .bind(now, nextVer, row.id)
+      .run()
+      .catch(() => {});
+  }
+
+  return {
+    sessionId: row.id,
+    userId: row.user_id,
+    deviceId: row.device_id,
+    deviceName: row.device_name,
+    email: row.email,
+    revision: row.revision,
+    userUpdatedAt: Number(row.user_updated_at || 0),
+  };
+}
+
+async function listActiveDevices(env, userId, currentSessionId) {
+  const now = Math.floor(Date.now() / 1000);
+  const { results } = await env.SYNC_DB.prepare(
+    "SELECT id, device_id, device_name, app_version, created_at, last_seen_at, expires_at FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY last_seen_at DESC, created_at DESC"
+  )
+    .bind(userId, now)
+    .all();
+
+  const devices = (results || []).map((r) => {
+    const createdSec = Number(r.created_at || 0);
+    const seenSec = Number(r.last_seen_at || 0) || createdSec;
+    const expSec = Number(r.expires_at || 0);
+    return {
+      sessionId: r.id,
+      deviceId: r.device_id || "",
+      deviceName: r.device_name || "Windows",
+      appVersion: r.app_version || "",
+      createdAtUtc: createdSec > 0 ? new Date(createdSec * 1000).toISOString() : null,
+      lastSeenAtUtc: seenSec > 0 ? new Date(seenSec * 1000).toISOString() : null,
+      expiresAtUtc: expSec > 0 ? new Date(expSec * 1000).toISOString() : null,
+      isCurrent: r.id === currentSessionId,
+    };
+  });
+
+  devices.sort((a, b) => {
+    if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+    return String(b.lastSeenAtUtc || "").localeCompare(String(a.lastSeenAtUtc || ""));
+  });
+  return devices;
 }
 
 async function putObject(env, userId, objectKey, request, maxBytes) {
@@ -319,11 +389,12 @@ export default {
         return json({
           ok: true,
           service: "stealth-cloud-sync",
-          version: 3,
+          version: 4,
           storage: env.SYNC_R2 ? "r2" : "d1",
           maxBlobBytes: env.SYNC_R2 ? 0 : MAX_D1_BLOB_BYTES,
           updatesFeed: true,
           updatesProxy: true,
+          deviceManagement: true,
         });
       }
 
@@ -481,8 +552,9 @@ export default {
           .bind(userId, email, kdfSaltHex.toLowerCase(), kdfIterations, serverSalt, verifier, now, now)
           .run();
 
-        const session = await issueSession(env, userId, body?.deviceId, body?.deviceName);
-        return json({ ok: true, userId, email, accessToken: session.token, expiresAtUtc: session.expiresAtUtc }, 201);
+        const appVer = body?.appVersion || request.headers.get("x-stealth-app-version") || "";
+        const session = await issueSession(env, userId, body?.deviceId, body?.deviceName, appVer);
+        return json({ ok: true, userId, email, sessionId: session.sessionId, accessToken: session.token, expiresAtUtc: session.expiresAtUtc }, 201);
       }
 
       if (path === "/v1/auth/login" && method === "POST") {
@@ -519,8 +591,9 @@ export default {
         await env.SYNC_DB.prepare("UPDATE users SET failed_attempts = 0, locked_until = 0, updated_at = ? WHERE id = ?")
           .bind(now, user.id)
           .run();
-        const session = await issueSession(env, user.id, body?.deviceId, body?.deviceName);
-        return json({ ok: true, userId: user.id, email: user.email, accessToken: session.token, expiresAtUtc: session.expiresAtUtc });
+        const appVer = body?.appVersion || request.headers.get("x-stealth-app-version") || "";
+        const session = await issueSession(env, user.id, body?.deviceId, body?.deviceName, appVer);
+        return json({ ok: true, userId: user.id, email: user.email, sessionId: session.sessionId, accessToken: session.token, expiresAtUtc: session.expiresAtUtc });
       }
 
       // --- Authenticated endpoints ---
@@ -531,9 +604,73 @@ export default {
         return json({
           ok: true,
           userId: session.userId,
+          sessionId: session.sessionId,
           email: session.email,
           revision: session.revision,
           storage: env.SYNC_R2 ? "r2" : "d1",
+          maxBlobBytes: env.SYNC_R2 ? 0 : MAX_D1_BLOB_BYTES,
+        });
+      }
+
+      if (path === "/v1/auth/sessions" && method === "GET") {
+        const devices = await listActiveDevices(env, session.userId, session.sessionId);
+        return json({ ok: true, devices });
+      }
+
+      if (path === "/v1/auth/sessions/revoke-others" && method === "POST") {
+        const res = await env.SYNC_DB.prepare("DELETE FROM sessions WHERE user_id = ? AND id != ?")
+          .bind(session.userId, session.sessionId)
+          .run();
+        return json({ ok: true, revokedCount: Number(res?.meta?.changes || 0) });
+      }
+
+      if (path.startsWith("/v1/auth/sessions/") && method === "DELETE") {
+        const targetId = decodeURIComponent(path.slice("/v1/auth/sessions/".length)).trim();
+        if (!SESSION_ID_RE.test(targetId)) {
+          return errorJson("设备会话标识无效。", 400, "invalid_session_id");
+        }
+        const res = await env.SYNC_DB.prepare("DELETE FROM sessions WHERE id = ? AND user_id = ?")
+          .bind(targetId, session.userId)
+          .run();
+        const changes = Number(res?.meta?.changes || 0);
+        if (changes === 0) {
+          return errorJson("该设备会话不存在或已下线。", 404, "session_not_found");
+        }
+        return json({ ok: true, revokedSessionId: targetId, revokedCurrent: targetId === session.sessionId });
+      }
+
+      if (path === "/v1/sync/overview" && method === "GET") {
+        const stats = await env.SYNC_DB.prepare(
+          `SELECT
+             COUNT(*) AS object_count,
+             COALESCE(SUM(byte_length), 0) AS total_bytes,
+             COALESCE(SUM(CASE WHEN object_key LIKE 'sync-v1/blobs/%' THEN 1 ELSE 0 END), 0) AS blob_count,
+             COALESCE(SUM(CASE WHEN object_key LIKE 'sync-v1/blobs/%' THEN byte_length ELSE 0 END), 0) AS blob_bytes,
+             COALESCE(SUM(CASE WHEN object_key NOT LIKE 'sync-v1/blobs/%' THEN byte_length ELSE 0 END), 0) AS meta_bytes,
+             COALESCE(MAX(updated_at), 0) AS last_object_updated_at
+           FROM sync_objects
+           WHERE user_id = ?`
+        )
+          .bind(session.userId)
+          .first();
+        const devices = await listActiveDevices(env, session.userId, session.sessionId);
+        const lastUpdatedSec = Math.max(Number(stats?.last_object_updated_at || 0), session.userUpdatedAt || 0);
+        return json({
+          ok: true,
+          userId: session.userId,
+          email: session.email,
+          revision: Number(session.revision || 0),
+          storage: env.SYNC_R2 ? "r2" : "d1",
+          maxBlobBytes: env.SYNC_R2 ? 0 : MAX_D1_BLOB_BYTES,
+          usage: {
+            totalBytes: Number(stats?.total_bytes || 0),
+            objectCount: Number(stats?.object_count || 0),
+            blobCount: Number(stats?.blob_count || 0),
+            blobBytes: Number(stats?.blob_bytes || 0),
+            metaBytes: Number(stats?.meta_bytes || 0),
+            lastUpdatedAtUtc: lastUpdatedSec > 0 ? new Date(lastUpdatedSec * 1000).toISOString() : null,
+          },
+          devices,
         });
       }
 

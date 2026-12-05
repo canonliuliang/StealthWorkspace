@@ -15,24 +15,29 @@ internal static class CloudSyncConfigDialog
     /// Ultra-simple sign-in / registration dialog from Settings (vault already unlocked):
     /// Only asks for Email — automatically reuses the unlocked vault master key locally.
     /// </summary>
-    internal static Task<CloudAccountDialogResult?> ShowConnectAsync(XamlRoot xamlRoot, string? defaultEmail = null, string? defaultServer = null) =>
-        ShowCoreAsync(xamlRoot, restoreMode: false, defaultEmail, defaultServer);
+    internal static Task<CloudAccountDialogResult?> ShowConnectAsync(
+        XamlRoot xamlRoot,
+        string? defaultEmail = null,
+        string? defaultServer = null,
+        bool preferLogin = false) =>
+        ShowCoreAsync(xamlRoot, restoreMode: false, defaultEmail, defaultServer, preferLogin);
 
     /// <summary>
     /// Ultra-simple new-device restore dialog from LockPage:
     /// Only asks for Email + original Vault Master Password.
     /// </summary>
     internal static Task<CloudAccountDialogResult?> ShowRestoreAsync(XamlRoot xamlRoot, string? defaultServer = null) =>
-        ShowCoreAsync(xamlRoot, restoreMode: true, null, defaultServer);
+        ShowCoreAsync(xamlRoot, restoreMode: true, null, defaultServer, preferLogin: false);
 
     private static async Task<CloudAccountDialogResult?> ShowCoreAsync(
         XamlRoot xamlRoot,
         bool restoreMode,
         string? defaultEmail,
-        string? defaultServer)
+        string? defaultServer,
+        bool preferLogin)
     {
-        var registerTab = new SelectorBarItem { Text = "注册新账号", Tag = "register", IsSelected = true };
-        var loginTab = new SelectorBarItem { Text = "登录已有账号", Tag = "login" };
+        var registerTab = new SelectorBarItem { Text = "注册新账号", Tag = "register", IsSelected = !preferLogin };
+        var loginTab = new SelectorBarItem { Text = "登录已有账号", Tag = "login", IsSelected = preferLogin };
         var modeBar = new SelectorBar
         {
             Margin = new Thickness(-6, 0, 0, 0),
@@ -96,9 +101,9 @@ internal static class CloudSyncConfigDialog
         var dialog = new ContentDialog
         {
             XamlRoot = xamlRoot,
-            Title = restoreMode ? "登录云端同步恢复" : "开启 Stealth 云端同步",
+            Title = restoreMode ? "登录云端同步恢复" : (preferLogin ? "重新登录 Stealth 云端同步" : "开启 Stealth 云端同步"),
             Content = body,
-            PrimaryButtonText = restoreMode ? "登录并恢复" : "注册并开启同步",
+            PrimaryButtonText = restoreMode ? "登录并恢复" : (preferLogin ? "登录并同步" : "注册并开启同步"),
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Primary
         };
