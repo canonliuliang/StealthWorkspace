@@ -327,12 +327,17 @@ public sealed class AppUpdateService
 
             AppUpdateInfo? latest = null;
             Exception? primaryError = null;
+            bool primaryReachable = false;
+
+            using var checkTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            checkTimeout.CancelAfter(TimeSpan.FromSeconds(20));
 
             try
             {
-                latest = await FetchCustomFeedAsync(_primaryFeedUrl, ct);
+                latest = await FetchCustomFeedAsync(_primaryFeedUrl, checkTimeout.Token);
+                primaryReachable = true;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 primaryError = ex;
                 AppLog.Warn($"主更新源暂不可用 ({ex.GetType().Name})，尝试备用更新源。");
@@ -342,14 +347,20 @@ public sealed class AppUpdateService
             {
                 try
                 {
-                    latest = await FetchGitHubLatestAsync(_fallbackGitHubUrl, ct);
+                    latest = await FetchGitHubLatestAsync(_fallbackGitHubUrl, checkTimeout.Token);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
                     if (primaryError != null)
                         AppLog.Warn($"备用更新源检查失败: {ex.GetType().Name}");
-                    if (!silent)
-                        throw new InvalidOperationException("暂时无法连接更新服务器，请检查网络后重试。", ex);
+                    // Only treat as a connection failure when the primary Stealth Cloud server was also unreachable.
+                    if (!silent && !primaryReachable)
+                    {
+                        string reason = ex.Message.Contains("403", StringComparison.Ordinal)
+                            ? "主更新源暂不可达且 GitHub 接口触发速率限制，请稍后重试。"
+                            : "暂时无法连接更新服务器，请检查网络或代理设置后重试。";
+                        throw new InvalidOperationException(reason, ex);
+                    }
                 }
             }
 

@@ -111,6 +111,7 @@ public sealed partial class BrowserResourcePicker
                 {
                     image.Source = bitmap;
                     glyph.Visibility = Visibility.Collapsed;
+                    if (image.IsLoaded) UiMotion.Reveal(image, MotionCue.Fade);
                 }
             }
             finally { _previewSlots.Release(); }
@@ -126,11 +127,24 @@ public sealed partial class BrowserResourcePicker
 
     private static async Task<BitmapImage> DecodeAsync(byte[] bytes, CancellationToken token)
     {
-        using var memory = new MemoryStream(bytes, writable: false);
-        using var stream = memory.AsRandomAccessStream();
-        var bitmap = new BitmapImage { AutoPlay = false };
-        await bitmap.SetSourceAsync(stream).AsTask(token);
-        return bitmap;
+        try
+        {
+            using var memory = new MemoryStream(bytes, writable: false);
+            using var stream = memory.AsRandomAccessStream();
+            var bitmap = new BitmapImage { AutoPlay = false };
+            await bitmap.SetSourceAsync(stream).AsTask(token);
+            return bitmap;
+        }
+        catch when (!token.IsCancellationRequested)
+        {
+            byte[]? pngBytes = await Task.Run(() => SkiaImageFallback.TryConvertBytesToPng(bytes, 1024), token);
+            if (pngBytes == null) throw;
+            using var fallbackMemory = new MemoryStream(pngBytes, writable: false);
+            using var fallbackStream = fallbackMemory.AsRandomAccessStream();
+            var bitmap = new BitmapImage { AutoPlay = false };
+            await bitmap.SetSourceAsync(fallbackStream).AsTask(token);
+            return bitmap;
+        }
     }
 
     private void OpenPreview_Click(object sender, RoutedEventArgs args)

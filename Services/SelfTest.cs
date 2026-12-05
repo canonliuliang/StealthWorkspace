@@ -209,6 +209,16 @@ public static class SelfTest
                 }
                 Report(animOk, "Built-in SkiaSharp fallback decodes multi-frame WebP without Windows codec");
 
+                using var msThumb = new MemoryStream(animWebp);
+                byte[]? thumbJpg = SkiaImageFallback.TryScaleToPreviewBytes(msThumb, expanded: false);
+                using var msLarge = new MemoryStream(animWebp);
+                byte[]? largePng = SkiaImageFallback.TryScaleToPreviewBytes(msLarge, expanded: true);
+                byte[]? directPng = SkiaImageFallback.TryConvertBytesToPng(animWebp, 256);
+                bool previewOk = thumbJpg is { Length: > 16 and <= 48 * 1024 } && thumbJpg[0] == 0xFF && thumbJpg[1] == 0xD8 &&
+                                 largePng is { Length: > 16 and <= 1024 * 1024 } && largePng[0] == 0x89 && largePng[1] == 0x50 &&
+                                 directPng is { Length: > 16 } && directPng[0] == 0x89 && directPng[1] == 0x50;
+                Report(previewOk, "Built-in SkiaSharp fallback encodes WebP download/resource previews to JPEG and PNG");
+
                 using var msBad = new MemoryStream(Encoding.ASCII.GetBytes("not a valid image payload"));
                 using var badOpened = SkiaImageFallback.TryOpen(msBad);
                 Report(badOpened == null, "Built-in SkiaSharp fallback rejects non-image bytes safely");

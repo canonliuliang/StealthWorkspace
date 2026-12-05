@@ -111,6 +111,13 @@ public sealed partial class BrowserTabControl
     private async Task OpenBookmarkWorkspaceAsync()
     {
         if (_isDisposed || !IsLoaded || XamlRoot == null || SettingsService.Instance.ActiveBookmarkSession is not { } session) return;
+        // In the main workspace, open the dedicated full-page Bookmarks manager directly.
+        if (MainWindow.Current != null && BrowserWindowHandle == MainWindow.CurrentHandle)
+        {
+            string currentFolder = _railManager?.CurrentFolderId ?? "";
+            MainWindow.Current.NavigateToBookmarks(string.IsNullOrEmpty(currentFolder) ? null : currentFolder);
+            return;
+        }
         var dialog = new BookmarkWorkspaceDialog(session, _railManager?.CurrentFolderId ?? "")
         {
             XamlRoot = XamlRoot,

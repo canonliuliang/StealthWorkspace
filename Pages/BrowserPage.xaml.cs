@@ -11,6 +11,8 @@ using StealthWorkspace.Services;
 
 namespace StealthWorkspace.Pages;
 
+internal sealed record BrowserLaunchRequest(IReadOnlyList<string>? Urls, string? TabGroupId);
+
 public sealed partial class BrowserPage : Page
 {
     private readonly HashSet<TabViewItem> _closingTabs = new();
@@ -34,6 +36,7 @@ public sealed partial class BrowserPage : Page
     internal UIElement NavigationChrome => _selectedTab?.NavigationChrome ?? TabSearchButton;
 
     private BookmarkManager? _bookmarkRail;
+    private BrowserLaunchRequest? _pendingLaunch;
     internal BrowserWindow? DetachedHost { get; set; }
 
     public BrowserPage()
@@ -47,6 +50,46 @@ public sealed partial class BrowserPage : Page
     }
 
     #region Page lifetime
+
+    protected override void OnNavigatedTo(NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        if (e.Parameter is BrowserLaunchRequest launch)
+        {
+            _pendingLaunch = launch;
+            if (_isPageLoaded) ApplyPendingLaunch();
+        }
+    }
+
+    private void ApplyPendingLaunch()
+    {
+        if (_pendingLaunch is not { } launch || !_isPageLoaded || _isUnloading || _isBurningAll || !VaultService.Instance.IsUnlocked) return;
+        _pendingLaunch = null;
+        if (!string.IsNullOrWhiteSpace(launch.TabGroupId))
+        {
+            _ = DispatchGroupActionAsync(launch.TabGroupId, edit: false);
+            return;
+        }
+        if (launch.Urls is { Count: > 0 } urls)
+        {
+            var current = BrowserTabView.SelectedItem as TabViewItem;
+            var blank = current?.Content is BrowserTabControl { CanReuseBlankTab: true } fresh ? fresh : null;
+            for (int i = 0; i < urls.Count; i++)
+            {
+                string url = urls[i];
+                if (!SettingsService.IsGroupAddress(url)) continue;
+                if (i == 0 && blank != null)
+                {
+                    blank.NavigateToText(url);
+                    blank = null;
+                }
+                else
+                {
+                    CreateNewTab(url, select: i == 0);
+                }
+            }
+        }
+    }
 
     private void BrowserPage_Loaded(object sender, RoutedEventArgs e)
     {
@@ -62,6 +105,7 @@ public sealed partial class BrowserPage : Page
             var tab = CreateNewTab(DetachedHost?.InitialUrl);
             DetachedHost?.TabReady(tab?.Content as BrowserTabControl);
         }
+        ApplyPendingLaunch();
     }
 
     private void BrowserPage_Unloaded(object sender, RoutedEventArgs e)

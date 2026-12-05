@@ -12,7 +12,7 @@
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBlock Text="收藏夹" FontSize="17" FontWeight="SemiBold" Margin="3,0" VerticalAlignment="Center"/>
             <Button x:Name="OpenWorkspaceBtn" Grid.Column="1" Width="32" Height="32" Padding="0" Style="{ThemeResource SubtleButtonStyle}"
-                    Click="OpenWorkspace_Click" ToolTipService.ToolTip="打开收藏夹管理面板（批量移动、删除、存为网站组）" AutomationProperties.Name="收藏夹管理面板">
+                    Click="OpenWorkspace_Click" ToolTipService.ToolTip="在独立「收藏夹」页面管理全部收藏、文件夹与网站组" AutomationProperties.Name="收藏夹管理页面">
                 <FontIcon Glyph="&#xE74C;" FontSize="{StaticResource ToolbarIconSize}"/>
             </Button>
             <ToggleButton x:Name="AllLevels" Grid.Column="2" Width="32" Height="32" Padding="0"
@@ -33,7 +33,7 @@
                     ToolTipService.ToolTip="更多操作与导入导出" AutomationProperties.Name="导入和导出收藏">
                 <FontIcon Glyph="&#xE712;" FontSize="{StaticResource ToolbarIconSize}"/>
                 <Button.Flyout><MenuFlyout>
-                    <MenuFlyoutItem Text="打开管理面板（批量操作）…" Icon="Manage" Click="OpenWorkspace_Click"/>
+                    <MenuFlyoutItem Text="在独立页面管理全部收藏…" Icon="Manage" Click="OpenWorkspace_Click"/>
                     <MenuFlyoutSeparator/>
                     <MenuFlyoutItem x:Name="ImportButton" Text="从 Chrome 导入…" Click="Import_Click"/>
                     <MenuFlyoutItem x:Name="ExportButton" Text="导出为 HTML…" Click="Export_Click"/>

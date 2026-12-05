@@ -6,7 +6,7 @@
     Title="下载文件夹" CloseButtonText="关闭" DefaultButton="Close">
     <Grid RowSpacing="8" MinWidth="280">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <Grid ColumnSpacing="8">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -19,7 +19,7 @@
             <TextBox x:Name="FolderAddress" IsReadOnly="True" AutomationProperties.Name="文件夹路径" HorizontalAlignment="Stretch"/>
             <TextBlock x:Name="FolderStatus" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite"/>
         </StackPanel>
-        <ListView x:Name="Files" Grid.Row="2" MaxHeight="290" MinHeight="88" SelectionChanged="FileChanged" AutomationProperties.Name="已下载文件">
+        <ListView x:Name="Files" Grid.Row="2" MaxHeight="240" MinHeight="88" SelectionChanged="FileChanged" AutomationProperties.Name="已下载文件">
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="controls:DownloadFolderFile">
                     <StackPanel Padding="0,4" Spacing="2">
@@ -29,7 +29,17 @@
                 </DataTemplate>
             </ListView.ItemTemplate>
         </ListView>
-        <StackPanel Grid.Row="3" Spacing="6">
+        <Border x:Name="ImagePreviewHost" Grid.Row="3" Visibility="Collapsed"
+                Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                CornerRadius="{StaticResource ControlCornerRadius}" Padding="8">
+            <StackPanel Spacing="6">
+                <Image x:Name="SelectedFilePreview" MaxHeight="160" Stretch="Uniform" HorizontalAlignment="Center"/>
+                <TextBlock x:Name="SelectedFilePreviewInfo" FontSize="12" HorizontalAlignment="Center"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            </StackPanel>
+        </Border>
+        <StackPanel Grid.Row="4" Spacing="6">
             <Button x:Name="OpenExplorer" Content="在资源管理器中打开" HorizontalAlignment="Stretch" Click="OpenExplorer_Click"/>
             <Button x:Name="StoreFile" IsEnabled="False" Content="复制到加密媒体库" HorizontalAlignment="Stretch" Click="Store_Click"/>
         </StackPanel>

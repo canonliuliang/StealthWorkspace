@@ -165,6 +165,15 @@ internal static class SkiaImageFallback
             }
         }
 
+        internal bool TryDecodeRawFrame0(SKImageInfo rawInfo, SKBitmap target)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var res = FrameCount > 1
+                ? _codec.GetPixels(rawInfo, target.GetPixels(), new SKCodecOptions(0))
+                : _codec.GetPixels(rawInfo, target.GetPixels());
+            return res is SKCodecResult.Success or SKCodecResult.IncompleteInput;
+        }
+
         public void Dispose()
         {
             if (_disposed) return;
@@ -174,6 +183,139 @@ internal static class SkiaImageFallback
             _codec.Dispose();
             _data.Dispose();
         }
+    }
+
+    internal static byte[]? TryScaleToPreviewBytes(Stream input, bool expanded)
+    {
+        try
+        {
+            using var opened = TryOpen(input);
+            if (opened == null) return null;
+            long totalPixels = (long)opened.OrientedPixelWidth * opened.OrientedPixelHeight;
+            if (totalPixels <= 0 || totalPixels > (expanded ? 64_000_000L : 16_000_000L)) return null;
+
+            uint edge = expanded ? 1024u : 256u;
+            var (targetW, targetH) = VaultImageDecoder.GetDecodeSize(opened.OrientedPixelWidth, opened.OrientedPixelHeight, edge, (ulong)edge * edge);
+
+            var rawInfo = new SKImageInfo(opened.RawWidth, opened.RawHeight, SKColorType.Bgra8888, SKAlphaType.Premul);
+            using var rawBitmap = new SKBitmap(rawInfo);
+            var res = DecodeFrame0Raw(opened, rawInfo, rawBitmap);
+            if (!res) return null;
+
+            var dstInfo = new SKImageInfo((int)targetW, (int)targetH, SKColorType.Bgra8888, expanded ? SKAlphaType.Premul : SKAlphaType.Opaque);
+            using var dstBitmap = new SKBitmap(dstInfo);
+            using (var canvas = new SKCanvas(dstBitmap))
+            {
+                canvas.Clear(expanded ? SKColors.Transparent : SKColors.White);
+                ApplyOrientationAndScale(canvas, opened.Origin, opened.RawWidth, opened.RawHeight, (int)targetW, (int)targetH);
+                using var img = SKImage.FromBitmap(rawBitmap);
+                using var paint = new SKPaint { IsAntialias = true };
+                canvas.DrawImage(img, 0, 0, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), paint);
+                canvas.Flush();
+            }
+
+            using var finalImage = SKImage.FromBitmap(dstBitmap);
+            if (expanded)
+            {
+                using var png = finalImage.Encode(SKEncodedImageFormat.Png, 100);
+                if (png != null && png.Size is > 0 and <= 1024 * 1024) return png.ToArray();
+                using var jpg = finalImage.Encode(SKEncodedImageFormat.Jpeg, 86);
+                if (jpg != null && jpg.Size is > 0 and <= 1024 * 1024) return jpg.ToArray();
+                return null;
+            }
+            else
+            {
+                foreach (int quality in new[] { 82, 70, 56 })
+                {
+                    using var jpg = finalImage.Encode(SKEncodedImageFormat.Jpeg, quality);
+                    if (jpg != null && jpg.Size is > 0 and <= 48 * 1024) return jpg.ToArray();
+                }
+                return null;
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    internal static byte[]? TryConvertBytesToPng(byte[] bytes, uint maxEdge = 1024)
+    {
+        if (bytes == null || bytes.Length < 12) return null;
+        try
+        {
+            using var ms = new MemoryStream(bytes, writable: false);
+            using var opened = TryOpen(ms);
+            if (opened == null) return null;
+            var (targetW, targetH) = VaultImageDecoder.GetDecodeSize(opened.OrientedPixelWidth, opened.OrientedPixelHeight, maxEdge, (ulong)maxEdge * maxEdge);
+            var rawInfo = new SKImageInfo(opened.RawWidth, opened.RawHeight, SKColorType.Bgra8888, SKAlphaType.Premul);
+            using var rawBitmap = new SKBitmap(rawInfo);
+            if (!DecodeFrame0Raw(opened, rawInfo, rawBitmap)) return null;
+
+            var dstInfo = new SKImageInfo((int)targetW, (int)targetH, SKColorType.Bgra8888, SKAlphaType.Premul);
+            using var dstBitmap = new SKBitmap(dstInfo);
+            using (var canvas = new SKCanvas(dstBitmap))
+            {
+                canvas.Clear(SKColors.Transparent);
+                ApplyOrientationAndScale(canvas, opened.Origin, opened.RawWidth, opened.RawHeight, (int)targetW, (int)targetH);
+                using var img = SKImage.FromBitmap(rawBitmap);
+                using var paint = new SKPaint { IsAntialias = true };
+                canvas.DrawImage(img, 0, 0, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), paint);
+                canvas.Flush();
+            }
+
+            using var finalImage = SKImage.FromBitmap(dstBitmap);
+            using var png = finalImage.Encode(SKEncodedImageFormat.Png, 100);
+            return png is { Size: > 0 } ? png.ToArray() : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    internal static async Task<VaultImageDecoder.DecodedImage?> TryDecodeFilePreviewAsync(string filePath, uint maxEdge, CancellationToken token)
+    {
+        try
+        {
+            SoftwareBitmap? bitmap = await Task.Run(async () =>
+            {
+                token.ThrowIfCancellationRequested();
+                if (!SafeFileSystem.IsPlainPath(filePath) || SafeFileSystem.HasLinkReparsePoint(filePath)) return null;
+                var info = new FileInfo(filePath);
+                if (!info.Exists || info.Length is <= 0 or > MaxFallbackBytes) return null;
+
+                await using var input = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var ras = input.AsRandomAccessStream();
+                try
+                {
+                    var decoder = await BitmapDecoder.CreateAsync(ras).AsTask(token).ConfigureAwait(false);
+                    var size = VaultImageDecoder.GetDecodeSize(decoder.PixelWidth, decoder.PixelHeight, maxEdge, (ulong)maxEdge * maxEdge);
+                    var transform = new BitmapTransform { ScaledWidth = size.Width, ScaledHeight = size.Height, InterpolationMode = BitmapInterpolationMode.Fant };
+                    return await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+                        transform, ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb).AsTask(token).ConfigureAwait(false);
+                }
+                catch when (!token.IsCancellationRequested)
+                {
+                    using var skia = TryOpen(input);
+                    if (skia == null) return null;
+                    return skia.DecodeFrameToSoftwareBitmap(0, maxEdge, (ulong)maxEdge * maxEdge, BitmapAlphaMode.Premultiplied);
+                }
+            }, token);
+
+            if (bitmap == null) return null;
+            int w = bitmap.PixelWidth, h = bitmap.PixelHeight;
+            var source = await VaultImageDecoder.CreateSourceAsync(bitmap, token);
+            return new VaultImageDecoder.DecodedImage(source, w, h);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch { return null; }
+    }
+
+    private static bool DecodeFrame0Raw(OpenedSkiaImage opened, SKImageInfo rawInfo, SKBitmap target)
+    {
+        // Decode directly through a fresh SKCodec call inside OpenedSkiaImage.
+        return opened.TryDecodeRawFrame0(rawInfo, target);
     }
 
     internal static OpenedSkiaImage? TryOpen(Stream input)

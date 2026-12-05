@@ -12,7 +12,12 @@ public sealed partial class DownloadFolderDialog : ContentDialog
 {
     private readonly SettingsService.BookmarkSession? _workspace;
     private readonly CancellationTokenSource _lifetime = new();
+    private CancellationTokenSource? _previewCts;
     private int _scanVersion;
+    private static readonly HashSet<string> PreviewableImageExts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".webp", ".png", ".jpg", ".jpeg", ".jfif", ".gif", ".bmp", ".ico", ".tif", ".tiff", ".apng", ".avif", ".heic", ".heif"
+    };
     private bool IsCurrent => !_lifetime.IsCancellationRequested && BrowserDownloadPath.IsCurrentWorkspace(_workspace);
 
     internal DownloadFolderDialog(XamlRoot root, SettingsService.BookmarkSession? workspace)
@@ -34,7 +39,16 @@ public sealed partial class DownloadFolderDialog : ContentDialog
             }
             catch (Exception ex) { FolderStatus.Text = BrowserDownloadFolders.FailureMessage(ex); }
         };
-        Closed += (_, _) => { _lifetime.Cancel(); Files.ItemsSource = null; Locations.ItemsSource = null; };
+        Closed += (_, _) =>
+        {
+            _previewCts?.Cancel();
+            _previewCts?.Dispose();
+            _previewCts = null;
+            _ = VaultImageDecoder.ReleaseAsync(SelectedFilePreview);
+            _lifetime.Cancel();
+            Files.ItemsSource = null;
+            Locations.ItemsSource = null;
+        };
     }
 
     internal static Task ShowFolderAsync(XamlRoot root, SettingsService.BookmarkSession? workspace, Func<bool> canShow) =>
@@ -87,6 +101,44 @@ public sealed partial class DownloadFolderDialog : ContentDialog
         bool selected = Files.SelectedItem is DownloadFolderFile;
         OpenExplorer.Content = selected ? "在资源管理器中显示所选文件" : "在资源管理器中打开";
         StoreFile.IsEnabled = IsCurrent && selected;
+        _ = LoadSelectedPreviewAsync(Files.SelectedItem as DownloadFolderFile);
+    }
+
+    private async Task LoadSelectedPreviewAsync(DownloadFolderFile? file)
+    {
+        _previewCts?.Cancel();
+        _previewCts?.Dispose();
+        _previewCts = null;
+        await VaultImageDecoder.ReleaseAsync(SelectedFilePreview);
+
+        if (!IsCurrent || file == null || !PreviewableImageExts.Contains(Path.GetExtension(file.Name)))
+        {
+            UiMotion.SetVisible(ImagePreviewHost, false);
+            return;
+        }
+
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _previewCts = cts;
+        try
+        {
+            var decoded = await SkiaImageFallback.TryDecodeFilePreviewAsync(file.Path, 512, cts.Token);
+            if (!IsCurrent || cts.IsCancellationRequested || !ReferenceEquals(Files.SelectedItem, file))
+            {
+                decoded?.Source.Dispose();
+                return;
+            }
+            if (decoded is { } img)
+            {
+                SelectedFilePreview.Source = img.Source;
+                SelectedFilePreviewInfo.Text = $"{img.Width} × {img.Height}";
+                UiMotion.SetVisible(ImagePreviewHost, true, MotionCue.FromBelow);
+            }
+            else
+            {
+                UiMotion.SetVisible(ImagePreviewHost, false);
+            }
+        }
+        catch (OperationCanceledException) { }
     }
 
     private async void OpenExplorer_Click(object sender, RoutedEventArgs args)

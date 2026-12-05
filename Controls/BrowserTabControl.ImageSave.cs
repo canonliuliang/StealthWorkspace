@@ -46,10 +46,26 @@ public sealed partial class BrowserTabControl
                 var content = new StackPanel { Spacing = 8 };
                 if (preview is { Length: > 0 and <= 48000 })
                 {
-                    using var stream = new MemoryStream(Convert.FromBase64String(preview));
+                    byte[] rawPreview = Convert.FromBase64String(preview);
                     var bitmap = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
-                    await bitmap.SetSourceAsync(stream.AsRandomAccessStream());
-                    content.Children.Add(new Image { Source = bitmap, MaxHeight = 160, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform });
+                    bool decoded = false;
+                    try
+                    {
+                        using var stream = new MemoryStream(rawPreview, writable: false);
+                        await bitmap.SetSourceAsync(stream.AsRandomAccessStream());
+                        decoded = true;
+                    }
+                    catch
+                    {
+                        if (SkiaImageFallback.TryConvertBytesToPng(rawPreview, 512) is { } pngBytes)
+                        {
+                            using var pngStream = new MemoryStream(pngBytes, writable: false);
+                            await bitmap.SetSourceAsync(pngStream.AsRandomAccessStream());
+                            decoded = true;
+                        }
+                    }
+                    if (decoded)
+                        content.Children.Add(new Image { Source = bitmap, MaxHeight = 160, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform });
                 }
                 string origin = Uri.TryCreate(source, UriKind.Absolute, out var address) && address.Scheme is "http" or "https"
                     ? address.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped)

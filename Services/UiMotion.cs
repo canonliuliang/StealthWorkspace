@@ -13,15 +13,15 @@ internal enum MotionCue { Fade, Inline, FromAbove, FromBelow, FromLeft, FromRigh
 
 internal static class UiMotion
 {
-    private const int FeedbackMilliseconds = 83;
-    private const int StepMilliseconds = 167;
-    private const int SurfaceMilliseconds = 250;
+    private const int FeedbackMilliseconds = 130;
+    private const int StepMilliseconds = 210;
+    private const int SurfaceMilliseconds = 260;
     private static class ReaderSettings
     {
         internal static readonly string Json = System.Text.Json.JsonSerializer.Serialize(new
         {
             step = StepMilliseconds, dismiss = FeedbackMilliseconds,
-            enterEase = "cubic-bezier(0,0,0,1)", exitEase = "cubic-bezier(1,0,1,1)"
+            enterEase = "cubic-bezier(0.1,0.9,0.2,1)", exitEase = "cubic-bezier(0.7,0,1,0.5)"
         });
     }
     internal static string ReaderProfile => AnimationsEnabled ? ReaderSettings.Json : "null";
@@ -71,11 +71,13 @@ internal static class UiMotion
 
     private static Vector3 Offset(MotionCue cue) => cue switch
     {
-        MotionCue.FromAbove => new(0, -8, 0),
-        MotionCue.FromBelow => new(0, 8, 0),
-        MotionCue.FromLeft => new(-12, 0, 0),
-        MotionCue.FromRight => new(12, 0, 0),
-        MotionCue.Drawer => new(20, 0, 0),
+        MotionCue.Inline => new(0, 6, 0),
+        MotionCue.Page => new(0, 12, 0),
+        MotionCue.FromAbove => new(0, -12, 0),
+        MotionCue.FromBelow => new(0, 12, 0),
+        MotionCue.FromLeft => new(-20, 0, 0),
+        MotionCue.FromRight => new(20, 0, 0),
+        MotionCue.Drawer => new(28, 0, 0),
         MotionCue.TabStripItem => new(-12, 0, 0),
         MotionCue.NewTab => new(0, 12, 0),
         MotionCue.NewTabSecondary => new(0, 16, 0),
@@ -84,35 +86,39 @@ internal static class UiMotion
 
     private sealed class MotionResources(Compositor compositor)
     {
-        private readonly CubicBezierEasingFunction _enter = compositor.CreateCubicBezierEasingFunction(new(0, 0), new(0, 1));
         private readonly CubicBezierEasingFunction _fluentDecelerate = compositor.CreateCubicBezierEasingFunction(new(0.1f, 0.9f), new(0.2f, 1.0f));
-        private readonly CubicBezierEasingFunction _exit = compositor.CreateCubicBezierEasingFunction(new(1, 0), new(1, 1));
-        private readonly Dictionary<(int, int, bool, bool), ScalarKeyFrameAnimation> _fades = new();
+        private readonly CubicBezierEasingFunction _fluentAccelerate = compositor.CreateCubicBezierEasingFunction(new(0.7f, 0.0f), new(1.0f, 0.5f));
+        private readonly Dictionary<(int, int, bool), ScalarKeyFrameAnimation> _fades = new();
         private readonly Dictionary<(MotionCue, bool), Vector3KeyFrameAnimation> _slides = new();
 
         internal void Start(Visual visual, MotionCue cue, bool exiting, bool translates)
         {
-            bool fluentEntrance = !exiting && cue is MotionCue.TabStripItem or MotionCue.NewTab or MotionCue.NewTabSecondary;
             int delayMs = cue == MotionCue.NewTabSecondary && !exiting ? 35 : 0;
             int fadeMs = cue switch
             {
-                MotionCue.Inline or MotionCue.Fade => FeedbackMilliseconds,
-                MotionCue.Page => StepMilliseconds,
-                MotionCue.Drawer => exiting ? StepMilliseconds : SurfaceMilliseconds,
+                MotionCue.Fade => exiting ? FeedbackMilliseconds : 160,
+                MotionCue.Inline => exiting ? FeedbackMilliseconds : 140,
+                MotionCue.Page => exiting ? FeedbackMilliseconds : 180,
+                MotionCue.Drawer => exiting ? 150 : 180,
                 MotionCue.TabStripItem => 160,
                 MotionCue.NewTab => 180,
                 MotionCue.NewTabSecondary => 200,
-                _ => exiting ? FeedbackMilliseconds : StepMilliseconds
+                _ => exiting ? FeedbackMilliseconds : 160
             };
             int slideMs = cue switch
             {
+                MotionCue.Inline => exiting ? FeedbackMilliseconds : 190,
+                MotionCue.Page => exiting ? FeedbackMilliseconds : 240,
+                MotionCue.Drawer => exiting ? 160 : SurfaceMilliseconds,
+                MotionCue.FromLeft or MotionCue.FromRight => exiting ? FeedbackMilliseconds : 220,
+                MotionCue.FromAbove or MotionCue.FromBelow => exiting ? FeedbackMilliseconds : StepMilliseconds,
                 MotionCue.TabStripItem => 200,
                 MotionCue.NewTab => 240,
                 MotionCue.NewTabSecondary => 260,
                 _ => fadeMs
             };
-            var easing = exiting ? _exit : (fluentEntrance ? _fluentDecelerate : _enter);
-            var fadeKey = (fadeMs, delayMs, exiting, fluentEntrance);
+            var easing = exiting ? _fluentAccelerate : _fluentDecelerate;
+            var fadeKey = (fadeMs, delayMs, exiting);
             if (!_fades.TryGetValue(fadeKey, out var fade))
             {
                 fade = compositor.CreateScalarKeyFrameAnimation();
@@ -146,7 +152,7 @@ internal static class UiMotion
                 {
                     slide.InsertExpressionKeyFrame(0, "this.StartingValue");
                 }
-                slide.InsertKeyFrame(1, exiting ? Offset(cue) * .75f : Vector3.Zero, easing);
+                slide.InsertKeyFrame(1, exiting ? Offset(cue) * .7f : Vector3.Zero, easing);
                 _slides.Add((cue, exiting), slide);
             }
             visual.StartAnimation("Translation", slide);
@@ -193,7 +199,7 @@ internal static class UiMotion
         if (translates) ElementCompositionPreview.SetIsTranslationEnabled(element, true);
         if (previous == null && !exiting)
         {
-            visual.Opacity = cue is MotionCue.Inline or MotionCue.Fade or MotionCue.Page ? .55f : 0;
+            visual.Opacity = cue == MotionCue.Inline ? .15f : 0;
             if (translates) visual.Properties.InsertVector3("Translation", Offset(cue));
         }
         var active = new Transition(cue, exiting, translates, previous?.HitTestVisible ?? element.IsHitTestVisible);

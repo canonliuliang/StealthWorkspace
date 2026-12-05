@@ -79,7 +79,11 @@ public sealed partial class CleanerPage : Page
     private void GroupFilterBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
         _activeGroupFilter = (sender.SelectedItem as SelectorBarItem)?.Tag?.ToString() ?? "";
-        if (_isPageLoaded) RefreshVisibleItems();
+        if (_isPageLoaded)
+        {
+            RefreshVisibleItems();
+            UiMotion.Reveal(CleanerListView, MotionCue.FromBelow);
+        }
     }
 
     private void RefreshVisibleItems()

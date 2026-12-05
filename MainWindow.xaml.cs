@@ -1275,6 +1275,7 @@ public sealed partial class MainWindow : Window
             return item;
         }
         navigation.MenuItems.Add(Item("浏览器", "browser", "\uE774"));
+        navigation.MenuItems.Add(Item("收藏夹", "bookmarks", "\uE728"));
         navigation.MenuItems.Add(Item("媒体库", "vault", "\uE8B7"));
         navigation.MenuItems.Add(Item("播放器", "player", "\uE768"));
         _cleanerItem = Item("痕迹清理", "cleaner", "\uE74D");
@@ -1380,6 +1381,24 @@ public sealed partial class MainWindow : Window
         NavigateToPage(typeof(VaultPage), null, "vault", force: true);
     }
 
+    internal void NavigateToBookmarks(string? initialFolderId = null)
+    {
+        if (_isLocked || IsPrivacyCoverVisible) return;
+        NavigateToPage(typeof(BookmarksPage), initialFolderId, "bookmarks", force: true);
+    }
+
+    internal void OpenBookmarksInBrowser(IReadOnlyList<string> urls)
+    {
+        if (_isLocked || IsPrivacyCoverVisible || urls == null || urls.Count == 0) return;
+        NavigateToPage(typeof(BrowserPage), new BrowserLaunchRequest(urls, null), "browser", force: true);
+    }
+
+    internal void OpenTabGroupInBrowser(string groupId)
+    {
+        if (_isLocked || IsPrivacyCoverVisible || string.IsNullOrWhiteSpace(groupId)) return;
+        NavigateToPage(typeof(BrowserPage), new BrowserLaunchRequest(null, groupId), "browser", force: true);
+    }
+
     internal void ReturnToVault(VaultViewState? state)
     {
         if (_isLocked || IsPrivacyCoverVisible) return;
@@ -1409,6 +1428,9 @@ public sealed partial class MainWindow : Window
                     break;
                 case "browser":
                     NavigateToPage(typeof(BrowserPage), null, null);
+                    break;
+                case "bookmarks":
+                    NavigateToPage(typeof(BookmarksPage), null, null);
                     break;
                 case "cleaner":
                     NavigateToPage(typeof(CleanerPage), null, null);

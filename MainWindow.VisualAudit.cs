@@ -71,8 +71,19 @@ namespace StealthWorkspace
                 await browser.CheckColdTabCloseAsync(site, immediateExit);
             else await browser.CheckVisualCloseAsync();
             if (immediateExit) { SmokeTest.Report("visual audit complete"); return; }
-            foreach (var (type, name) in new[] { (typeof(VaultPage), "vault"), (typeof(PlayerPage), "player"),
-                (typeof(CleanerPage), "cleaner"), (typeof(SettingsPage), "settings") })
+            if (SettingsService.Instance.PersonalBookmarkSession is { } bmSession)
+            {
+                SettingsService.Instance.EditBookmarkFolder(bmSession, null, "", "设计灵感", null);
+                var designFolder = SettingsService.Instance.GetBookmarkLibrary().Folders.FirstOrDefault(f => f.Name == "设计灵感");
+                SettingsService.Instance.EditBookmark(bmSession, null, "Fluent 2 Design System", "https://fluent2.microsoft.design/", designFolder?.Id ?? "");
+                SettingsService.Instance.EditBookmark(bmSession, null, "GitHub · StealthWorkspace", "https://github.com/canonliuliang/StealthWorkspace", "");
+                SettingsService.Instance.SaveTabGroup(bmSession, "日常开发组合", [
+                    new BookmarkItem { Title = "GitHub", Url = "https://github.com/" },
+                    new BookmarkItem { Title = "Cloudflare", Url = "https://dash.cloudflare.com/" }
+                ]);
+            }
+            foreach (var (type, name) in new[] { (typeof(BookmarksPage), "bookmarks"), (typeof(VaultPage), "vault"),
+                (typeof(PlayerPage), "player"), (typeof(CleanerPage), "cleaner"), (typeof(SettingsPage), "settings") })
             {
                 NavigateToPage(type, null, name, force: true);
                 await WaitAboutAsync(() => NavFrame.Content is Page p && p.GetType() == type && p.IsLoaded, name);

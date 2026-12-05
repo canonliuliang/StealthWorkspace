@@ -36,7 +36,7 @@ public sealed partial class BrowserTabControl
             if ((long)item.Width * item.Height > (expanded ? 64_000_000 : 16_000_000) ||
                 !Uri.TryCreate(source, UriKind.Absolute, out var url) || url.Scheme is not ("http" or "https")) return null;
             var cached = await TryReadCachedResourceAsync(core, item, source, token,
-                byteLimit: expanded ? 8 * 1024 * 1024 : 512 * 1024, bitmapOnly: true);
+                byteLimit: expanded ? 16 * 1024 * 1024 : 4 * 1024 * 1024, bitmapOnly: true);
             if (cached == null) return null;
             using Stream input = cached.Value.Stream;
             var preview = await Task.Run(() => ScaleCachedPreviewAsync(input, expanded, token), token);
@@ -50,27 +50,35 @@ public sealed partial class BrowserTabControl
     private static async Task<byte[]?> ScaleCachedPreviewAsync(Stream input, bool expanded, CancellationToken token)
     {
         using var source = input.AsRandomAccessStream();
-        var decoder = await BitmapDecoder.CreateAsync(source).AsTask(token);
-        if ((long)decoder.PixelWidth * decoder.PixelHeight > (expanded ? 64_000_000 : 16_000_000)) return null;
-        uint edge = expanded ? 1024u : 256u;
-        var size = VaultImageDecoder.GetDecodeSize(decoder.PixelWidth, decoder.PixelHeight, edge, (ulong)edge * edge);
-        var transform = new BitmapTransform { ScaledWidth = size.Width, ScaledHeight = size.Height, InterpolationMode = BitmapInterpolationMode.Fant };
-        using var pixels = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, expanded ? BitmapAlphaMode.Premultiplied : BitmapAlphaMode.Ignore, transform,
-            ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb).AsTask(token);
-        async Task<byte[]?> EncodeAsync(Guid format, ulong limit)
+        try
         {
-            using var output = new InMemoryRandomAccessStream();
-            var encoder = await BitmapEncoder.CreateAsync(format, output).AsTask(token);
-            encoder.SetSoftwareBitmap(pixels);
-            await encoder.FlushAsync().AsTask(token);
-            if (output.Size == 0 || output.Size > limit) return null;
-            output.Seek(0);
-            using var stream = output.AsStreamForRead();
-            var bytes = new byte[(int)output.Size];
-            await stream.ReadExactlyAsync(bytes, token);
-            return bytes;
+            var decoder = await BitmapDecoder.CreateAsync(source).AsTask(token);
+            if ((long)decoder.PixelWidth * decoder.PixelHeight > (expanded ? 64_000_000 : 16_000_000)) return null;
+            uint edge = expanded ? 1024u : 256u;
+            var size = VaultImageDecoder.GetDecodeSize(decoder.PixelWidth, decoder.PixelHeight, edge, (ulong)edge * edge);
+            var transform = new BitmapTransform { ScaledWidth = size.Width, ScaledHeight = size.Height, InterpolationMode = BitmapInterpolationMode.Fant };
+            using var pixels = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, expanded ? BitmapAlphaMode.Premultiplied : BitmapAlphaMode.Ignore, transform,
+                ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb).AsTask(token);
+            async Task<byte[]?> EncodeAsync(Guid format, ulong limit)
+            {
+                using var output = new InMemoryRandomAccessStream();
+                var encoder = await BitmapEncoder.CreateAsync(format, output).AsTask(token);
+                encoder.SetSoftwareBitmap(pixels);
+                await encoder.FlushAsync().AsTask(token);
+                if (output.Size == 0 || output.Size > limit) return null;
+                output.Seek(0);
+                using var stream = output.AsStreamForRead();
+                var bytes = new byte[(int)output.Size];
+                await stream.ReadExactlyAsync(bytes, token);
+                return bytes;
+            }
+            if (expanded && await EncodeAsync(BitmapEncoder.PngEncoderId, 1024 * 1024) is { } png) return png;
+            return await EncodeAsync(BitmapEncoder.JpegEncoderId, expanded ? 1024 * 1024u : 48 * 1024u);
         }
-        if (expanded && await EncodeAsync(BitmapEncoder.PngEncoderId, 1024 * 1024) is { } png) return png;
-        return await EncodeAsync(BitmapEncoder.JpegEncoderId, expanded ? 1024 * 1024u : 48 * 1024u);
+        catch when (!token.IsCancellationRequested)
+        {
+            // Fallback to built-in SkiaSharp (libwebp) when Windows lacks WebP Image Extensions.
+            return SkiaImageFallback.TryScaleToPreviewBytes(input, expanded);
+        }
     }
 }
