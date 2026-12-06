@@ -1375,7 +1375,9 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    public void NavigateToPlayer(VaultItem item)
+    public void NavigateToPlayer(VaultItem item) => NavigateToPlayer(item, startSlideshow: false);
+
+    public void NavigateToPlayer(VaultItem item, bool startSlideshow)
     {
         if (item == null) return;
         var gallery = NavFrame.Content as VaultPage;
@@ -1383,7 +1385,7 @@ public sealed partial class MainWindow : Window
         var items = (gallery?.DisplayedItems ?? VaultService.Instance.VisibleItems)
             .Where(media => media.MediaType == item.MediaType).DistinctBy(media => media.Id).ToList();
         if (items.All(media => media.Id != item.Id)) items.Add(item);
-        NavigateToPage(typeof(PlayerPage), new MediaOpenRequest(item, items, gallery?.CaptureViewState()), "player", force: true);
+        NavigateToPage(typeof(PlayerPage), new MediaOpenRequest(item, items, gallery?.CaptureViewState(), startSlideshow), "player", force: true);
     }
 
     public void NavigateToVault()

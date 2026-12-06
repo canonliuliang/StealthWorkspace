@@ -8,4 +8,4 @@ public sealed record VaultViewState(string Search, int FilterIndex, string? Sele
     internal string? MediaFolderId { get; init; }
 }
 
-public sealed record MediaOpenRequest(VaultItem Item, IReadOnlyList<VaultItem> Items, VaultViewState? ReturnState);
+public sealed record MediaOpenRequest(VaultItem Item, IReadOnlyList<VaultItem> Items, VaultViewState? ReturnState, bool StartSlideshow = false);

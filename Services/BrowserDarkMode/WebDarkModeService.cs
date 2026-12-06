@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using StealthWorkspace.Services.BrowserAdBlock;
 
 namespace StealthWorkspace.Services.BrowserDarkMode;
 
@@ -32,6 +31,23 @@ public sealed record WebDarkEffectiveConfig(
 /// </summary>
 public static class WebDarkModeService
 {
+    public static string? ExtractHost(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)) return null;
+        if (uri.Scheme is not ("http" or "https")) return null;
+        return string.IsNullOrWhiteSpace(uri.Host) ? null : uri.Host;
+    }
+
+    public static string? NormalizeHost(string? host)
+    {
+        if (string.IsNullOrWhiteSpace(host)) return null;
+        string h = host.Trim().TrimEnd('.').ToLowerInvariant();
+        if (h.StartsWith("www.", StringComparison.Ordinal) && h.Length > 4)
+            h = h[4..];
+        return h.Length > 0 ? h : null;
+    }
+
     public static WebDarkModePolicy ParsePolicy(string? mode) => mode?.Trim() switch
     {
         "Off" => WebDarkModePolicy.Off,
@@ -41,9 +57,9 @@ public static class WebDarkModeService
 
     public static SiteDarkOverride GetSiteOverride(AppSettingsData settings, string? pageUrl)
     {
-        string? host = AdBlockEngine.ExtractHost(pageUrl);
+        string? host = ExtractHost(pageUrl);
         if (host == null) return SiteDarkOverride.Auto;
-        string? norm = AdBlockEngine.NormalizeHost(host);
+        string? norm = NormalizeHost(host);
         if (norm == null) return SiteDarkOverride.Auto;
 
         if (settings.WebDarkExcludedHosts != null &&
@@ -57,8 +73,8 @@ public static class WebDarkModeService
 
     public static void SetSiteOverride(AppSettingsData settings, string? pageUrl, SiteDarkOverride siteOverride)
     {
-        string? host = AdBlockEngine.ExtractHost(pageUrl);
-        string? norm = AdBlockEngine.NormalizeHost(host);
+        string? host = ExtractHost(pageUrl);
+        string? norm = NormalizeHost(host);
         if (norm == null) return;
 
         settings.WebDarkExcludedHosts ??= [];

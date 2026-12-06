@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
@@ -520,12 +521,12 @@ public static class CryptoService
         byte[] fileKey = header.Format == VaultFileFormat.V2 ? DeriveFileKey(masterKey, header.FileSalt) : (byte[])masterKey.Clone();
 
         int bufferSize = (int)Math.Min(header.PlainLength, header.ChunkSize);
-        byte[] plainBuffer = new byte[bufferSize];
+        byte[] plainBuffer = ArrayPool<byte>.Shared.Rent(Math.Max(1, bufferSize));
+        byte[] cipherScratch = ArrayPool<byte>.Shared.Rent(Math.Max(1, bufferSize));
         try
         {
             using var aes = new AesGcm(fileKey, TagSize);
 
-            byte[] cipherScratch = new byte[bufferSize];
             long processed = 0;
 
             for (int index = 0; index < header.ChunkCount; index++)
@@ -537,7 +538,6 @@ public static class CryptoService
                 progress?.Report(header.PlainLength == 0 ? 1.0 : (double)processed / header.PlainLength);
             }
 
-            CryptographicOperations.ZeroMemory(cipherScratch);
             output.Flush(true);
 
             if (processed != header.PlainLength)
@@ -545,7 +545,10 @@ public static class CryptoService
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(plainBuffer);
+            CryptographicOperations.ZeroMemory(cipherScratch.AsSpan(0, bufferSize));
+            CryptographicOperations.ZeroMemory(plainBuffer.AsSpan(0, bufferSize));
+            ArrayPool<byte>.Shared.Return(cipherScratch);
+            ArrayPool<byte>.Shared.Return(plainBuffer);
             CryptographicOperations.ZeroMemory(fileKey);
         }
     }
@@ -567,25 +570,28 @@ public static class CryptoService
         var memory = new MemoryStream(capacity: checked((int)header.PlainLength));
         try
         {
-            using var input = new FileStream(encryptedFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var input = new FileStream(encryptedFilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.SequentialScan);
             byte[] fileKey = header.Format == VaultFileFormat.V2 ? DeriveFileKey(masterKey, header.FileSalt) : (byte[])masterKey.Clone();
-            byte[] plainBuffer = new byte[header.ChunkSize];
+            int rentSize = Math.Max(1, (int)Math.Min(header.PlainLength, header.ChunkSize));
+            byte[] plainBuffer = ArrayPool<byte>.Shared.Rent(rentSize);
+            byte[] cipherScratch = ArrayPool<byte>.Shared.Rent(rentSize);
             try
             {
                 using var aes = new AesGcm(fileKey, TagSize);
 
-                byte[] cipherScratch = new byte[header.ChunkSize];
                 for (int index = 0; index < header.ChunkCount; index++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     int plainLen = DecryptChunkInto(input, aes, header, index, plainBuffer, cipherScratch);
                     memory.Write(plainBuffer, 0, plainLen);
                 }
-                CryptographicOperations.ZeroMemory(cipherScratch);
             }
             finally
             {
-                CryptographicOperations.ZeroMemory(plainBuffer);
+                CryptographicOperations.ZeroMemory(cipherScratch.AsSpan(0, rentSize));
+                CryptographicOperations.ZeroMemory(plainBuffer.AsSpan(0, rentSize));
+                ArrayPool<byte>.Shared.Return(cipherScratch);
+                ArrayPool<byte>.Shared.Return(plainBuffer);
                 CryptographicOperations.ZeroMemory(fileKey);
             }
 
@@ -642,15 +648,13 @@ public static class CryptoService
         if (destination.Length < expectedCipherLength || cipherScratch.Length < expectedCipherLength)
             throw new InvalidDataException("解密缓冲区过小。");
 
-        input.Position = recordOffset;
-        Span<byte> nonce = stackalloc byte[NonceSize];
-        Span<byte> tag = stackalloc byte[TagSize];
-        Span<byte> lenBytes = stackalloc byte[sizeof(int)];
-        ReadExactly(input, nonce);
-        ReadExactly(input, tag);
-        ReadExactly(input, lenBytes);
-
-        int cipherLength = BinaryPrimitives.ReadInt32LittleEndian(lenBytes);
+        if (input.Position != recordOffset)
+            input.Position = recordOffset;
+        Span<byte> recordHeader = stackalloc byte[RecordHeaderSize];
+        ReadExactly(input, recordHeader);
+        ReadOnlySpan<byte> nonce = recordHeader.Slice(0, NonceSize);
+        ReadOnlySpan<byte> tag = recordHeader.Slice(NonceSize, TagSize);
+        int cipherLength = BinaryPrimitives.ReadInt32LittleEndian(recordHeader.Slice(NonceSize + TagSize, sizeof(int)));
         if (cipherLength != expectedCipherLength)
             throw new InvalidDataException("保险箱文件块长度与头部不一致。");
 

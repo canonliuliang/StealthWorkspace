@@ -66,6 +66,61 @@ internal static class ImageExperienceAcceptance
         Require(!page.IsImageReady && page.MediaError != null && page.NavigationEnabled == (true, false), "corrupt image reports error; navigation remains available");
         await page.SelectMediaAsync(2);
         Require(page.IsImageReady && page.MediaError == null, "next valid image recovers after decode failure");
+
+        // Verify Vault Image Loop & Slideshow playback + capture visual screenshots!
+        var cfg = SettingsService.Instance.Data;
+        double prevInterval = cfg.VaultSlideshowIntervalSeconds;
+        bool prevLoop = cfg.VaultSlideshowLoop;
+        bool prevShuffle = cfg.VaultSlideshowShuffle;
+        try
+        {
+            cfg.VaultSlideshowIntervalSeconds = 1.0;
+            cfg.VaultSlideshowLoop = true;
+            cfg.VaultSlideshowShuffle = false;
+            await page.SelectMediaAsync(0);
+            for (int i = 0; i < 60 && !page.IsImageReady; i++) await Task.Delay(50);
+            page.StartSlideshow();
+            Require(page.IsSlideshowActive && page.NavigationEnabled == (true, true),
+                "slideshow starts active and enables wrap-around navigation in loop mode");
+            await Task.Delay(350);
+            await UiCapture.SaveAsync(page, "r12-slideshow-active.png");
+
+            // Wait for slideshow to advance automatically from index 0 -> index 1
+            for (int i = 0; i < 60 && page.CurrentMediaId == items[0].Id; i++) await Task.Delay(50);
+            Require(page.CurrentMediaId == items[1].Id, "slideshow auto-advanced to next image at configured interval");
+
+            // Jump to last valid item (2), verify slideshow advances past corrupt (3) and loops back to (0)!
+            await page.SelectMediaAsync(2);
+            for (int i = 0; i < 100 && page.CurrentMediaId != items[0].Id; i++) await Task.Delay(50);
+            Require(page.CurrentMediaId == items[0].Id && page.IsImageReady,
+                "slideshow skipped corrupt item and looped seamlessly back to first image");
+
+            // Capture Slideshow Settings Flyout for visual inspection
+            if (page.FindName("SlideshowSettingsBtn") is Microsoft.UI.Xaml.Controls.Button settingsBtn &&
+                settingsBtn.Flyout is Microsoft.UI.Xaml.Controls.Flyout flyout)
+            {
+                flyout.ShowAt(settingsBtn);
+                await Task.Delay(300);
+                if (page.FindName("SlideshowSettingsContent") is Microsoft.UI.Xaml.UIElement content)
+                    await UiCapture.SaveAsync(content, "r12-slideshow-flyout.png");
+                flyout.Hide();
+                await Task.Delay(150);
+            }
+
+            page.StopSlideshow();
+            Require(!page.IsSlideshowActive && page.NavigationEnabled == (false, true),
+                "stopping slideshow restores linear navigation bounds");
+            await page.SelectMediaAsync(2);
+            for (int i = 0; i < 60 && !page.IsImageReady; i++) await Task.Delay(50);
+        }
+        finally
+        {
+            page.StopSlideshow();
+            cfg.VaultSlideshowIntervalSeconds = prevInterval;
+            cfg.VaultSlideshowLoop = prevLoop;
+            cfg.VaultSlideshowShuffle = prevShuffle;
+        }
+
         page.ReturnToGallery();
         await Task.Delay(300);
         var restored = currentGallery() ?? throw new InvalidOperationException("Gallery return failed");

@@ -726,6 +726,7 @@ public partial class VaultService
             files = items.Select(item => item.StoredFileName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             journal = BeginRemoval(_isDecoyMode ? "decoy-item" : "real-item", files);
         }
+        foreach (var item in items) VaultThumbnailCache.RemoveByItemId(item.Id);
         await ExecuteRemovalAsync(journal, progress, files);
     }
 

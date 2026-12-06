@@ -90,6 +90,7 @@ public sealed partial class PlayerPage : Page
         VaultItem? item = vault.IsUnlocked && id != null ? vault.VisibleItems.FirstOrDefault(entry => entry.Id == id) : null;
         if (item == null) return;
         _returnState = request?.ReturnState;
+        _pendingStartSlideshow = request?.StartSlideshow == true;
         IEnumerable<VaultItem> items = request?.Items is { } displayed ? displayed : vault.VisibleItems.OrderByDescending(entry => entry.ImportedAt);
         _queue.AddRange(items.Where(entry => entry.MediaType == item.MediaType).DistinctBy(entry => entry.Id));
         _index = _queue.FindIndex(entry => entry.Id == item.Id);
@@ -103,7 +104,15 @@ public sealed partial class PlayerPage : Page
         PrivacyMediaGuard.AppAudioMuteChanged += OnAppAudioMuteChanged;
         VaultService.Instance.Locked += OnVaultLocked;
         VaultWork.Changed += OnVaultWorkChanged;
-        if (VaultService.Instance.IsUnlocked && CurrentItem is { } item) await LoadMediaAsync(item);
+        if (VaultService.Instance.IsUnlocked && CurrentItem is { } item)
+        {
+            await LoadMediaAsync(item);
+            if (_pendingStartSlideshow && !_cleanedUp && _showingImage && _queue.Count > 1)
+            {
+                _pendingStartSlideshow = false;
+                StartSlideshow();
+            }
+        }
         else ShowEmptyState();
     }
 
@@ -116,6 +125,8 @@ public sealed partial class PlayerPage : Page
     private void ShowEmptyState()
     {
         ++_loadVersion;
+        StopSlideshow();
+        ClearPrefetch();
         _imageLoad?.Cancel();
         ReleasePlayer();
         ReleaseImage();
@@ -129,6 +140,7 @@ public sealed partial class PlayerPage : Page
         PlayerEmptyNotice.Visibility = Visibility.Visible;
         if (PlayerElement != null) PlayerElement.Visibility = Visibility.Collapsed;
         ImageContainer.Visibility = NavigationBar.Visibility = Visibility.Collapsed;
+        SlideshowToggleBtn.Visibility = SlideshowSettingsBtn.Visibility = Visibility.Collapsed;
         ImageFitButton.Visibility = RotateButton.Visibility = DeleteButton.Visibility = DeleteDivider.Visibility = BossKeyDivider.Visibility = Visibility.Collapsed;
         SpeedButton.Visibility = StretchButton.Visibility = FullScreenButton.Visibility = Visibility.Collapsed;
         PlaybackInfoBar.IsOpen = false;
@@ -214,6 +226,7 @@ public sealed partial class PlayerPage : Page
         PlaybackInfoBar.IsOpen = false;
         if (PlayerElement != null) PlayerElement.Visibility = Visibility.Collapsed;
         bool image = item.MediaType == "Image";
+        if (!image && _slideshowActive) StopSlideshow();
         PlaybackInfoBar.Title = image ? "无法显示图片" : "无法播放";
         _showingImage = image;
         ReleaseImage();
@@ -221,7 +234,8 @@ public sealed partial class PlayerPage : Page
         // measured viewport while the old plaintext pixels are released immediately.
         ImageContainer.Visibility = image ? Visibility.Visible : Visibility.Collapsed;
         NavigationBar.Visibility = _fullScreen ? Visibility.Collapsed : Visibility.Visible;
-        NavigationHint.Text = image ? (_queue.Count > 1 ? "← / → 或 Page Up / Page Down 切换图片" : "") : item.MediaType is "Audio" or "Video" ? "← / → 跳转 5 秒　↑ / ↓ 音量" : "";
+        NavigationHint.Text = image ? (_queue.Count > 1 ? "← / → 切换图片 · 空格开始轮播 · F 全屏" : "") : item.MediaType is "Audio" or "Video" ? "← / → 跳转 5 秒　↑ / ↓ 音量" : "";
+        UpdateSlideshowUi();
         UpdateNavigation();
         SpeedButton.Visibility = item.MediaType is "Audio" or "Video" ? Visibility.Visible : Visibility.Collapsed;
         StretchButton.Visibility = item.MediaType == "Video" ? Visibility.Visible : Visibility.Collapsed;
@@ -236,6 +250,41 @@ public sealed partial class PlayerPage : Page
         {
             if (item.MediaType == "Image")
             {
+                if (TryTakePrefetchedImage(item) is { } prefetched)
+                {
+                    try
+                    {
+                        var fastSource = await VaultImageDecoder.CreateSourceAsync(prefetched.Bitmap, CancellationToken.None);
+                        if (_cleanedUp || version != _loadVersion || !VaultService.Instance.IsUnlocked)
+                        {
+                            fastSource.Dispose();
+                            return;
+                        }
+                        _imagePixelWidth = prefetched.Width;
+                        _imagePixelHeight = prefetched.Height;
+                        _originalPixelWidth = prefetched.OriginalPixelWidth;
+                        _imageLayout = _preferredImageLayout ?? (_imagePixelHeight >= _imagePixelWidth * 2.0 ? ImageLayoutMode.Width : ImageLayoutMode.Window);
+                        ImageViewer.Source = fastSource;
+                        RotateButton.IsEnabled = true;
+                        ApplyImageLayout(resetViewport: true);
+                        if (direction == 0 && XamlRoot is { } rootFast &&
+                            FocusManager.GetFocusedElement(rootFast) is not Microsoft.UI.Xaml.Controls.Primitives.ButtonBase)
+                            ImageContainer.Focus(FocusState.Programmatic);
+                        UiMotion.Reveal(ImageViewer, direction switch
+                        {
+                            < 0 => MotionCue.FromLeft,
+                            > 0 => MotionCue.FromRight,
+                            _ => MotionCue.Fade
+                        });
+                        ScheduleNextImagePrefetch();
+                        return;
+                    }
+                    catch
+                    {
+                        prefetched.Dispose();
+                    }
+                }
+
                 previewRead = new MediaPreviewReads(item.Id, CancellationToken.None);
                 var imageLoad = previewRead.Lifetime;
                 _imageLoad = imageLoad;
@@ -311,6 +360,7 @@ public sealed partial class PlayerPage : Page
                     > 0 => MotionCue.FromRight,
                     _ => MotionCue.Fade
                 });
+                ScheduleNextImagePrefetch();
                 return;
             }
 
@@ -415,8 +465,9 @@ public sealed partial class PlayerPage : Page
     private void UpdateNavigation()
     {
         PositionText.Text = _index >= 0 ? $"{_index + 1} / {_queue.Count}" : "";
-        PreviousButton.IsEnabled = !_deleting && _index > 0;
-        NextButton.IsEnabled = !_deleting && _index >= 0 && _index < _queue.Count - 1;
+        bool wrapActive = _slideshowActive && SlideshowLoopEnabled && _queue.Count > 1;
+        PreviousButton.IsEnabled = !_deleting && (wrapActive || _index > 0);
+        NextButton.IsEnabled = !_deleting && _index >= 0 && (wrapActive || _index < _queue.Count - 1);
     }
 
     private void UpdateDeleteButton() =>
@@ -438,6 +489,9 @@ public sealed partial class PlayerPage : Page
         _queue.RemoveAll(item => !available.ContainsKey(item.Id));
         for (int i = 0; i < _queue.Count; i++) _queue[i] = available[_queue[i].Id];
         _index = Math.Min(before, _queue.Count - 1);
+        ClearPrefetch();
+        if (_queue.Count < 2 && _slideshowActive) StopSlideshow();
+        UpdateSlideshowUi();
         UpdateNavigation();
         if (CurrentItem is not { } next) { ShowEmptyState(); return; }
         if (previous.Id != next.Id) { await LoadMediaAsync(next); return; }
@@ -465,6 +519,7 @@ public sealed partial class PlayerPage : Page
             using var work = VaultWork.TryBegin("删除媒体");
             if (work == null) return;
             ++_loadVersion;
+            ClearPrefetch();
             _imageLoad?.Cancel();
             ReleasePlayer();
             ReleaseImage();
@@ -497,18 +552,26 @@ public sealed partial class PlayerPage : Page
         }
     }
 
-    internal Task SelectMediaAsync(int index)
+    internal Task SelectMediaAsync(int index, int? directionOverride = null, bool fromSlideshow = false)
     {
-        if (_cleanedUp || _deleting || !VaultService.Instance.IsUnlocked || index < 0 || index >= _queue.Count || index == _index)
+        if (_cleanedUp || _deleting || !VaultService.Instance.IsUnlocked || _queue.Count == 0)
             return Task.CompletedTask;
-        int direction = Math.Sign(index - _index);
+        if (_slideshowActive && SlideshowLoopEnabled && _queue.Count > 1)
+        {
+            if (index < 0) index = _queue.Count - 1;
+            else if (index >= _queue.Count) index = 0;
+        }
+        if (index < 0 || index >= _queue.Count || index == _index)
+            return Task.CompletedTask;
+        int direction = directionOverride ?? Math.Sign(index - _index);
         _index = index;
+        if (_slideshowActive) ResetSlideshowCountdown();
         if (!_visualsStarted) return Task.CompletedTask;
         return LoadMediaAsync(_queue[index], direction);
     }
 
-    private async void Previous_Click(object sender, RoutedEventArgs e) => await SelectMediaAsync(_index - 1);
-    private async void Next_Click(object sender, RoutedEventArgs e) => await SelectMediaAsync(_index + 1);
+    private async void Previous_Click(object sender, RoutedEventArgs e) => await SelectMediaAsync(_index - 1, directionOverride: -1);
+    private async void Next_Click(object sender, RoutedEventArgs e) => await SelectMediaAsync(_index + 1, directionOverride: 1);
 
     private bool CanUseControls => !_cleanedUp && !_deleting && VaultService.Instance.IsUnlocked && MainWindow.Current?.IsPrivacyCoverVisible != true;
 
@@ -584,6 +647,7 @@ public sealed partial class PlayerPage : Page
         PlayerTopBar.Visibility = _fullScreen || CurrentItem == null ? Visibility.Collapsed : Visibility.Visible;
         NavigationBar.Visibility = _fullScreen || CurrentItem == null ? Visibility.Collapsed : Visibility.Visible;
         ExitFullScreenButton.Visibility = _fullScreen ? Visibility.Visible : Visibility.Collapsed;
+        UpdateSlideshowUi();
         if (_fullScreen && IsImageReady) ImageContainer.Focus(FocusState.Programmatic);
         else if (_fullScreen) PlayerElement?.Focus(FocusState.Programmatic);
     }
@@ -714,6 +778,11 @@ public sealed partial class PlayerPage : Page
             else BackBtn_Click(sender, new RoutedEventArgs());
             e.Handled = true;
         }
+        else if (e.Key == VirtualKey.Space && _showingImage && _queue.Count > 1)
+        {
+            ToggleSlideshow();
+            e.Handled = true;
+        }
         else if (e.Key == VirtualKey.Space && _mediaPlayer != null)
         {
             try
@@ -750,6 +819,8 @@ public sealed partial class PlayerPage : Page
         if (_cleanedUp) return;
         _cleanedUp = true;
         _loadVersion++;
+        StopSlideshow();
+        ClearPrefetch();
         _queue.Clear();
         _index = -1;
         _returnState = null;

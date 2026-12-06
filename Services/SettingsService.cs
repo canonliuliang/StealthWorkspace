@@ -69,7 +69,6 @@ public class AppSettingsData
     {
         var copy = (AppSettingsData)MemberwiseClone();
         copy.Bookmarks = bookmarks;
-        copy.AdBlockAllowlistHosts = AdBlockAllowlistHosts != null ? [.. AdBlockAllowlistHosts] : [];
         copy.WebDarkExcludedHosts = WebDarkExcludedHosts != null ? [.. WebDarkExcludedHosts] : [];
         copy.WebDarkForcedHosts = WebDarkForcedHosts != null ? [.. WebDarkForcedHosts] : [];
         return copy;
@@ -86,18 +85,11 @@ public class AppSettingsData
     // App Updates
     public bool AutoCheckUpdates { get; set; } = true;
 
-    // Epic Ad Blocker
-    public bool AdBlockEnabled { get; set; } = true;
-    public string AdBlockLevel { get; set; } = "Standard"; // Off, Standard, Aggressive
-    public bool AdBlockCosmeticEnabled { get; set; } = true;
-    public bool AdBlockAnnoyancesEnabled { get; set; } = true;
-    public bool AdBlockCleanTrackingUrls { get; set; } = true;
-    public List<string> AdBlockAllowlistHosts { get; set; } = [];
-    public string AdBlockCustomRules { get; set; } = string.Empty;
-    public long TotalAdsBlocked { get; set; }
-    public long TotalTrackersBlocked { get; set; }
-    public long TotalCosmeticHidden { get; set; }
-    public long TotalBytesSavedEstimate { get; set; }
+    // Vault Image Slideshow
+    public double VaultSlideshowIntervalSeconds { get; set; } = 4.0; // 1..120
+    public bool VaultSlideshowLoop { get; set; } = true;
+    public bool VaultSlideshowShuffle { get; set; } = false;
+    public bool VaultSlideshowShowProgress { get; set; } = true;
 
     // Web Force Dark Mode
     public string WebDarkMode { get; set; } = "FollowAppDark"; // Off, FollowAppDark, Always
@@ -552,18 +544,9 @@ public partial class SettingsService
         d.BossKeyAction = Math.Clamp(d.BossKeyAction, 0, 2);
         d.CamouflageIndex = Math.Clamp(d.CamouflageIndex, 0, 3);
 
-        // Normalize AdBlock, Force Dark Mode & Reader Mode settings
-        d.AdBlockLevel = d.AdBlockLevel switch
-        {
-            "Off" or "Standard" or "Aggressive" => d.AdBlockLevel,
-            _ => "Standard"
-        };
-        d.AdBlockAllowlistHosts = NormalizeHostList(d.AdBlockAllowlistHosts);
-        d.AdBlockCustomRules ??= string.Empty;
-        if (d.TotalAdsBlocked < 0) d.TotalAdsBlocked = 0;
-        if (d.TotalTrackersBlocked < 0) d.TotalTrackersBlocked = 0;
-        if (d.TotalCosmeticHidden < 0) d.TotalCosmeticHidden = 0;
-        if (d.TotalBytesSavedEstimate < 0) d.TotalBytesSavedEstimate = 0;
+        // Normalize Vault Slideshow, Force Dark Mode & Reader Mode settings
+        if (!double.IsFinite(d.VaultSlideshowIntervalSeconds)) d.VaultSlideshowIntervalSeconds = 4.0;
+        d.VaultSlideshowIntervalSeconds = Math.Clamp(Math.Round(d.VaultSlideshowIntervalSeconds, 1), 1.0, 120.0);
 
         d.WebDarkMode = d.WebDarkMode switch
         {
@@ -603,7 +586,7 @@ public partial class SettingsService
         var clean = new List<string>(hosts.Count);
         foreach (string h in hosts)
         {
-            string? norm = BrowserAdBlock.AdBlockEngine.NormalizeHost(h);
+            string? norm = BrowserDarkMode.WebDarkModeService.NormalizeHost(h);
             if (norm != null && seen.Add(norm)) clean.Add(norm);
         }
         return clean;

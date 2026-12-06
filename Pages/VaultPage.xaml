@@ -85,6 +85,7 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <ComboBox x:Name="MediaFilter" SelectedIndex="0" SelectionChanged="MediaFilter_SelectionChanged"
                           AutomationProperties.Name="媒体类型" HorizontalAlignment="Left" MinWidth="112">
@@ -106,8 +107,15 @@
                           SelectionChanged="MediaFilter_SelectionChanged" AutomationProperties.Name="文件夹排序">
                     <ComboBoxItem Content="名称"/><ComboBoxItem Content="修改时间"/><ComboBoxItem Content="类型"/><ComboBoxItem Content="大小"/>
                 </ComboBox>
-                <ToggleButton x:Name="BatchMode" Grid.Column="2" Content="多选" Click="BatchMode_Click" AutomationProperties.Name="多选管理" />
-                <DropDownButton x:Name="LibraryActions" Grid.Column="3" Content="更多">
+                <Button x:Name="SlideshowStartButton" Grid.Column="2" Click="StartImageSlideshow_Click" Visibility="Collapsed"
+                        AutomationProperties.Name="循环轮播当前图片" ToolTipService.ToolTip="自动循环轮播当前列表中的加密图片">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE786;" FontSize="14" />
+                        <TextBlock Text="轮播" />
+                    </StackPanel>
+                </Button>
+                <ToggleButton x:Name="BatchMode" Grid.Column="3" Content="多选" Click="BatchMode_Click" AutomationProperties.Name="多选管理" />
+                <DropDownButton x:Name="LibraryActions" Grid.Column="4" Content="更多">
                     <DropDownButton.Flyout>
                         <MenuFlyout>
                             <MenuFlyoutItem x:Name="PlayButton" Text="打开选中媒体" Icon="Play" Click="PlaySelected_Click" />

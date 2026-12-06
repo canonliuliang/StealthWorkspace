@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
@@ -31,6 +32,7 @@ public sealed class VaultMediaStream : Stream
     private readonly ChunkSlot[] _slots = [new(), new(), new(), new()];
     private long _clock;
     private byte[]? _cipherScratch;
+    private int _chunkBufferLength;
     private long _position;
     private bool _disposed;
 
@@ -183,11 +185,15 @@ public sealed class VaultMediaStream : Stream
             if (candidate.LastUse < slot.LastUse) slot = candidate;
         }
         slot.Index = -1;
-        slot.Buffer ??= new byte[(int)Math.Min(_header.ChunkSize, _header.PlainLength)];
-        CryptographicOperations.ZeroMemory(slot.Buffer);
-        _cipherScratch ??= new byte[slot.Buffer.Length];
+        int needed = Math.Max(1, (int)Math.Min(_header.ChunkSize, _header.PlainLength));
+        _chunkBufferLength = needed;
+        if (slot.Buffer == null)
+            slot.Buffer = ArrayPool<byte>.Shared.Rent(needed);
+        else
+            CryptographicOperations.ZeroMemory(slot.Buffer.AsSpan(0, needed));
+        _cipherScratch ??= ArrayPool<byte>.Shared.Rent(needed);
         try { CryptoService.DecryptChunkInto(_file, _aes, _header, index, slot.Buffer, _cipherScratch); }
-        catch { CryptographicOperations.ZeroMemory(slot.Buffer); throw; }
+        catch { CryptographicOperations.ZeroMemory(slot.Buffer.AsSpan(0, needed)); throw; }
         slot.Index = index;
         slot.LastUse = ++_clock;
         return slot.Buffer;
@@ -210,12 +216,21 @@ public sealed class VaultMediaStream : Stream
 
             if (disposing)
             {
+                int clearLen = _chunkBufferLength;
                 foreach (var slot in _slots)
-                    if (slot.Buffer != null) { CryptographicOperations.ZeroMemory(slot.Buffer); slot.Buffer = null; }
+                {
+                    if (slot.Buffer != null)
+                    {
+                        CryptographicOperations.ZeroMemory(clearLen > 0 ? slot.Buffer.AsSpan(0, Math.Min(clearLen, slot.Buffer.Length)) : slot.Buffer);
+                        ArrayPool<byte>.Shared.Return(slot.Buffer);
+                        slot.Buffer = null;
+                    }
+                }
 
                 if (_cipherScratch != null)
                 {
-                    CryptographicOperations.ZeroMemory(_cipherScratch);
+                    CryptographicOperations.ZeroMemory(clearLen > 0 ? _cipherScratch.AsSpan(0, Math.Min(clearLen, _cipherScratch.Length)) : _cipherScratch);
+                    ArrayPool<byte>.Shared.Return(_cipherScratch);
                     _cipherScratch = null;
                 }
 

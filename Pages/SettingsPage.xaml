@@ -402,38 +402,17 @@
           </Border>
         </StackPanel>
       </Expander>
-      <!-- GROUP 4.5: 广告拦截、暗色适配与阅读模式 -->
-      <Expander x:Name="WebEnhancementSection" IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="广告拦截与阅读增强">
+      <!-- GROUP 4.5: 网页暗色适配与阅读模式 -->
+      <Expander x:Name="WebEnhancementSection" IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="网页暗色适配与阅读模式">
         <Expander.Header>
           <StackPanel Orientation="Horizontal" Spacing="8">
-            <FontIcon Glyph="&#xEA18;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
-            <TextBlock Text="广告拦截、暗色适配与阅读模式" Style="{StaticResource StealthSectionTitleStyle}" />
+            <FontIcon Glyph="&#xE736;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+            <TextBlock Text="网页暗色适配与阅读模式" Style="{StaticResource StealthSectionTitleStyle}" />
           </StackPanel>
         </Expander.Header>
         <StackPanel Spacing="0">
-          <!-- Card 1: Epic Ad Blocker -->
+          <!-- Card 1: Smart Web Force Dark Mode -->
           <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="4,8,4,14">
-            <StackPanel Spacing="10">
-              <Grid ColumnSpacing="16">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                <StackPanel Spacing="3">
-                  <TextBlock Text="史诗级多引擎广告与追踪拦截" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
-                  <TextBlock x:Name="SettingsAdBlockStatsText" Text="内置 650+ 中英文广告追踪规则，支持网络拦截、反屏蔽绕过、页面元素净化与跟踪参数清理。" Style="{StaticResource StealthCaptionStyle}" />
-                </StackPanel>
-                <ToggleSwitch x:Name="SettingsAdBlockToggle" Grid.Column="1" Toggled="WebEnhancement_Changed" OnContent="开启" OffContent="关闭" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="开启史诗级广告拦截" />
-              </Grid>
-              <ComboBox x:Name="SettingsAdBlockLevelCombo" Header="拦截强度" MaxWidth="480" HorizontalAlignment="Stretch" SelectionChanged="WebEnhancement_Changed">
-                <ComboBoxItem Content="标准拦截（推荐 · 拦截广告、弹窗、挖矿与主流追踪，不破坏登录与播放）" />
-                <ComboBoxItem Content="强力史诗拦截（全面拦截遥测、信息流推广卡片与第三方追踪器）" />
-              </ComboBox>
-              <CheckBox x:Name="SettingsAdBlockCosmeticCheck" Content="净化页面广告占位与推广卡片" Checked="WebEnhancement_Changed" Unchecked="WebEnhancement_Changed" FontSize="13" />
-              <CheckBox x:Name="SettingsAdBlockAnnoyanceCheck" Content="屏蔽 Cookie 弹窗、浮层推广并自动恢复滚动" Checked="WebEnhancement_Changed" Unchecked="WebEnhancement_Changed" FontSize="13" />
-              <CheckBox x:Name="SettingsAdBlockCleanUrlCheck" Content="打开网页时自动净化跟踪参数（utm / fbclid / gclid / spm 等）" Checked="WebEnhancement_Changed" Unchecked="WebEnhancement_Changed" FontSize="13" />
-              <Button Content="管理自定义规则、白名单与拦截统计…" Click="OpenAdBlockRules_Click" HorizontalAlignment="Left" />
-            </StackPanel>
-          </Border>
-          <!-- Card 2: Smart Web Force Dark Mode -->
-          <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="4,14">
             <StackPanel Spacing="10">
               <StackPanel Spacing="3">
                 <TextBlock Text="网页强力暗色适配" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />

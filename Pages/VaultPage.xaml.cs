@@ -29,7 +29,7 @@ public sealed partial class VaultPage : Page
     private CancellationTokenSource? _importLifetime;
     private readonly List<(string Path, string Reason)> _failedImports = new();
     private CancellationTokenSource? _thumbnailLifetime;
-    private readonly SemaphoreSlim _thumbnailSlots = new(2, 2);
+    private readonly SemaphoreSlim _thumbnailSlots = new(Math.Clamp(Environment.ProcessorCount / 2, 3, 6), Math.Clamp(Environment.ProcessorCount / 2, 3, 6));
     private readonly Dictionary<Image, (VaultItem Item, CancellationTokenSource Token, TaskCompletionSource Done)> _thumbnailLoads = new();
     private readonly HashSet<Image> _thumbnailImages = new();
     private VaultViewState? _restoreState;
@@ -233,7 +233,7 @@ public sealed partial class VaultPage : Page
                     if (SmokeTest.Enabled) SmokeTest.Report("video preview: decoding visible card");
                     (preview, duration) = await VaultVideoPreview.DecodeAsync(item, token);
                 }
-                else preview = (await VaultImageDecoder.DecodeAsync(item, 400, token)).Source;
+                else preview = await VaultImageDecoder.DecodeThumbnailAsync(item, 400, token);
                 if (!token.IsCancellationRequested && _loaded && ReferenceEquals(Frame?.Content, this) &&
                     ReferenceEquals(image.Tag, item) && VaultService.Instance.IsUnlocked)
                 {
@@ -295,6 +295,30 @@ public sealed partial class VaultPage : Page
         SwitchCollection(null);
     }
 
+    private void UpdateSlideshowButtonVisibility()
+    {
+        if (SlideshowStartButton == null) return;
+        int imageCount = 0;
+        foreach (var item in DisplayedItems)
+        {
+            if (item.MediaType == "Image" && ++imageCount >= 2) break;
+        }
+        SlideshowStartButton.Visibility = imageCount >= 2 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void StartImageSlideshow_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_loaded || !VaultService.Instance.IsUnlocked) return;
+        VaultItem? selected = InExplorer
+            ? (ExplorerGrid.SelectedItem as MediaEntry)?.File
+            : MediaGridView.SelectedItem as VaultItem;
+        VaultItem? startItem = selected is { MediaType: "Image" }
+            ? selected
+            : DisplayedItems.FirstOrDefault(i => i.MediaType == "Image");
+        if (startItem == null) return;
+        MainWindow.Current?.NavigateToPlayer(startItem, startSlideshow: true);
+    }
+
     private void UpdateUIState(bool animate = true)
     {
         int totalCount = VaultService.Instance.VisibleItems.Count;
@@ -341,6 +365,7 @@ public sealed partial class VaultPage : Page
             EmptyDescriptionText.Text = "选择「查看全部媒体」可浏览当前空间中的文件。";
         }
         UpdateCollectionCommands();
+        UpdateSlideshowButtonVisibility();
         EmptyImportButton.Visibility = totalCount == 0 && _collectionName == null && _batchId == null
             ? Visibility.Visible : Visibility.Collapsed;
         if (InExplorer)

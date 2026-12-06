@@ -106,9 +106,7 @@ html[data-stealth-dark="on"]:where(:not([data-stealth-reader="on"]):not(:has(#st
 html[data-stealth-dark="on"] [data-stealth-bgimg="1"] img,
 html[data-stealth-dark="on"] [data-stealth-bgimg="1"] video,
 html[data-stealth-dark="on"] [data-stealth-bgimg="1"] canvas,
-html[data-stealth-dark="on"] svg img,
-html[data-stealth-dark="on"] #stealth-ab-picker-overlay-7c21,
-html[data-stealth-dark="on"] #stealth-ab-picker-banner-7c21 {
+html[data-stealth-dark="on"] svg img {
   filter: none !important;
 }
 }`;
@@ -145,19 +143,22 @@ html[data-stealth-dark="on"] #stealth-ab-picker-banner-7c21 {
         if (currentState !== 'on' || !document.body) return;
         try {
             const nodes = document.body.querySelectorAll('[style*="background"], .avatar, .thumb, .thumbnail, .poster, .cover, .photo, .banner-img');
+            const toTag = [];
             let count = 0;
+            const maxW = window.innerWidth * 0.92;
             for (const el of nodes) {
-                if (++count > 220) break;
+                if (++count > 160) break;
                 if (el.hasAttribute('data-stealth-bgimg')) continue;
                 const bg = getComputedStyle(el).backgroundImage;
                 if (!bg || bg === 'none' || !bg.includes('url(')) continue;
-                // Only counter-invert pure visual/photo blocks without dense article text
-                const textLen = (el.innerText || '').trim().length;
+                const textLen = (el.textContent || '').trim().length;
+                if (textLen > 24) continue;
                 const rect = el.getBoundingClientRect();
-                if (textLen <= 24 && rect.width >= 24 && rect.height >= 24 && rect.width <= window.innerWidth * 0.92) {
-                    el.setAttribute('data-stealth-bgimg', '1');
+                if (rect.width >= 24 && rect.height >= 24 && rect.width <= maxW) {
+                    toTag.push(el);
                 }
             }
+            for (const el of toTag) el.setAttribute('data-stealth-bgimg', '1');
         } catch { }
     }
 
@@ -197,7 +198,11 @@ html[data-stealth-dark="on"] #stealth-ab-picker-banner-7c21 {
         applyStyle(buildCss(currentCfg));
         root.setAttribute('data-stealth-dark', 'on');
         if (bgScanTimer) clearTimeout(bgScanTimer);
-        bgScanTimer = setTimeout(tagPhotoBackgrounds, 120);
+        if (typeof requestIdleCallback === 'function') {
+            bgScanTimer = setTimeout(() => requestIdleCallback(tagPhotoBackgrounds, { timeout: 350 }), 80);
+        } else {
+            bgScanTimer = setTimeout(tagPhotoBackgrounds, 120);
+        }
         return currentState;
     }
 

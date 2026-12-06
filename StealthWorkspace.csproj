@@ -31,7 +31,6 @@
   <ItemGroup>
     <EmbeddedResource Include="Assets\BrowserImageViewer.js" />
     <EmbeddedResource Include="Assets\BrowserResource*.js" />
-    <EmbeddedResource Include="Assets\BrowserAdBlock.js" />
     <EmbeddedResource Include="Assets\BrowserReaderMode.js" />
     <EmbeddedResource Include="Assets\BrowserForceDark.js" />
     <EmbeddedResource Include="THIRD-PARTY-NOTICES.md" LogicalName="StealthWorkspace.About.Notices" />

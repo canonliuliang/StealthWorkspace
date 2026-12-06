@@ -143,46 +143,9 @@
 
                                         <!-- Panel Contents -->
                                         <Grid x:Name="PrivacyPanels" Grid.Row="2" MinHeight="280" MaxHeight="360">
-                                            <!-- Panel 1: Epic Ad Blocker & Hardware/Sensor Firewall -->
+                                            <!-- Panel 1: Hardware/Sensor Firewall -->
                                             <ScrollViewer x:Name="PanelFirewall" Padding="14,12" Visibility="Visible" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                                 <StackPanel Spacing="10">
-                                                    <Border x:Name="AdBlockHubCard" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="10" Padding="12,10">
-                                                        <StackPanel Spacing="8">
-                                                            <Grid ColumnSpacing="8">
-                                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                                                <StackPanel Spacing="1" VerticalAlignment="Center">
-                                                                    <TextBlock Text="史诗级广告拦截" FontWeight="SemiBold" FontSize="13.5" />
-                                                                    <TextBlock x:Name="AdBlockHubSummaryText" Text="多引擎零延迟拦截广告与追踪" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                                                                </StackPanel>
-                                                                <Border Grid.Column="1" Background="{ThemeResource StealthBrandSubtleBrush}" CornerRadius="5" Padding="6,2" VerticalAlignment="Center">
-                                                                    <TextBlock x:Name="AdBlockHubBadgeText" Text="已拦截 0" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}" />
-                                                                </Border>
-                                                                <ToggleSwitch x:Name="SiteAdBlockToggle" Grid.Column="2" Toggled="SiteAdBlockToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="44" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="在当前站点启用广告拦截" ToolTipService.ToolTip="关闭可在当前站点暂停拦截" />
-                                                            </Grid>
-                                                            <Grid ColumnSpacing="6">
-                                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                                                <ComboBox x:Name="AdBlockLevelCombo" HorizontalAlignment="Stretch" SelectionChanged="AdBlockLevelCombo_SelectionChanged" AutomationProperties.Name="广告拦截强度">
-                                                                    <ComboBoxItem Content="标准拦截（推荐）" />
-                                                                    <ComboBoxItem Content="强力史诗拦截" />
-                                                                    <ComboBoxItem Content="已关闭" />
-                                                                </ComboBox>
-                                                                <Button x:Name="AdBlockPickerBtn" Grid.Column="1" Click="AdBlockPickerBtn_Click" Padding="8,5" ToolTipService.ToolTip="在网页上点选并永久屏蔽任意广告或浮层" AutomationProperties.Name="手动屏蔽元素">
-                                                                    <FontIcon Glyph="&#xEF3C;" FontSize="13" />
-                                                                </Button>
-                                                                <Button x:Name="AdBlockRulesBtn" Grid.Column="2" Content="规则…" Click="AdBlockRulesBtn_Click" Padding="9,5" FontSize="12" AutomationProperties.Name="自定义广告拦截规则与统计" />
-                                                            </Grid>
-                                                            <Border x:Name="AdBlockReloadHintBar" Visibility="Collapsed" Background="{ThemeResource StealthBrandSubtleBrush}" CornerRadius="6" Padding="8,5">
-                                                                <Grid ColumnSpacing="8">
-                                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                                                    <TextBlock Text="规则已调整，刷新页面以完整应用" FontSize="11.5" Foreground="{ThemeResource StealthBrandBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                                                    <Button Grid.Column="1" Content="刷新" Click="AdBlockReloadSite_Click" Padding="8,2" FontSize="11.5" CornerRadius="5" />
-                                                                </Grid>
-                                                            </Border>
-                                                            <Expander Header="本页拦截明细" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="8,4">
-                                                                <StackPanel x:Name="AdBlockBlockedDomainsList" Spacing="4" />
-                                                            </Expander>
-                                                        </StackPanel>
-                                                    </Border>
                                                     <StackPanel Spacing="6">
                                                         <ComboBox x:Name="PermissionScope" AutomationProperties.Name="权限适用范围" HorizontalAlignment="Stretch"
                                                                   SelectionChanged="PermissionScope_SelectionChanged">
@@ -588,7 +551,6 @@
                                             <TextBlock Text="网页暗色适配" /><TextBlock Grid.Column="1" Text="Ctrl+Shift+D" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                         </Grid>
                                     </Button>
-                                    <Button x:Name="ElementPickerMenuButton" Content="手动屏蔽页面元素" Click="MenuElementPicker_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Style="{ThemeResource SubtleButtonStyle}" />
                                     <Button x:Name="PageImagesBtn" Content="查看网页图片" Click="PageImages_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Style="{ThemeResource SubtleButtonStyle}" />
                                     <Button x:Name="PageVideosBtn" Content="下载网页视频" Click="PageVideos_Click" ToolTipService.ToolTip="选择本页的视频文件并加密保存到媒体库。" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Style="{ThemeResource SubtleButtonStyle}" />
                                     <Button x:Name="CopyCleanLinkBtn" Content="复制净化链接" Click="CopyCleanLink_Click" AutomationProperties.HelpText="仅移除已知跟踪参数，保留网页地址和其他参数" ToolTipService.ToolTip="仅移除已知跟踪参数，保留其他参数" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Style="{ThemeResource SubtleButtonStyle}" />

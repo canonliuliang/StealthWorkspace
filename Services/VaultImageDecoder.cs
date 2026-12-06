@@ -71,6 +71,50 @@ internal static class VaultImageDecoder
         }
     }, token);
 
+    internal static async Task<SoftwareBitmapSource> DecodeThumbnailAsync(VaultItem item, uint maxEdge, CancellationToken token)
+    {
+        if (await VaultThumbnailCache.TryCreateSourceAsync(item, token) is { } cached)
+            return cached;
+
+        using var opened = await OpenAsync(item, token);
+        SoftwareBitmap bitmap = await DecodeToSoftwareBitmapAsync(opened, maxEdge, token, 16 * 1024 * 1024, fastThumbnail: true);
+        VaultThumbnailCache.StoreFromSoftwareBitmap(item, bitmap);
+        return await CreateSourceAsync(bitmap, token);
+    }
+
+    internal static async Task<SoftwareBitmap> DecodeToSoftwareBitmapAsync(OpenedImage opened, uint maxEdge, CancellationToken token,
+        ulong maxPixels = 16 * 1024 * 1024, bool fastThumbnail = false)
+    {
+        if (opened.Skia is { } skia)
+        {
+            return await Task.Run(() =>
+            {
+                token.ThrowIfCancellationRequested();
+                return skia.DecodeFrameToSoftwareBitmap(0, maxEdge, maxPixels, BitmapAlphaMode.Premultiplied);
+            }, token);
+        }
+        return await DecodeToSoftwareBitmapAsync(opened.Decoder!, maxEdge, token, maxPixels, fastThumbnail);
+    }
+
+    internal static Task<SoftwareBitmap> DecodeToSoftwareBitmapAsync(BitmapDecoder decoder, uint maxEdge, CancellationToken token,
+        ulong maxPixels = 16 * 1024 * 1024, bool fastThumbnail = false) => Task.Run(async () =>
+    {
+        var size = GetDecodeSize(decoder.PixelWidth, decoder.PixelHeight, maxEdge, maxPixels);
+        bool isThumb = fastThumbnail || maxEdge <= 480;
+        var transform = new BitmapTransform
+        {
+            ScaledWidth = size.Width,
+            ScaledHeight = size.Height,
+            InterpolationMode = isThumb ? BitmapInterpolationMode.Linear : BitmapInterpolationMode.Fant
+        };
+        return await decoder.GetSoftwareBitmapAsync(
+            BitmapPixelFormat.Bgra8,
+            BitmapAlphaMode.Premultiplied,
+            transform,
+            ExifOrientationMode.RespectExifOrientation,
+            isThumb ? ColorManagementMode.DoNotColorManage : ColorManagementMode.ColorManageToSRgb).AsTask(token).ConfigureAwait(false);
+    }, token);
+
     internal static async Task<DecodedImage> DecodeAsync(VaultItem item, uint maxEdge, CancellationToken cancellationToken,
         ulong maxPixels = 16 * 1024 * 1024)
     {
@@ -81,29 +125,15 @@ internal static class VaultImageDecoder
     internal static async Task<DecodedImage> DecodeAsync(OpenedImage opened, uint maxEdge, CancellationToken token,
         ulong maxPixels = 16 * 1024 * 1024)
     {
-        if (opened.Skia is { } skia)
-        {
-            SoftwareBitmap bitmap = await Task.Run(() =>
-            {
-                token.ThrowIfCancellationRequested();
-                return skia.DecodeFrameToSoftwareBitmap(0, maxEdge, maxPixels, BitmapAlphaMode.Premultiplied);
-            }, token);
-            int width = bitmap.PixelWidth, height = bitmap.PixelHeight;
-            return new(await CreateSourceAsync(bitmap, token), width, height);
-        }
-        return await DecodeAsync(opened.Decoder!, maxEdge, token, maxPixels);
+        SoftwareBitmap bitmap = await DecodeToSoftwareBitmapAsync(opened, maxEdge, token, maxPixels, fastThumbnail: maxEdge <= 480);
+        int width = bitmap.PixelWidth, height = bitmap.PixelHeight;
+        return new(await CreateSourceAsync(bitmap, token), width, height);
     }
 
     internal static async Task<DecodedImage> DecodeAsync(BitmapDecoder decoder, uint maxEdge, CancellationToken token,
         ulong maxPixels = 16 * 1024 * 1024)
     {
-        SoftwareBitmap bitmap = await Task.Run(async () =>
-        {
-            var size = GetDecodeSize(decoder.PixelWidth, decoder.PixelHeight, maxEdge, maxPixels);
-            var transform = new BitmapTransform { ScaledWidth = size.Width, ScaledHeight = size.Height, InterpolationMode = BitmapInterpolationMode.Fant };
-            return await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
-                transform, ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb).AsTask(token).ConfigureAwait(false);
-        }, token);
+        SoftwareBitmap bitmap = await DecodeToSoftwareBitmapAsync(decoder, maxEdge, token, maxPixels, fastThumbnail: maxEdge <= 480);
         int width = bitmap.PixelWidth, height = bitmap.PixelHeight;
         return new(await CreateSourceAsync(bitmap, token), width, height);
     }
