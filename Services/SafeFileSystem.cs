@@ -8,6 +8,38 @@ namespace StealthWorkspace.Services;
 /// <summary>Allow known in-place file providers and reject redirections or unrecognized tags.</summary>
 internal static class SafeFileSystem
 {
+    internal static byte[] ReadBoundedFile(string path, int limit)
+    {
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        long length = file.Length;
+        if (length > limit) throw new InvalidDataException("数据文件超过允许大小，已保留原件。");
+        var bytes = new byte[(int)length];
+        file.ReadExactly(bytes);
+        return bytes;
+    }
+
+    // Publish a fresh inode. A stale staging name or an existing hard link must
+    // never cause a write through to another file when a transaction is retried.
+    internal static void WriteWorkspaceFileAtomically(string path, byte[] bytes)
+    {
+        using var parent = new PinnedParent(path, workspace: true);
+        string temp = Path.Combine(Path.GetDirectoryName(path)!, Guid.NewGuid().ToString("N") + ".part");
+        bool created = false;
+        try
+        {
+            using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                created = true;
+                parent.Validate(file.SafeFileHandle);
+                file.Write(bytes);
+                file.Flush(true);
+            }
+            File.Move(temp, path, overwrite: true);
+            created = false;
+        }
+        finally { if (created) File.Delete(temp); }
+    }
+
     /// <summary>Resolve existing ancestors through handles, including short names and DOS drive aliases.</summary>
     internal static string ResolvePath(string path)
     {

@@ -24,7 +24,8 @@ public static class Program
             Environment.ExitCode = updaterExitCode;
             return;
         }
-        if (args.Contains(SmokeTest.PackageStartupArgument, StringComparer.OrdinalIgnoreCase) &&
+        SmokeTest.CheckPackageAbout = args.Contains(SmokeTest.PackageAboutArgument, StringComparer.OrdinalIgnoreCase);
+        if ((SmokeTest.CheckPackageAbout || args.Contains(SmokeTest.PackageStartupArgument, StringComparer.OrdinalIgnoreCase)) &&
             (args.Length != 1 || !SmokeTest.BeginPackageStartup()))
         {
             Environment.ExitCode = 2;

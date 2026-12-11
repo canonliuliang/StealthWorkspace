@@ -59,7 +59,7 @@ internal static class BookmarkHtmlSelfTest
         string output = Path.Combine(root, "bookmarks-export.html");
         string vaultRoot = Path.Combine(root, "bookmark-export-vault");
         var vault = new VaultService(vaultRoot);
-        await vault.InitializeVaultAsync("Export#123", "DecoyExport#123");
+        await vault.InitializeVaultAsync("Fixture-Export#123", "DecoyExport#123");
         int written = await vault.ExportBookmarksAsync(output, first.Items, default);
         var second = await BookmarkHtml.ReadAsync(output, default);
         string data = await File.ReadAllTextAsync(output);
@@ -82,7 +82,7 @@ internal static class BookmarkHtmlSelfTest
             "Bookmark HTML exports legacy entries with unknown creation dates", "");
         string previous = await File.ReadAllTextAsync(output);
         bool isolated = true;
-        foreach (string? unlock in new string?[] { null, "Export#123", "DecoyExport#123" })
+        foreach (string? unlock in new string?[] { null, "Fixture-Export#123", "DecoyExport#123" })
         {
             var switched = new ChangeAfterLastRow(new BookmarkItem { Title = "Do not commit", Url = "https://fixture.invalid/new" }, () =>
             {
@@ -93,7 +93,7 @@ internal static class BookmarkHtmlSelfTest
             catch (OperationCanceledException) { }
             isolated &= await File.ReadAllTextAsync(output) == previous && !Directory.EnumerateFiles(root, ".stealth-bookmarks-*.tmp").Any();
             vault.Lock();
-            if (!vault.ApplyUnlock(vault.VerifyPassword("Export#123"))) throw new InvalidOperationException("Could not restore test session");
+            if (!vault.ApplyUnlock(vault.VerifyPassword("Fixture-Export#123"))) throw new InvalidOperationException("Could not restore test session");
         }
         report(isolated, "Lock, same-space re-unlock and decoy switch before bookmark export commit preserve the old file", "");
         string internalTarget = Path.Combine(vaultRoot, "private.html");

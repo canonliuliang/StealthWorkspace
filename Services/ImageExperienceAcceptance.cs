@@ -142,7 +142,7 @@ internal static class ImageExperienceAcceptance
         await pending;
         await Task.Delay(200);
         Require(!page.IsImageReady && page.CurrentMediaId == null, "lock during image load clears private content");
-        using var unlock = await VaultService.Instance.VerifyPasswordAsync("SmokeTest#123");
+        using var unlock = await VaultService.Instance.VerifyPasswordAsync("Fixture-SmokeTest#123");
         Require(VaultService.Instance.ApplyUnlock(unlock), "isolated vault unlocked again");
         openFromSidebar();
         Require(current() is { CurrentMediaId: null, IsImageReady: false, HasPlaybackElement: false }, "a new unlock session opens an empty player without a native playback control");
@@ -154,7 +154,7 @@ internal static class ImageExperienceAcceptance
             for (int i = 0; i < 24; i++)
             {
                 MainWindow.Current!.LockWorkspace();
-                using var verified = await VaultService.Instance.VerifyPasswordAsync("SmokeTest#123");
+                using var verified = await VaultService.Instance.VerifyPasswordAsync("Fixture-SmokeTest#123");
                 if (!VaultService.Instance.ApplyUnlock(verified)) throw new InvalidOperationException("Stress fixture could not unlock");
                 MainWindow.Current!.OnUnlocked();
                 openFromSidebar();

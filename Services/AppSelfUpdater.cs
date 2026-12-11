@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -19,6 +20,12 @@ internal static class AppSelfUpdater
 {
     internal const string ApplyUpdateArg = "--apply-update";
     internal const string PostUpdateCleanupArg = "--post-update-cleanup";
+
+    internal static bool RunningElevated()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+    }
 
     private static readonly string[] ProtectedDirectoryNames =
     [
@@ -39,7 +46,8 @@ internal static class AppSelfUpdater
         "unlock-state.dat",
         "app.log",
         "crash.log",
-        "cloud-sync-profile.dat"
+        "cloud-sync-profile.dat",
+        "cloud_sync.dat"
     ];
 
     private static readonly string[] ProtectedExtensions =
@@ -78,13 +86,13 @@ internal static class AppSelfUpdater
 
         if (args.Any(a => string.Equals(a, ApplyUpdateArg, StringComparison.OrdinalIgnoreCase)))
         {
-            exitCode = RunApplyFromArgs(args);
+            exitCode = RunningElevated() ? 2 : RunApplyFromArgs(args);
             return true;
         }
 
         // Post-update cleanup runs in the background while normal app startup continues.
         string? cleanupPath = GetRawArg(args, PostUpdateCleanupArg);
-        if (!string.IsNullOrWhiteSpace(cleanupPath))
+        if (!string.IsNullOrWhiteSpace(cleanupPath) && !RunningElevated())
         {
             SchedulePostUpdateCleanup(cleanupPath);
         }
@@ -107,7 +115,7 @@ internal static class AppSelfUpdater
             string updatesRoot = Path.GetFullPath(AppUpdateService.GetDefaultUpdatesRoot())
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
             string full = Path.GetFullPath(rawPath);
-            if (!full.StartsWith(updatesRoot, StringComparison.OrdinalIgnoreCase)) return;
+            if (!IsOwnedStage(updatesRoot, full)) return;
 
             _ = Task.Run(async () =>
             {
@@ -145,11 +153,13 @@ internal static class AppSelfUpdater
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
 
             // Security boundary: updater only accepts staged packages from the per-user Updates root.
-            if (!fullSource.StartsWith(updatesRoot, StringComparison.OrdinalIgnoreCase)) return 2;
+            if (stageRoot == null || !IsOwnedStage(updatesRoot, Path.GetFullPath(stageRoot)) ||
+                !fullSource.Equals(Path.Combine(Path.GetFullPath(stageRoot), "app"), StringComparison.OrdinalIgnoreCase) ||
+                !fullSource.Equals(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), StringComparison.OrdinalIgnoreCase)) return 2;
             if (fullSource.Equals(fullTarget, StringComparison.OrdinalIgnoreCase)) return 2;
             if (!Directory.Exists(fullSource) || !File.Exists(Path.Combine(fullSource, "StealthWorkspace.exe"))) return 2;
             if (!Directory.Exists(fullTarget) || !File.Exists(Path.Combine(fullTarget, "StealthWorkspace.exe"))) return 2;
-            if (HasReparsePoint(fullSource) || HasReparsePoint(fullTarget)) return 2;
+            if (!SafeFileSystem.IsPlainPath(fullSource) || !SafeFileSystem.IsPlainPath(fullTarget)) return 2;
 
             WaitForParentExit(oldPid, TimeSpan.FromSeconds(30));
 
@@ -176,7 +186,7 @@ internal static class AppSelfUpdater
 
             if (!ok)
             {
-                ShowUpdateError($"自动更新未能完成，已自动回滚至原版本。\n\n原因：{errorMessage ?? "未知错误"}");
+                ShowUpdateError($"自动更新未能完成。\n\n{errorMessage ?? "未知错误"}");
                 return 2;
             }
 
@@ -217,20 +227,35 @@ internal static class AppSelfUpdater
         string fullSource = Path.GetFullPath(sourceDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         string fullTarget = Path.GetFullPath(targetDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
-        if (HasReparsePoint(fullSource) || HasReparsePoint(fullTarget))
+        if (!SafeFileSystem.IsPlainPath(fullSource) || !SafeFileSystem.IsPlainPath(fullTarget) ||
+            Directory.Exists(backupDir) || File.Exists(backupDir))
         {
             errorMessage = "更新路径不允许包含符号链接或目录联接。";
             return false;
         }
 
-        var sourceFiles = Directory.EnumerateFiles(fullSource, "*", SearchOption.AllDirectories)
-            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var sourceFiles = new List<string>();
+        var directories = new Stack<string>();
+        directories.Push(fullSource);
+        while (directories.TryPop(out string? directory))
+        {
+            foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
+            {
+                var attributes = File.GetAttributes(entry);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    errorMessage = "更新包包含重定向目录或文件。";
+                    return false;
+                }
+                if ((attributes & FileAttributes.Directory) != 0) directories.Push(entry);
+                else sourceFiles.Add(entry);
+            }
+        }
 
         var plan = new List<(string Relative, string Source, string Target, string Sha256, bool Existed, string? PrevSha)>();
         foreach (string src in sourceFiles)
         {
-            if (HasReparsePoint(src))
+            if (!SafeFileSystem.IsPlainPath(src))
             {
                 errorMessage = "更新包包含符号链接文件。";
                 return false;
@@ -250,6 +275,11 @@ internal static class AppSelfUpdater
 
             string srcSha = ComputeFileSha256(src);
             bool existed = File.Exists(dst);
+            if (existed && !SafeFileSystem.IsPlainPath(dst))
+            {
+                errorMessage = "安装目录包含重定向文件。";
+                return false;
+            }
             string? prevSha = existed ? ComputeFileSha256(dst) : null;
             if (existed && string.Equals(srcSha, prevSha, StringComparison.OrdinalIgnoreCase))
                 continue; // Unchanged file
@@ -257,7 +287,7 @@ internal static class AppSelfUpdater
             plan.Add((relative, src, dst, srcSha, existed, prevSha));
         }
 
-        Directory.CreateDirectory(backupDir);
+        SafeFileSystem.EnsureWorkspaceDirectory(backupDir);
         var applied = new List<(string Relative, string Target, bool Existed, string BackupPath)>();
 
         try
@@ -269,8 +299,8 @@ internal static class AppSelfUpdater
                 if (entry.Existed)
                 {
                     string? bpDir = Path.GetDirectoryName(backupPath);
-                    if (!string.IsNullOrEmpty(bpDir)) Directory.CreateDirectory(bpDir);
-                    File.Copy(entry.Target, backupPath, overwrite: true);
+                    if (!string.IsNullOrEmpty(bpDir)) SafeFileSystem.EnsureWorkspaceDirectory(bpDir);
+                    File.Copy(entry.Target, backupPath, overwrite: false);
                     if (!string.Equals(ComputeFileSha256(backupPath), entry.PrevSha, StringComparison.OrdinalIgnoreCase))
                         throw new IOException($"备份校验失败：{entry.Relative}");
                 }
@@ -281,7 +311,7 @@ internal static class AppSelfUpdater
             {
                 string backupPath = Path.Combine(backupDir, entry.Relative);
                 string? dstDir = Path.GetDirectoryName(entry.Target);
-                if (!string.IsNullOrEmpty(dstDir)) Directory.CreateDirectory(dstDir);
+                if (!string.IsNullOrEmpty(dstDir)) SafeFileSystem.EnsureWorkspaceDirectory(dstDir);
                 applied.Add((entry.Relative, entry.Target, entry.Existed, backupPath));
 
                 CopyFileWithRetry(entry.Source, entry.Target, attempts: 12);
@@ -300,20 +330,22 @@ internal static class AppSelfUpdater
         catch (Exception ex)
         {
             errorMessage = ex.Message;
+            bool restored = true;
             // Automatic rollback in reverse order
             for (int i = applied.Count - 1; i >= 0; i--)
             {
                 var item = applied[i];
                 try
                 {
-                    if (item.Existed && File.Exists(item.BackupPath))
+                    if (item.Existed)
                         CopyFileWithRetry(item.BackupPath, item.Target, attempts: 6);
                     else if (!item.Existed && File.Exists(item.Target))
                         File.Delete(item.Target);
                 }
-                catch { }
+                catch { restored = false; }
             }
-            AppUpdateService.TryDeleteDirectory(backupDir);
+            if (restored) AppUpdateService.TryDeleteDirectory(backupDir);
+            else errorMessage += $"。部分文件恢复失败，恢复副本保存在 {backupDir}";
             return false;
         }
     }
@@ -350,7 +382,20 @@ internal static class AppSelfUpdater
         {
             try
             {
-                File.Copy(source, destination, overwrite: true);
+                using var parent = new SafeFileSystem.PinnedParent(destination, workspace: false);
+                string temp = Path.Combine(Path.GetDirectoryName(destination)!, ".swap-" + Guid.NewGuid().ToString("N"));
+                using var input = File.OpenRead(source);
+                var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                try
+                {
+                    using (output) input.CopyTo(output);
+                    File.Move(temp, destination, overwrite: true);
+                }
+                catch
+                {
+                    File.Delete(temp);
+                    throw;
+                }
                 return;
             }
             catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && i < attempts - 1)
@@ -404,17 +449,9 @@ internal static class AppSelfUpdater
         }
     }
 
-    private static bool HasReparsePoint(string path)
-    {
-        try
-        {
-            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
+    private static bool IsOwnedStage(string updatesRoot, string full) =>
+        string.Equals(Path.GetDirectoryName(full), Path.TrimEndingDirectorySeparator(updatesRoot), StringComparison.OrdinalIgnoreCase) &&
+        AppUpdateService.IsStageName(Path.GetFileName(full)) && SafeFileSystem.IsPlainPath(full);
 
     private static string ComputeFileSha256(string path)
     {

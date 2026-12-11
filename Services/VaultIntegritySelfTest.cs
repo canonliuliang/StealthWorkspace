@@ -31,6 +31,7 @@ internal static class VaultIntegritySelfTest
         }
 
         await VaultWebResourceSelfTest.RunAsync(root, Check);
+        await VaultAttemptSelfTest.RunAsync(root, Check, report);
 
         await Check("Vault: failed initial catalog write is retryable without restart", async () =>
         {
@@ -120,19 +121,38 @@ internal static class VaultIntegritySelfTest
         byte[] bytes = RandomNumberGenerator.GetBytes(96 * 1024 + 13);
         File.WriteAllBytes(sample, bytes);
         var item = await source.ImportFileAsync(sample, false);
+        await Check("Media: catalog salt binds random access and legacy digest authenticates the first open", async () =>
+        {
+            string? salt = item.FileSaltHex, digest = item.ContentSha256;
+            Require(salt is { Length: 32 } && digest is { Length: 64 });
+            try
+            {
+                item.FileSaltHex = new string('0', 32);
+                await ExpectFailure(() => { using var stream = source.OpenDecryptedStream(item); return Task.CompletedTask; });
+                item.FileSaltHex = null;
+                using (var old = source.OpenDecryptedStream(item))
+                {
+                    old.Position = bytes.Length - 1;
+                    Require(old.ReadByte() == bytes[^1] && item.VerifiedLegacyPayload?.Salt == salt);
+                }
+                item.ContentSha256 = new string('0', 64);
+                await ExpectFailure(() => { using var stream = source.OpenDecryptedStream(item); return Task.CompletedTask; });
+            }
+            finally { item.FileSaltHex = salt; item.ContentSha256 = digest; item.VerifiedLegacyPayload = null; }
+        });
 
         await Check("Vault: a restored catalog permits item deletion and decoy removal in the same session", async () =>
         {
             string location = Path.Combine(root, "backup-delete");
             var vault = new VaultService(location);
-            await vault.InitializeVaultAsync("Recovery#123", "DecoyRecovery#123");
+            await vault.InitializeVaultAsync("Fixture-Recovery#123", "DecoyRecovery#123");
             await vault.ImportFileAsync(sample, false);
             vault.Lock();
             string catalog = Path.Combine(location, "system_catalog.dat");
             File.Copy(catalog, catalog + ".bak", true);
             File.WriteAllBytes(catalog, [1, 2, 3]);
             vault = new VaultService(location);
-            Require(vault.ApplyUnlock(vault.VerifyPassword("Recovery#123")));
+            Require(vault.ApplyUnlock(vault.VerifyPassword("Fixture-Recovery#123")));
             await vault.DeleteItemAsync(vault.VisibleItems.Single());
             await vault.ClearDecoyAsync();
             Require(vault.VisibleItems.Count == 0 && !vault.HasDecoyVault);
@@ -145,7 +165,7 @@ internal static class VaultIntegritySelfTest
             await vault.InitializeVaultAsync("OldRecovery#123");
             string primary = Path.Combine(location, "system_catalog.dat");
             byte[] older = File.ReadAllBytes(primary);
-            await vault.ChangeMasterPasswordAsync("NewRecovery#123");
+            await vault.ChangeMasterPasswordAsync("NewRecovery#123", vault.VerifyPassword("OldRecovery#123"));
             vault.Lock();
             byte[] newer = File.ReadAllBytes(primary);
             File.WriteAllBytes(primary + ".bak", older);
@@ -184,7 +204,7 @@ internal static class VaultIntegritySelfTest
         {
             string location = Path.Combine(root, "fallback-removal");
             var vault = new VaultService(location);
-            await vault.InitializeVaultAsync("Recovery#123");
+            await vault.InitializeVaultAsync("Fixture-Recovery#123");
             var doomed = await vault.ImportFileAsync(sample, false);
             await vault.ImportFileAsync(sample, false);
             string catalog = Path.Combine(location, "system_catalog.dat");
@@ -194,7 +214,7 @@ internal static class VaultIntegritySelfTest
             vault.Lock();
             File.WriteAllBytes(catalog, [1, 2, 3]);
             vault = new VaultService(location);
-            Require(vault.ApplyUnlock(vault.VerifyPassword("Recovery#123")));
+            Require(vault.ApplyUnlock(vault.VerifyPassword("Fixture-Recovery#123")));
             Require(!File.Exists(Path.Combine(location, "remove.dat")));
             using var survivor = vault.GetDecryptedMemoryStream(vault.VisibleItems.Single());
             Require(survivor.ToArray().AsSpan().SequenceEqual(bytes));
@@ -276,7 +296,7 @@ internal static class VaultIntegritySelfTest
                 checkedCommit = true;
             });
             using (var pinned = source.OpenDecryptedStream(item))
-                await source.ChangeMasterPasswordAsync("RotatedIntegrity#123", progress);
+                await source.ChangeMasterPasswordAsync("RotatedIntegrity#123", source.VerifyPassword("IntegrityFixture#123"), progress);
             Require(checkedCommit && File.Exists(journal));
             Require(!source.ApplyUnlock(old));
             source.Lock();
@@ -293,6 +313,16 @@ internal static class VaultIntegritySelfTest
             Require(source.ApplyUnlock(result) && !source.ApplyUnlock(result) && source.IsUnlocked);
             return Task.CompletedTask;
         });
+        await Check("Media: already-open stream declines cached plaintext immediately after lock", () =>
+        {
+            using var active = source.OpenDecryptedStream(source.VisibleItems.Single());
+            Require(active.ReadByte() == bytes[0]);
+            source.Lock();
+            bool revoked = false;
+            try { _ = active.ReadByte(); } catch (ObjectDisposedException) { revoked = true; }
+            Require(revoked && !active.CanRead && !active.CanSeek);
+            return Task.CompletedTask;
+        });
         source.Lock();
 
         await Check("Rotation: a lock or switch to decoy during the change preserves the new session", async () =>
@@ -304,11 +334,11 @@ internal static class VaultIntegritySelfTest
             await vault.ImportFileAsync(sample, false);
             foreach (bool switchToDecoy in new[] { false, true })
             {
-                string old = switchToDecoy ? "AfterLock#123" : "InitialMain#123";
-                string next = switchToDecoy ? "AfterSwitch#123" : "AfterLock#123";
+                string old = switchToDecoy ? "Fixture-AfterLock#123" : "InitialMain#123";
+                string next = switchToDecoy ? "AfterSwitch#123" : "Fixture-AfterLock#123";
                 vault.Lock();
                 Require(vault.ApplyUnlock(vault.VerifyPassword(old)));
-                await vault.ChangeMasterPasswordAsync(next, new InlineProgress(value =>
+                await vault.ChangeMasterPasswordAsync(next, vault.VerifyPassword(old), new InlineProgress(value =>
                 {
                     if (value != 0.02) return;
                     vault.Lock();
@@ -432,7 +462,7 @@ internal static class VaultIntegritySelfTest
             try { using var stream = vault.OpenDecryptedStream(imported); } catch (InvalidDataException) { streamRejected = true; }
             try { using var stream = vault.GetDecryptedMemoryStream(imported); } catch (InvalidDataException) { memoryRejected = true; }
             await ExpectFailure(() => vault.ExportItemAsync(imported, Path.Combine(root, "must-not-export.bin")));
-            await ExpectFailure(() => vault.ChangeMasterPasswordAsync("MustNotRotate#123"));
+            await ExpectFailure(() => vault.ChangeMasterPasswordAsync("MustNotRotate#123", vault.VerifyPassword("TruncatedFixture#123")));
             Require(streamRejected && memoryRejected && File.ReadAllBytes(stored).AsSpan().SequenceEqual(header));
             Require(!File.Exists(Path.Combine(root, "must-not-export.bin")));
             File.WriteAllBytes(stored, original);

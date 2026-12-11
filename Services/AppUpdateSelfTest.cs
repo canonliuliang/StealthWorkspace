@@ -65,6 +65,19 @@ internal static class AppUpdateSelfTest
         });
         string goodSha = Convert.ToHexString(SHA256.HashData(goodZip)).ToLowerInvariant();
 
+        string unsignedIdentityFixture = Path.Combine(updateWork, "missing-identity.zip");
+        File.WriteAllBytes(unsignedIdentityFixture, goodZip);
+        using (var archive = ZipFile.Open(unsignedIdentityFixture, ZipArchiveMode.Update))
+            archive.GetEntry("build-manifest.json")!.Delete();
+        report(ThrowsInvalidData(() => AppUpdateService.SafeExtractAndValidateZip(unsignedIdentityFixture,
+                Path.Combine(updateWork, "missing-identity"), "RC3.5.0", "win-arm64")),
+            "An otherwise complete package requires an explicit build identity", string.Empty);
+        report(AppSelfUpdater.IsProtectedUserDataRelativePath("cloud_sync.dat.bak") &&
+               AppSelfUpdater.IsProtectedUserDataRelativePath("unlock-state.dat") &&
+               !AppUpdateService.IsStageName("stage-") && AppUpdateService.IsStageName("stage-0123456789ab") &&
+               ThrowsInvalidData(() => AppUpdateService.ValidateUpdateUrl("https://example.invalid/update.zip")),
+            "Install paths protect credential state and updates accept only designated sources", string.Empty);
+
         byte[] traversalZip = BuildZipBytes(new Dictionary<string, byte[]>
         {
             ["../evil.txt"] = Encoding.UTF8.GetBytes("escape"),
@@ -99,6 +112,8 @@ internal static class AppUpdateSelfTest
         int port = ReservePort();
         string baseUrl = $"http://127.0.0.1:{port}";
         bool primaryReturns404 = false;
+        bool officialDigestMissing = false;
+        string officialSha = goodSha;
 
         using var listener = new HttpListener();
         listener.Prefixes.Add(baseUrl + "/");
@@ -143,7 +158,7 @@ internal static class AppUpdateSelfTest
                         });
                         WriteResponse(ctx.Response, 200, "application/json", Encoding.UTF8.GetBytes(manifest));
                     }
-                    else if (path == "/github/latest")
+                    else if (path is "/github/latest" or "/github/tags/RC3.5.0")
                     {
                         string gh = JsonSerializer.Serialize(new
                         {
@@ -161,7 +176,7 @@ internal static class AppUpdateSelfTest
                     }
                     else if (path == "/pkg/SHA256SUMS.txt")
                     {
-                        WriteResponse(ctx.Response, 200, "text/plain", Encoding.ASCII.GetBytes($"{goodSha}  Stealth-RC3.5.0-win-arm64.zip\n"));
+                        WriteResponse(ctx.Response, 200, "text/plain", Encoding.ASCII.GetBytes(officialDigestMissing ? "" : $"{officialSha}  Stealth-RC3.5.0-win-arm64.zip\n"));
                     }
                     else if (path == "/pkg/good.zip")
                     {
@@ -228,6 +243,7 @@ internal static class AppUpdateSelfTest
             // Path traversal ZIP rejection
             var traversalInfo = check.Latest! with { PackageUrl = baseUrl + "/pkg/traversal.zip", PackageSha256 = traversalSha };
             bool traversalRejected = false;
+            officialSha = traversalSha;
             try { await svc.DownloadAndStageUpdateAsync(traversalInfo); }
             catch (InvalidDataException) { traversalRejected = true; }
             report(traversalRejected && !File.Exists(Path.Combine(updatesRoot, "evil.txt")),
@@ -237,6 +253,7 @@ internal static class AppUpdateSelfTest
             // Private user data path inside ZIP rejection
             var privateInfo = check.Latest! with { PackageUrl = baseUrl + "/pkg/private.zip", PackageSha256 = privateDataSha };
             bool privateRejected = false;
+            officialSha = privateDataSha;
             try { await svc.DownloadAndStageUpdateAsync(privateInfo); }
             catch (InvalidDataException) { privateRejected = true; }
             report(privateRejected, "AppUpdateService rejects ZIP attempting to write WorkspaceData", string.Empty);
@@ -244,11 +261,20 @@ internal static class AppUpdateSelfTest
             // Architecture mismatch rejection
             var archInfo = check.Latest! with { PackageUrl = baseUrl + "/pkg/wrongarch.zip", PackageSha256 = wrongArchSha };
             bool archRejected = false;
+            officialSha = wrongArchSha;
             try { await svc.DownloadAndStageUpdateAsync(archInfo); }
             catch (InvalidDataException) { archRejected = true; }
             report(archRejected, "AppUpdateService rejects ZIP with mismatched runtimeIdentifier", string.Empty);
 
             // Valid download + verify + extract
+            officialSha = goodSha;
+            officialDigestMissing = true;
+            bool independentDigestRequired = false;
+            try { await svc.DownloadAndStageUpdateAsync(check.Latest!); }
+            catch (InvalidDataException) { independentDigestRequired = true; }
+            officialDigestMissing = false;
+            report(independentDigestRequired && svc.StagedUpdate == null,
+                "Automatic update requires an independently verified official release digest", string.Empty);
             var staged = await svc.DownloadAndStageUpdateAsync(check.Latest!);
             bool stagedOk = svc.State == AppUpdateState.ReadyToRestart &&
                             File.ReadAllText(Path.Combine(staged.AppDirectory, "StealthWorkspace.exe")) == "NEW-EXE-RC3.5.0" &&

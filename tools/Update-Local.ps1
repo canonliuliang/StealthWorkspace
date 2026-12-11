@@ -24,11 +24,32 @@ if (!$CandidateDirectory) {
 $candidateRoot = (Resolve-Path -LiteralPath $CandidateDirectory).Path.TrimEnd('\')
 $publishRoot = [IO.Path]::GetFullPath($PublishDirectory).TrimEnd('\')
 $workspacePrefix = $projectRoot.TrimEnd('\') + '\'
-foreach ($path in @($candidateRoot, $publishRoot)) {
-    if (!$path.StartsWith($workspacePrefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Release directories must be inside this project.' }
-    for ($ancestor = $path; $ancestor.StartsWith($workspacePrefix, [StringComparison]::OrdinalIgnoreCase); $ancestor = [IO.Path]::GetDirectoryName($ancestor)) {
-        if ((Test-Path -LiteralPath $ancestor) -and ((Get-Item -LiteralPath $ancestor -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Release directories must not traverse junctions or symbolic links.' }
+$installedApp = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'StealthWorkspace\App'
+if (!$candidateRoot.StartsWith($workspacePrefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Candidate must be inside the project.' }
+if (!$publishRoot.StartsWith($workspacePrefix, [StringComparison]::OrdinalIgnoreCase) -and
+    ($publishRoot -ne $installedApp -or !(Test-Path -LiteralPath (Join-Path $installedApp 'StealthWorkspace.exe') -PathType Leaf))) {
+    throw 'Select a project directory or the existing standard per-user installation.'
+}
+function Assert-PlainProgramPath([string]$Path) {
+    for ($ancestor = $Path; $ancestor; $ancestor = [IO.Path]::GetDirectoryName($ancestor)) {
+        $entry = Get-Item -LiteralPath $ancestor -Force -ErrorAction SilentlyContinue
+        if ($entry -and ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Redirected release path: $ancestor" }
     }
+}
+function Install-ProgramFile([string]$Source, [string]$Target) {
+    Assert-PlainProgramPath $Target
+    $temporary = Join-Path ([IO.Path]::GetDirectoryName($Target)) ('.swap-' + [guid]::NewGuid().ToString('N'))
+    $output = [IO.File]::Open($temporary, 'CreateNew', 'Write', 'None')
+    try {
+        try {
+            $inputFile = [IO.File]::OpenRead($Source)
+            try { $inputFile.CopyTo($output) } finally { $inputFile.Dispose() }
+        } finally { $output.Dispose() }
+        [IO.File]::Move($temporary, $Target, $true)
+    } finally { [IO.File]::Delete($temporary) }
+}
+foreach ($path in @($candidateRoot, $publishRoot)) {
+    Assert-PlainProgramPath $path
 }
 if ($candidateRoot.Equals($publishRoot, [StringComparison]::OrdinalIgnoreCase) -or
     $candidateRoot.StartsWith($publishRoot + '\', [StringComparison]::OrdinalIgnoreCase) -or
@@ -63,7 +84,8 @@ foreach ($required in @('StealthWorkspace.exe', 'StealthWorkspace.dll', 'Stealth
     'StealthWorkspace.runtimeconfig.json', 'StealthWorkspace.pri', 'Assets\AppIcon.ico', 'Assets\AppIcon.png')) {
     if (!(Test-Path -LiteralPath (Join-Path $candidateRoot $required) -PathType Leaf)) { throw "Incomplete candidate: $required" }
 }
-& (Join-Path $PSScriptRoot 'Test-PackageStartup.ps1') -AppDirectory $candidateRoot -OutputDirectory (Join-Path $runRoot 'before-update')
+$supportsAbout = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $candidateRoot 'StealthWorkspace.dll'))).Contains('StealthWorkspace.PackageStartup.About.v1')
+& (Join-Path $PSScriptRoot 'Test-PackageStartup.ps1') -AppDirectory $candidateRoot -OutputDirectory (Join-Path $runRoot 'before-update') -CheckAbout:$supportsAbout
 
 # Copy only the candidate's program files. Never mirror, clean, move or remove
 # the installed folder, which can contain the user's portable WorkspaceData.
@@ -71,19 +93,13 @@ $files = @(Get-ChildItem -LiteralPath $candidateRoot -File -Recurse -Force | Sor
 $entries = foreach ($file in $files) {
     $relative = $file.FullName.Substring($candidateRoot.Length + 1)
     if ($relative -match '(^|[\\/])(WorkspaceData|MediaVault|BrowserSessions|BrowserAccounts|IsolatedDownloads[^\\/]*|Stealth_WebProfile_[^\\/]*|StealthVault_Store)([\\/]|$)' -or
-        $relative -match '(^|[\\/])(system_catalog\.dat|settings\.dat|remove\.dat|rotate\.dat|app\.log|crash\.log)(\.|$)' -or
+        $relative -match '(^|[\\/])(system_catalog\.dat|settings\.dat|remove\.dat|rotate\.dat|unlock-state\.dat|cloud_sync\.dat|app\.log|crash\.log)(\.|$)' -or
         $file.Extension -in '.svault','.swbackup','.swtransfer','.svbackup','.dmp','.key','.pfx') { throw "Candidate contains private data: $relative" }
     $target = [IO.Path]::GetFullPath((Join-Path $publishRoot $relative))
     if (!$target.StartsWith($publishRoot + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid release file path.' }
     # Check every existing ancestor, not just the top-level destination.
     foreach ($start in @($file.FullName, $target)) {
-        $ancestor = $start
-        while ($ancestor.StartsWith($workspacePrefix, [StringComparison]::OrdinalIgnoreCase)) {
-            if ((Test-Path -LiteralPath $ancestor) -and ((Get-Item -LiteralPath $ancestor -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-                throw "Release path traverses a junction or symbolic link: $ancestor"
-            }
-            $ancestor = [IO.Path]::GetDirectoryName($ancestor)
-        }
+        Assert-PlainProgramPath $start
     }
     [pscustomobject]@{ Relative = $relative; Source = $file.FullName; Target = $target;
         SHA256 = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash; Existed = (Test-Path -LiteralPath $target -PathType Leaf);
@@ -114,10 +130,10 @@ try {
     foreach ($entry in $entries) {
         New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($entry.Target)) -Force | Out-Null
         $written.Add($entry) # include a partially failed copy in rollback
-        Copy-Item -LiteralPath $entry.Source -Destination $entry.Target -Force
+        Install-ProgramFile $entry.Source $entry.Target
         if ((Get-FileHash -LiteralPath $entry.Target -Algorithm SHA256).Hash -ne $entry.SHA256) { throw "Copy verification failed: $($entry.Relative)" }
     }
-    & (Join-Path $PSScriptRoot 'Test-PackageStartup.ps1') -AppDirectory $publishRoot -OutputDirectory (Join-Path $runRoot 'after-update')
+    & (Join-Path $PSScriptRoot 'Test-PackageStartup.ps1') -AppDirectory $publishRoot -OutputDirectory (Join-Path $runRoot 'after-update') -CheckAbout:$supportsAbout
 } catch {
     $failure = $_
     $rollbackFailures = [Collections.Generic.List[string]]::new()
@@ -126,7 +142,7 @@ try {
             if ($entry.Existed) {
                 if ((Test-Path -LiteralPath $entry.Target -PathType Leaf) -and
                     (Get-FileHash -LiteralPath $entry.Target -Algorithm SHA256).Hash -eq $entry.PreviousSHA256) { continue }
-                Copy-Item -LiteralPath (Join-Path $backupRoot $entry.Relative) -Destination $entry.Target -Force
+                Install-ProgramFile (Join-Path $backupRoot $entry.Relative) $entry.Target
                 if ((Get-FileHash -LiteralPath $entry.Target -Algorithm SHA256).Hash -ne $entry.PreviousSHA256) { throw 'Restored file hash differs.' }
             } elseif (Test-Path -LiteralPath $entry.Target -PathType Leaf) {
                 # Only remove a new program file attempted by this transaction.

@@ -41,7 +41,7 @@ public partial class VaultService
                 string backupTemp = _configBackupPath + ".tmp";
                 try
                 {
-                    WriteCatalogTemp(backupTemp, File.ReadAllBytes(_configPath));
+                    WriteCatalogTemp(backupTemp, ReadCatalogFile(_configPath));
                     lock (_sync) { RequireUnlockEpoch(epoch); File.Move(backupTemp, _configBackupPath, true); }
                 }
                 finally { TryDelete(backupTemp); }
@@ -275,7 +275,7 @@ public partial class VaultService
                             var header = CryptoService.ReadHeader(path);
                             if (header.Format != VaultFileFormat.LegacyV1) continue;
                             ValidateStoredLength(item, header.PlainLength);
-                            CryptoService.ReEncryptFile(path, temp, key, key, cancellationToken: lifetime.Token);
+                            CryptoService.ReEncryptFile(path, temp, key, key, null, lifetime.Token, item, null);
                             ValidateStoredLength(item, CryptoService.ReadHeader(temp).PlainLength);
                             lock (_sync) { RequireUnlockEpoch(epoch); File.Replace(temp, path, null); }
                         }

@@ -61,13 +61,15 @@ public partial class VaultService
                 if (!IsCurrentUnlockSession(epoch, decoy: false))
                     throw new OperationCanceledException("保险箱会话已变化，同步已取消。");
                 string name = item.StoredFileName;
-                if (!IsSafeFileName(name) || !name.EndsWith(".svault", StringComparison.OrdinalIgnoreCase)) continue;
-                if (paths.ContainsKey(name)) continue;
+                if (!IsSafeFileName(name) || !name.EndsWith(".svault", StringComparison.OrdinalIgnoreCase) || paths.ContainsKey(name))
+                    throw new InvalidDataException("本机目录含有无效或重复的媒体记录。");
                 string fullPath = Path.Combine(_mediaFolder, name);
-                if (!File.Exists(fullPath) || !SafeFileSystem.IsPlainWorkspacePath(fullPath)) continue;
+                if (!SafeFileSystem.IsPlainWorkspacePath(fullPath)) throw new IOException("本机媒体不可读取，未上传不完整的目录。");
 
                 using var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
                 long length = fs.Length;
+                CryptoService.ValidateItemHeader(item, CryptoService.ReadHeader(fs, length, ct));
+                fs.Position = 0;
                 string sha = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct));
                 blobs.Add(new CloudSyncBlobEntry(name, length, sha));
                 paths[name] = fullPath;
@@ -144,10 +146,19 @@ public partial class VaultService
         }
     }
 
+    internal static Dictionary<string, VaultItem> ValidateCloudMediaManifest(VaultConfig opened, IReadOnlyList<CloudSyncBlobEntry> blobs)
+    {
+        var items = ReadBackupItems(opened).Values.ToDictionary(item => item.StoredFileName, StringComparer.OrdinalIgnoreCase);
+        if (items.Count != blobs.Count || blobs.Any(blob => !items.ContainsKey(blob.Name)))
+            throw new InvalidDataException("云端媒体清单与保险箱目录不一致。");
+        return items;
+    }
+
     internal async Task<(VaultCatalog PackedCatalog, int TotalBookmarks, int TotalMediaItems)> ApplyCloudSyncCatalogAsync(
         long epoch,
         VaultConfig remoteOpened,
         string? stagedMediaDir,
+        IReadOnlyList<CloudSyncBlobEntry> downloaded,
         CloudSyncMode mode,
         bool includeMedia,
         CancellationToken ct)
@@ -172,12 +183,14 @@ public partial class VaultService
                     if (!string.IsNullOrEmpty(stagedMediaDir) && Directory.Exists(stagedMediaDir))
                     {
                         EnsureMediaDirectory();
-                        foreach (string stagedFile in Directory.EnumerateFiles(stagedMediaDir, "*.svault"))
+                        foreach (var blob in downloaded)
                         {
-                            string name = Path.GetFileName(stagedFile);
-                            if (!IsSafeFileName(name)) continue;
+                            ct.ThrowIfCancellationRequested();
+                            string name = blob.Name;
+                            string stagedFile = Path.Combine(stagedMediaDir, name);
+                            if (!IsSafeFileName(name) || !SafeFileSystem.IsPlainWorkspacePath(stagedFile))
+                                throw new InvalidDataException("下载暂存文件不可安全读取。");
                             string target = Path.Combine(_mediaFolder, name);
-                            if (File.Exists(target)) continue;
                             File.Move(stagedFile, target);
                             movedFiles.Add(target);
                         }
@@ -249,7 +262,8 @@ public partial class VaultService
         VaultCatalog remoteCatalog,
         string stagedMediaDir,
         IReadOnlyList<CloudSyncBlobEntry> downloadedBlobs,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyDictionary<string, VaultItem>? expectedItems = null)
     {
         using var op = await EnterMutationAsync(ct);
         EnsureRestoreTargetHasNoCatalog();
@@ -262,18 +276,23 @@ public partial class VaultService
         foreach (CloudSyncBlobEntry entry in downloadedBlobs)
         {
             ct.ThrowIfCancellationRequested();
-            if (!IsSafeFileName(entry.Name) || !entry.Name.EndsWith(".svault", StringComparison.OrdinalIgnoreCase))
+            if (!IsSafeFileName(entry.Name) || !entry.Name.EndsWith(".svault", StringComparison.OrdinalIgnoreCase) || !verifiedNames.Add(entry.Name))
                 throw new InvalidDataException("云端媒体文件名不合法。");
             string filePath = Path.Combine(stagedMediaDir, entry.Name);
-            if (!File.Exists(filePath))
+            if (!SafeFileSystem.IsPlainWorkspacePath(filePath))
                 throw new InvalidDataException($"缺少已下载的加密媒体：{entry.Name}");
             using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, true);
             var header = CryptoService.ReadHeader(fs, fs.Length, ct);
+            if (expectedItems != null) CryptoService.ValidateItemHeader(expectedItems[entry.Name], header);
+            string proof = VaultCatalog.Proof(entry.Name, header.PlainLength);
+            if (fs.Length != entry.Length || !proofs.Remove(proof))
+                throw new InvalidDataException("云端媒体与目录不匹配。");
             if (header.Format == VaultFileFormat.LegacyV1)
-                legacy.Add(VaultCatalog.Proof(entry.Name, header.PlainLength));
-            proofs.Remove(VaultCatalog.Proof(entry.Name, header.PlainLength));
-            verifiedNames.Add(entry.Name);
+                legacy.Add(proof);
         }
+        if (proofs.Count != 0) throw new InvalidDataException("云端快照缺少目录引用的媒体，未写入本机。");
+        var matching = await VerifyExistingRestoreMediaAsync(downloadedBlobs.ToDictionary(blob => blob.Name,
+            blob => new BackupEntry(blob.Name, blob.Length, blob.Sha256), StringComparer.OrdinalIgnoreCase), ct);
 
         // Fresh local browser account identity so restored machine gets its own WebView2 profile.
         VaultCatalog localCatalog = remoteCatalog with
@@ -294,14 +313,14 @@ public partial class VaultService
                 foreach (string name in verifiedNames)
                 {
                     ct.ThrowIfCancellationRequested();
+                    if (matching.ContainsKey(name)) continue;
                     string src = Path.Combine(stagedMediaDir, name);
                     string dst = Path.Combine(_mediaFolder, name);
-                    if (!File.Exists(dst))
-                    {
-                        File.Move(src, dst);
-                        moved.Add(dst);
-                    }
+                    File.Move(src, dst);
+                    moved.Add(dst);
                 }
+                CheckRestoreMediaUnchanged(matching, moved);
+                ct.ThrowIfCancellationRequested();
                 File.Move(catalogTemp, _configPath);
                 committed = true;
                 LoadConfig();
@@ -324,9 +343,10 @@ public partial class VaultService
         var list = new List<VaultItem>(items.Count);
         foreach (VaultItem item in items)
         {
-            if (item == null || !IsSafeFileName(item.StoredFileName)) continue;
+            if (item == null || !IsSafeFileName(item.StoredFileName)) throw new InvalidDataException("云端媒体名称无效。");
             string full = Path.Combine(_mediaFolder, item.StoredFileName);
-            if (File.Exists(full)) list.Add(item);
+            if (!SafeFileSystem.IsPlainWorkspacePath(full)) throw new IOException("云端目录引用的媒体缺失，未提交变更。");
+            list.Add(item);
         }
         return list;
     }

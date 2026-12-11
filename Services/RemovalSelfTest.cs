@@ -354,7 +354,7 @@ internal static class RemovalSelfTest
             string journal = Path.Combine(root, "rotation-retry", "rotate.dat");
             using (var reader = File.Open(old, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                await vault.ChangeMasterPasswordAsync("RotatedMain#123");
+                await vault.ChangeMasterPasswordAsync("RotatedMain#123", vault.VerifyPassword("RemovalMain#123"));
                 Require(vault.IsUnlocked && File.Exists(journal) && File.Exists(old));
                 await ExpectFailure(() => vault.ImportFileAsync(source, false));
             }

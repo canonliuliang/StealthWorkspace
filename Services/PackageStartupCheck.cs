@@ -3,12 +3,15 @@ using System.Runtime.InteropServices;
 
 // The updater checks this embedded marker before passing a switch an older executable might ignore.
 [assembly: AssemblyMetadata("StealthWorkspace.PackageStartup.IsolatedLockPage.v1", "1")]
+[assembly: AssemblyMetadata("StealthWorkspace.PackageStartup.About.v1", "1")]
 
 namespace StealthWorkspace.Services;
 
 public static partial class SmokeTest
 {
     internal const string PackageStartupArgument = "--check-startup";
+    internal const string PackageAboutArgument = "--check-startup-about";
+    internal static bool CheckPackageAbout { get; set; }
     private static DirectoryInfo? _packageStartupRoot;
     internal static bool CheckingPackageStartup => _packageStartupRoot != null;
     private static double? _lockPageLoadedMs;
@@ -68,10 +71,11 @@ public static partial class SmokeTest
 
     internal static bool FinishPackageStartup()
     {
-        bool visible, closed, locked, browserClean, error;
+        bool visible, about, closed, locked, browserClean, error;
         lock (Gate)
         {
             visible = Lines.Any(line => line.EndsWith("startup-check: lock page visible", StringComparison.Ordinal));
+            about = Lines.Any(line => line.EndsWith("startup-check: about=" + AppInfo.DisplayVersion, StringComparison.Ordinal));
             closed = Lines.Any(line => line.EndsWith("Window Closed 事件已触发", StringComparison.Ordinal));
             locked = Lines.Any(line => line.EndsWith("closing: vault locked=True", StringComparison.Ordinal));
             browserClean = Lines.Any(line => line.EndsWith("closing: browser session cleanup completed=True", StringComparison.Ordinal));
@@ -91,13 +95,14 @@ public static partial class SmokeTest
         }
         catch { }
 
-        bool ok = visible && closed && locked && browserClean && removed && !error;
+        bool ok = visible && (!CheckPackageAbout || about) && closed && locked && browserClean && removed && !error;
         try
         {
             // Emit measurements and status only, never paths or workspace contents.
             if (_lockPageLoadedMs is double elapsed)
                 Console.WriteLine(FormattableString.Invariant($"lock-page-loaded-ms={elapsed:F1}"));
             Console.WriteLine($"lock-page-visible={visible}");
+            if (about) Console.WriteLine("about-version=" + AppInfo.DisplayVersion);
             Console.WriteLine($"window-closed={closed}");
             Console.WriteLine($"vault-locked={locked}");
             Console.WriteLine($"browser-clean={browserClean}");

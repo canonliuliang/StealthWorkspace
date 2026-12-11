@@ -113,12 +113,38 @@ function normalizeEmail(raw) {
   return email;
 }
 
+class BodyTooLarge extends Error {}
+
+async function readLimitedBytes(request, limit) {
+  if (Number(request.headers.get("content-length")) > limit) throw new BodyTooLarge();
+  const reader = request.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const chunks = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) {
+        await reader.cancel();
+        throw new BodyTooLarge();
+      }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
 async function readJson(request, maxBytes = 65536) {
-  const len = Number(request.headers.get("content-length") || "0");
-  if (len > maxBytes) throw new Error("请求体过大");
-  const text = await request.text();
-  if (text.length > maxBytes) throw new Error("请求体过大");
-  return JSON.parse(text);
+  const bytes = await readLimitedBytes(request, maxBytes);
+  return JSON.parse(new TextDecoder().decode(bytes));
 }
 
 function sanitizeAppVersion(raw) {
@@ -126,7 +152,19 @@ function sanitizeAppVersion(raw) {
   return raw.trim().replace(/[^\w.\-\s()]/g, "").slice(0, 32);
 }
 
-async function issueSession(env, userId, deviceId, deviceName, appVersion = "") {
+// Reserve one attempt before starting the expensive verifier. D1 serializes the
+// conditional update, including requests handled by different Worker instances.
+export async function reserveAuthAttempt(db, userId, verifier, now) {
+  const result = await db.prepare(
+    `UPDATE users SET
+       locked_until = CASE WHEN failed_attempts + 1 >= ? THEN ? ELSE 0 END,
+       failed_attempts = (failed_attempts + 1) % ?
+     WHERE id = ? AND auth_verifier = ? AND locked_until <= ?`
+  ).bind(MAX_FAILED_LOGINS, now + LOCKOUT_SECONDS, MAX_FAILED_LOGINS, userId, verifier, now).run();
+  return result.meta.changes === 1;
+}
+
+async function issueSession(env, userId, deviceId, deviceName, appVersion, verifier) {
   const now = Math.floor(Date.now() / 1000);
   const expiresAt = now + SESSION_TTL_SECONDS;
   const sessionId = crypto.randomUUID();
@@ -139,21 +177,18 @@ async function issueSession(env, userId, deviceId, deviceName, appVersion = "") 
   const cleanDeviceName = String(deviceName || "Windows").trim().slice(0, 64) || "Windows";
   const cleanAppVersion = sanitizeAppVersion(appVersion);
 
-  // Clean up expired sessions and replace stale sessions belonging to the same device ID
-  await env.SYNC_DB.prepare("DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?")
-    .bind(userId, now)
-    .run();
-  if (cleanDeviceId !== "unknown") {
-    await env.SYNC_DB.prepare("DELETE FROM sessions WHERE user_id = ? AND device_id = ?")
-      .bind(userId, cleanDeviceId)
-      .run();
-  }
-
-  await env.SYNC_DB.prepare(
-    "INSERT INTO sessions (id, user_id, device_id, device_name, token_hash, expires_at, created_at, last_seen_at, app_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-  )
-    .bind(sessionId, userId, cleanDeviceId, cleanDeviceName, tokenHash, expiresAt, now, now, cleanAppVersion)
-    .run();
+  const db = env.SYNC_DB;
+  const results = await db.batch([
+    db.prepare("UPDATE users SET failed_attempts = 0, locked_until = 0, updated_at = ? WHERE id = ? AND auth_verifier = ?")
+      .bind(now, userId, verifier),
+    db.prepare(`DELETE FROM sessions WHERE user_id = ? AND (expires_at <= ? OR (device_id = ? AND device_id != 'unknown'))
+                AND EXISTS (SELECT 1 FROM users WHERE id = ? AND auth_verifier = ?)`)
+      .bind(userId, now, cleanDeviceId, userId, verifier),
+    db.prepare(`INSERT INTO sessions (id, user_id, device_id, device_name, token_hash, expires_at, created_at, last_seen_at, app_version)
+                SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM users WHERE id = ? AND auth_verifier = ?`)
+      .bind(sessionId, cleanDeviceId, cleanDeviceName, tokenHash, expiresAt, now, now, cleanAppVersion, userId, verifier)
+  ]);
+  if (results[2].meta.changes !== 1) return null;
 
   return { token, sessionId, expiresAtUtc: new Date(expiresAt * 1000).toISOString() };
 }
@@ -241,9 +276,14 @@ async function putObject(env, userId, objectKey, request, maxBytes) {
   if (env.SYNC_R2) {
     const contentLen = Number(request.headers.get("content-length") || "0");
     if (maxBytes && contentLen > maxBytes) return { error: errorJson("对象超过大小限制。", 413, "payload_too_large") };
-    const putRes = await env.SYNC_R2.put(r2Key, request.body);
-    const length = putRes ? putRes.size : contentLen;
-    const sha = request.headers.get("x-stealth-sha256") || "";
+    const claimed = request.headers.get("x-stealth-sha256");
+    if (claimed !== null && !/^[0-9a-f]{64}$/i.test(claimed))
+      return { error: errorJson("对象校验值无效。", 400, "invalid_checksum") };
+    const body = maxBytes ? await readLimitedBytes(request, maxBytes) : request.body;
+    const sha = claimed?.toLowerCase() || (maxBytes ? await sha256Hex(body) : "");
+    const putRes = await env.SYNC_R2.put(r2Key, body, sha ? { sha256: sha } : undefined);
+    if (!putRes) throw new Error("R2 write not confirmed");
+    const length = putRes.size;
     await env.SYNC_DB.prepare(
       "INSERT OR REPLACE INTO sync_objects (user_id, object_key, byte_length, sha256, chunk_count, storage_kind, updated_at) VALUES (?, ?, ?, ?, 0, 'r2', ?)"
     )
@@ -253,39 +293,48 @@ async function putObject(env, userId, objectKey, request, maxBytes) {
   }
 
   // D1 chunked binary fallback (works out-of-the-box on free D1 5GB with no R2 billing setup)
-  const buffer = await request.arrayBuffer();
   const limit = maxBytes || MAX_D1_BLOB_BYTES;
-  if (buffer.byteLength > limit) {
-    return {
-      error: errorJson(
-        `单文件超过当前 D1 模式上限（${Math.round(limit / 1048576)} MB）；在 Cloudflare 控制台开启免费 R2 存储并绑定 SYNC_R2 后可支持不限大小视频。`,
-        413,
-        "payload_too_large"
-      ),
-    };
-  }
-  const bytes = new Uint8Array(buffer);
+  const bytes = await readLimitedBytes(request, limit);
   const sha = await sha256Hex(bytes);
   const chunkCount = Math.max(1, Math.ceil(bytes.byteLength / CHUNK_SIZE));
 
-  await env.SYNC_DB.prepare("DELETE FROM sync_chunks WHERE user_id = ? AND object_key = ?")
-    .bind(userId, objectKey)
-    .run();
-  await env.SYNC_DB.prepare(
+  const db = env.SYNC_DB;
+  const metadata = db.prepare(
     "INSERT OR REPLACE INTO sync_objects (user_id, object_key, byte_length, sha256, chunk_count, storage_kind, updated_at) VALUES (?, ?, ?, ?, ?, 'd1', ?)"
-  )
-    .bind(userId, objectKey, bytes.byteLength, sha, chunkCount, now)
-    .run();
-
-  for (let i = 0; i < chunkCount; i++) {
-    const start = i * CHUNK_SIZE;
-    const end = Math.min(bytes.byteLength, start + CHUNK_SIZE);
-    const slice = bytes.subarray(start, end);
-    await env.SYNC_DB.prepare(
-      "INSERT INTO sync_chunks (user_id, object_key, chunk_index, data) VALUES (?, ?, ?, ?)"
-    )
-      .bind(userId, objectKey, i, slice)
-      .run();
+  ).bind(userId, objectKey, bytes.byteLength, sha, chunkCount, now);
+  const removeOld = db.prepare("DELETE FROM sync_chunks WHERE user_id = ? AND object_key = ?").bind(userId, objectKey);
+  const insert = db.prepare("INSERT INTO sync_chunks (user_id, object_key, chunk_index, data) VALUES (?, ?, ?, ?)");
+  // The D1 binding expands BLOB parameters into JS arrays. Bound each batch
+  // independently and keep staged chunks inaccessible until the final transaction.
+  const batchSize = 2;
+  function chunks(key, first) {
+    const rows = [];
+    for (let i = first; i < Math.min(chunkCount, first + batchSize); i++) {
+      rows.push(insert.bind(userId, key, i, bytes.subarray(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE)));
+    }
+    return rows;
+  }
+  if (chunkCount <= batchSize) {
+    await db.batch([removeOld, metadata, ...chunks(objectKey, 0)]);
+  } else {
+    const stage = "staging/" + crypto.randomUUID();
+    const releaseStage = db.prepare("DELETE FROM sync_objects WHERE user_id = ? AND object_key = ?").bind(userId, stage);
+    await db.batch([
+      db.prepare("DELETE FROM sync_objects WHERE user_id = ? AND storage_kind = 'staging' AND updated_at < ?").bind(userId, now - 86400),
+      db.prepare("INSERT INTO sync_objects (user_id,object_key,byte_length,sha256,chunk_count,storage_kind,updated_at) VALUES (?,?,0,'',0,'staging',?)")
+        .bind(userId, stage, now)
+    ]);
+    try {
+      for (let first = 0; first < chunkCount; first += batchSize) await db.batch(chunks(stage, first));
+      await db.batch([removeOld, metadata,
+        db.prepare("UPDATE sync_chunks SET object_key = ? WHERE user_id = ? AND object_key = ?").bind(objectKey, userId, stage),
+        releaseStage]);
+    } catch (err) {
+      // Cascading deletion releases partial chunks. Interrupted cleanup is
+      // recovered on the next staged upload for this user.
+      try { await releaseStage.run(); } catch { /* Retry on the next staged upload. */ }
+      throw err;
+    }
   }
   return { length: bytes.byteLength, sha };
 }
@@ -316,66 +365,67 @@ async function getObject(env, userId, objectKey, headOnly = false) {
     return new Response(null, { status: 404 });
   }
 
-  if (headOnly) {
-    return new Response(null, {
-      status: 200,
-      headers: {
-        "content-type": "application/octet-stream",
-        "content-length": String(meta.byte_length),
-        "x-stealth-sha256": meta.sha256 || "",
-        "cache-control": "no-store",
-      },
-    });
+  const headers = { "content-type": "application/octet-stream", "content-length": String(meta.byte_length),
+    "x-stealth-sha256": meta.sha256 || "", "cache-control": "no-store" };
+  if (meta.storage_kind === "r2") {
+    if (!env.SYNC_R2) return errorJson("对象存储暂不可用。", 503, "storage_unavailable");
+    const key = `u/${userId}/${objectKey}`;
+    const object = headOnly ? await env.SYNC_R2.head(key) : await env.SYNC_R2.get(key);
+    if (!object) return new Response(null, { status: 404 });
+    const checksum = object.checksums?.sha256;
+    const verifiedSha = checksum ? bytesToHex(new Uint8Array(checksum)) : "";
+    if (object.size !== meta.byte_length || (verifiedSha && verifiedSha !== meta.sha256))
+      return errorJson("对象与存储记录不符。", 503, "storage_inconsistent");
+    // Older bucket entries may have only a caller-supplied hash in D1.
+    headers["x-stealth-sha256"] = verifiedSha;
+    return new Response(headOnly ? null : object.body, { headers });
   }
+  const invalid = () => errorJson("对象分块不完整或已变更，请重试。", 503, "storage_inconsistent");
+  const expected = Math.max(1, Math.ceil(meta.byte_length / CHUNK_SIZE));
+  if (meta.storage_kind !== "d1" || !Number.isSafeInteger(meta.byte_length) || meta.byte_length < 0 ||
+      meta.byte_length > MAX_D1_BLOB_BYTES || meta.chunk_count !== expected) return invalid();
 
-  if (meta.storage_kind === "r2" && env.SYNC_R2) {
-    const r2Obj = await env.SYNC_R2.get(`u/${userId}/${objectKey}`);
-    if (!r2Obj) return new Response(null, { status: 404 });
-    return new Response(r2Obj.body, {
-      status: 200,
-      headers: {
-        "content-type": "application/octet-stream",
-        "content-length": String(r2Obj.size),
-        "cache-control": "no-store",
-      },
-    });
-  }
-
-  // Stream D1 chunks sequentially without buffering all chunks into a giant JS array if possible
-  const { results } = await env.SYNC_DB.prepare(
-    "SELECT data FROM sync_chunks WHERE user_id = ? AND object_key = ? ORDER BY chunk_index ASC"
-  )
-    .bind(userId, objectKey)
-    .all();
-
+  const db = env.SYNC_DB;
+  const stats = await db.prepare(
+    "SELECT COUNT(*) AS n, SUM(length(data)) AS bytes, MIN(chunk_index) AS first_idx, MAX(chunk_index) AS last_idx FROM sync_chunks WHERE user_id = ? AND object_key = ?"
+  ).bind(userId, objectKey).first();
+  if (stats.n !== expected || stats.bytes !== meta.byte_length || stats.first_idx !== 0 || stats.last_idx !== expected - 1)
+    return invalid();
+  if (headOnly) return new Response(null, { headers });
   const assembled = new Uint8Array(meta.byte_length);
-  let offset = 0;
-  for (const row of results) {
-    const chunk = row.data instanceof Uint8Array ? row.data : new Uint8Array(row.data);
-    assembled.set(chunk, offset);
-    offset += chunk.byteLength;
+  for (let first = 0; first < expected; first += 2) {
+    const { results } = await db.prepare(
+      "SELECT chunk_index, data FROM sync_chunks WHERE user_id = ? AND object_key = ? AND chunk_index >= ? AND chunk_index < ? ORDER BY chunk_index"
+    ).bind(userId, objectKey, first, first + 2).all();
+    if (results.length !== Math.min(2, expected - first)) return invalid();
+    for (let i = 0; i < results.length; i++) {
+      const {chunk_index, data} = results[i];
+      const offset = (first + i) * CHUNK_SIZE;
+      if (chunk_index !== first + i || data.length !== Math.min(CHUNK_SIZE, assembled.length - offset)) return invalid();
+      assembled.set(data, offset);
+    }
   }
-  return new Response(assembled, {
-    status: 200,
-    headers: {
-      "content-type": "application/octet-stream",
-      "content-length": String(meta.byte_length),
-      "x-stealth-sha256": meta.sha256 || "",
-      "cache-control": "no-store",
-    },
-  });
+  // Concurrent replacement can span the bounded reads. Verify the original
+  // snapshot before sending any bytes with its digest.
+  if (await sha256Hex(assembled) !== meta.sha256) return invalid();
+  return new Response(assembled, { headers });
 }
 
 async function deleteObject(env, userId, objectKey) {
+  const db = env.SYNC_DB;
+  const meta = await db.prepare("SELECT storage_kind FROM sync_objects WHERE user_id = ? AND object_key = ?")
+    .bind(userId, objectKey).first();
+  if (meta?.storage_kind === "r2" && !env.SYNC_R2)
+    return errorJson("对象存储暂不可用。", 503, "storage_unavailable");
   if (env.SYNC_R2) {
-    await env.SYNC_R2.delete(`u/${userId}/${objectKey}`).catch(() => {});
+    try { await env.SYNC_R2.delete(`u/${userId}/${objectKey}`); }
+    catch { return errorJson("对象删除尚未完成，请重试。", 503, "storage_unavailable"); }
   }
-  await env.SYNC_DB.prepare("DELETE FROM sync_chunks WHERE user_id = ? AND object_key = ?")
-    .bind(userId, objectKey)
-    .run();
-  await env.SYNC_DB.prepare("DELETE FROM sync_objects WHERE user_id = ? AND object_key = ?")
-    .bind(userId, objectKey)
-    .run();
+  await db.batch([
+    db.prepare("DELETE FROM sync_chunks WHERE user_id = ? AND object_key = ?").bind(userId, objectKey),
+    db.prepare("DELETE FROM sync_objects WHERE user_id = ? AND object_key = ?").bind(userId, objectKey)
+  ]);
+  return new Response(null, { status: 204 });
 }
 
 export default {
@@ -553,7 +603,8 @@ export default {
           .run();
 
         const appVer = body?.appVersion || request.headers.get("x-stealth-app-version") || "";
-        const session = await issueSession(env, userId, body?.deviceId, body?.deviceName, appVer);
+        const session = await issueSession(env, userId, body?.deviceId, body?.deviceName, appVer, verifier);
+        if (!session) return errorJson("凭据已更改，请重新登录。", 401, "invalid_credentials");
         return json({ ok: true, userId, email, sessionId: session.sessionId, accessToken: session.token, expiresAtUtc: session.expiresAtUtc }, 201);
       }
 
@@ -572,27 +623,16 @@ export default {
         if (!user) return errorJson("邮箱或主密码不正确。", 401, "invalid_credentials");
 
         const now = Math.floor(Date.now() / 1000);
-        if (user.locked_until > now) {
-          const wait = user.locked_until - now;
-          return errorJson(`尝试次数过多，请 ${wait} 秒后再试。`, 429, "locked_out");
-        }
+        if (!(await reserveAuthAttempt(env.SYNC_DB, user.id, user.auth_verifier, now)))
+          return errorJson("尝试次数过多，请稍后重试。", 429, "locked_out");
 
         const candidate = await computeServerVerifier(authHashHex, user.server_salt);
         const valid = await timingSafeHexEqual(env.TOKEN_SECRET, candidate, user.auth_verifier);
-        if (!valid) {
-          const nextFail = (user.failed_attempts || 0) + 1;
-          const lockUntil = nextFail >= MAX_FAILED_LOGINS ? now + LOCKOUT_SECONDS : 0;
-          await env.SYNC_DB.prepare("UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?")
-            .bind(nextFail >= MAX_FAILED_LOGINS ? 0 : nextFail, lockUntil, user.id)
-            .run();
+        if (!valid)
           return errorJson("邮箱或主密码不正确。", 401, "invalid_credentials");
-        }
-
-        await env.SYNC_DB.prepare("UPDATE users SET failed_attempts = 0, locked_until = 0, updated_at = ? WHERE id = ?")
-          .bind(now, user.id)
-          .run();
         const appVer = body?.appVersion || request.headers.get("x-stealth-app-version") || "";
-        const session = await issueSession(env, user.id, body?.deviceId, body?.deviceName, appVer);
+        const session = await issueSession(env, user.id, body?.deviceId, body?.deviceName, appVer, user.auth_verifier);
+        if (!session) return errorJson("凭据已更改，请重新登录。", 401, "invalid_credentials");
         return json({ ok: true, userId: user.id, email: user.email, sessionId: session.sessionId, accessToken: session.token, expiresAtUtc: session.expiresAtUtc });
       }
 
@@ -649,7 +689,7 @@ export default {
              COALESCE(SUM(CASE WHEN object_key NOT LIKE 'sync-v1/blobs/%' THEN byte_length ELSE 0 END), 0) AS meta_bytes,
              COALESCE(MAX(updated_at), 0) AS last_object_updated_at
            FROM sync_objects
-           WHERE user_id = ?`
+           WHERE user_id = ? AND storage_kind <> 'staging'`
         )
           .bind(session.userId)
           .first();
@@ -688,7 +728,8 @@ export default {
 
         if (currentAuthHashHex.length !== 64 || !HEX_RE.test(currentAuthHashHex) ||
             newAuthHashHex.length !== 64 || !HEX_RE.test(newAuthHashHex) ||
-            newKdfSaltHex.length !== 32 || !HEX_RE.test(newKdfSaltHex)) {
+            newKdfSaltHex.length !== 32 || !HEX_RE.test(newKdfSaltHex) ||
+            !Number.isInteger(newKdfIterations) || newKdfIterations < 100000 || newKdfIterations > 2000000) {
           return errorJson("轮换参数无效。", 400);
         }
 
@@ -696,6 +737,8 @@ export default {
           .bind(session.userId)
           .first();
         if (!user) return errorJson("账号不存在。", 404);
+        if (!(await reserveAuthAttempt(env.SYNC_DB, session.userId, user.auth_verifier, Math.floor(Date.now() / 1000))))
+          return errorJson("尝试次数过多，请稍后重试。", 429, "locked_out");
         const check = await computeServerVerifier(currentAuthHashHex, user.server_salt);
         if (!(await timingSafeHexEqual(env.TOKEN_SECRET, check, user.auth_verifier)))
           return errorJson("当前主密码校验失败。", 401, "invalid_credentials");
@@ -703,22 +746,24 @@ export default {
         const nextServerSalt = randomHex(16);
         const nextVerifier = await computeServerVerifier(newAuthHashHex, nextServerSalt);
         const now = Math.floor(Date.now() / 1000);
-        await env.SYNC_DB.prepare(
-          "UPDATE users SET kdf_salt = ?, kdf_iterations = ?, server_salt = ?, auth_verifier = ?, updated_at = ? WHERE id = ?"
-        )
-          .bind(newKdfSaltHex.toLowerCase(), newKdfIterations, nextServerSalt, nextVerifier, now, session.userId)
-          .run();
-        // Revoke other devices' stale sessions
-        await env.SYNC_DB.prepare("DELETE FROM sessions WHERE user_id = ? AND id != ?")
-          .bind(session.userId, session.sessionId)
-          .run();
+        const results = await env.SYNC_DB.batch([
+          env.SYNC_DB.prepare(`UPDATE users SET kdf_salt = ?, kdf_iterations = ?, server_salt = ?, auth_verifier = ?,
+            updated_at = ?, failed_attempts = 0, locked_until = 0 WHERE id = ? AND auth_verifier = ?
+            AND EXISTS (SELECT 1 FROM sessions WHERE id = ? AND user_id = ? AND expires_at > ?)`)
+            .bind(newKdfSaltHex.toLowerCase(), newKdfIterations, nextServerSalt, nextVerifier, now,
+              session.userId, user.auth_verifier, session.sessionId, session.userId, now),
+          env.SYNC_DB.prepare(`DELETE FROM sessions WHERE user_id = ? AND id != ?
+            AND EXISTS (SELECT 1 FROM users WHERE id = ? AND auth_verifier = ?)`)
+            .bind(session.userId, session.sessionId, session.userId, nextVerifier)
+        ]);
+        if (results[0].meta.changes !== 1) return errorJson("凭据已更改，请重新登录。", 401, "invalid_credentials");
         return json({ ok: true });
       }
 
       // --- Sync object endpoints ---
       if (path === "/v1/sync/manifest") {
-        if (method === "GET") return getObject(env, session.userId, "sync-v1/manifest.sealed", false);
-        if (method === "HEAD") return getObject(env, session.userId, "sync-v1/manifest.sealed", true);
+        if (method === "GET") return await getObject(env, session.userId, "sync-v1/manifest.sealed", false);
+        if (method === "HEAD") return await getObject(env, session.userId, "sync-v1/manifest.sealed", true);
         if (method === "PUT") {
           const nextRevHeader = request.headers.get("x-stealth-revision");
           const put = await putObject(env, session.userId, "sync-v1/manifest.sealed", request, MAX_META_BYTES);
@@ -734,8 +779,8 @@ export default {
       }
 
       if (path === "/v1/sync/catalog") {
-        if (method === "GET") return getObject(env, session.userId, "sync-v1/catalog.sealed", false);
-        if (method === "HEAD") return getObject(env, session.userId, "sync-v1/catalog.sealed", true);
+        if (method === "GET") return await getObject(env, session.userId, "sync-v1/catalog.sealed", false);
+        if (method === "HEAD") return await getObject(env, session.userId, "sync-v1/catalog.sealed", true);
         if (method === "PUT") {
           const put = await putObject(env, session.userId, "sync-v1/catalog.sealed", request, MAX_META_BYTES);
           if (put.error) return put.error;
@@ -747,22 +792,23 @@ export default {
         const name = decodeURIComponent(path.slice("/v1/sync/blobs/".length));
         if (!BLOB_NAME_RE.test(name)) return errorJson("非法媒体块名称。", 400);
         const key = "sync-v1/blobs/" + name;
-        if (method === "GET") return getObject(env, session.userId, key, false);
-        if (method === "HEAD") return getObject(env, session.userId, key, true);
+        if (method === "GET") return await getObject(env, session.userId, key, false);
+        if (method === "HEAD") return await getObject(env, session.userId, key, true);
         if (method === "PUT") {
           const put = await putObject(env, session.userId, key, request, 0);
           if (put.error) return put.error;
           return json({ ok: true, length: put.length });
         }
         if (method === "DELETE") {
-          await deleteObject(env, session.userId, key);
-          return new Response(null, { status: 204 });
+          return await deleteObject(env, session.userId, key);
         }
       }
 
       return errorJson("接口不存在。", 404, "not_found");
     } catch (err) {
-      console.error(JSON.stringify({ event: "worker_error", message: err?.message || String(err) }));
+      if (err instanceof BodyTooLarge) return errorJson("请求超过大小限制。", 413, "payload_too_large");
+      if (err instanceof SyntaxError) return errorJson("请求格式无效。", 400);
+      console.error(JSON.stringify({ event: "worker_error" }));
       return errorJson("云端同步服务内部错误，请稍后重试。", 500, "internal_error");
     }
   },

@@ -36,6 +36,15 @@ function Element([string]$Id) {
     $window.FindFirst([Windows.Automation.TreeScope]::Descendants,
         [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty,$Id))
 }
+function Assert-ProtectedInput($Field,[string]$Marker,[string]$Label) {
+    $Field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($Marker)
+    $value = $text = ''
+    try { $value = $Field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value } catch {}
+    try { $text = $Field.GetCurrentPattern([Windows.Automation.TextPattern]::Pattern).DocumentRange.GetText(-1) } catch {}
+    $metadata = @($Field.Current.Name, $Field.Current.HelpText, $Field.Current.ItemStatus, $value, $text) -join ' '
+    Check "$Label is a protected password field; UIA metadata, Value and Text withhold entered text" (
+        $Field.Current.IsPassword -and $Field.Current.ClassName -ceq 'PasswordBox' -and !$metadata.Contains($Marker))
+}
 function Run($Request, [string]$ErrorCode) {
     $reply = (& $agent -ProcessId $proc.Id -ExecutablePath $exe -Request $Request) | ConvertFrom-Json
     if ($ErrorCode) { Check "$($Request.action) rejected with $ErrorCode" (!$reply.ok -and $reply.error -ceq $ErrorCode); return }
@@ -57,7 +66,7 @@ try {
     foreach ($id in 'SetupMasterPwd','SetupConfirmPwd','SetupDecoyPwd','SetupDecoyConfirmPwd') {
         $field = Await { Element $id } $id
         $value = if ($id.StartsWith('SetupDecoy')) { $decoy } else { $master }
-        $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($value)
+        Assert-ProtectedInput $field $value $id
     }
     (Element 'SetupButton').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     $null = Await { Element 'ManageBarBookmarks' } 'unlocked setup'
@@ -66,12 +75,24 @@ try {
     Check 'tab strip releases both title actions and retains lock and cleaner navigation' (!(Element 'StatusBadge') -and !$hiddenButton -and (Element 'LockWorkspace') -and (Element 'Nav.cleaner'))
     $null = Run @{action='lock'}
     $field = Element 'UnlockPasswordBox'
-    $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('synthetic readback check')
-    $readable = $false
-    try { $readable = $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq 'synthetic readback check' } catch {}
-    Check 'native protected field and no bookmark controls on lock page' ($field.Current.IsPassword -and !$readable -and !(Element 'Rows') -and !(Element 'BrowserAddressInput'))
+    Assert-ProtectedInput $field 'synthetic readback check' 'UnlockPasswordBox'
+    Check 'no bookmark controls on lock page' (!(Element 'Rows') -and !(Element 'BrowserAddressInput'))
     Run @{action='list'} 'locked'
     Run @{action='unlock';password='synthetic wrong input'} 'unlock_failed'
+    # Use a short, pre-existing cooldown in this test's fresh vault. Submit only the known fixture credential.
+    $data = Join-Path $dir 'data'
+    $catalog = @(Get-ChildItem -LiteralPath $data -Recurse -File -Force -Filter 'system_catalog.dat')
+    if ($catalog.Count -ne 1) { throw 'Expected one synthetic vault catalog.' }
+    $ledger = Join-Path $catalog[0].DirectoryName 'unlock-state.dat'
+    $until = [DateTime]::UtcNow.AddSeconds(8).ToString('o')
+    $state = [Text.Encoding]::UTF8.GetBytes((@{Failures=5;Until=$until} | ConvertTo-Json -Compress))
+    $protected = [Security.Cryptography.ProtectedData]::Protect($state, [Text.Encoding]::UTF8.GetBytes('StealthWorkspace.Unlock.v1'), 'CurrentUser')
+    [IO.File]::WriteAllBytes($ledger, $protected)
+    Run @{action='unlock';password=$master} 'unlock_failed'
+    $null = Await { (Element 'UnlockButton') -and !(Element 'UnlockButton').Current.IsEnabled } 'disabled during cooldown'
+    Check 'known password remains locked; password field and submit are disabled' (
+        (Run @{action='status'}).state -ceq 'locked' -and !(Element 'UnlockPasswordBox').Current.IsEnabled)
+    $null = Await { (Element 'UnlockButton').Current.IsEnabled -and (Element 'UnlockPasswordBox').Current.IsEnabled } 'cooldown elapsed'
     $null = Run @{action='unlock';password=(ConvertTo-SecureString $master -AsPlainText -Force)}
     (Element 'Nav.cleaner').GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     $null = Await { !(Element 'ManageBarBookmarks') } 'leave browser'

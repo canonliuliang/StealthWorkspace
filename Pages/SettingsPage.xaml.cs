@@ -379,7 +379,7 @@ public sealed partial class SettingsPage : Page
         if (VaultWork.IsBusy) return;
 
         var current = CreatePasswordBox("当前主密码", "验证身份后才会修改");
-        var newPwd = CreatePasswordBox("新的主密码", "至少 6 个字符");
+        var newPwd = CreatePasswordBox("新的主密码", $"至少 {VaultService.MinPasswordLength} 个字符");
         var confirm = CreatePasswordBox("确认新密码", "再次输入新密码");
         var panel = new StackPanel { Spacing = 8 };
         panel.Children.Add(new TextBlock
@@ -392,15 +392,20 @@ public sealed partial class SettingsPage : Page
         panel.Children.Add(newPwd);
         panel.Children.Add(confirm);
 
-        if (!await ShowDialogAsync("修改主密码", panel, "开始重新加密")) return;
+        if (!await ShowDialogAsync("修改主密码", panel, "开始重新加密"))
+        {
+            current.Password = newPwd.Password = confirm.Password = "";
+            return;
+        }
 
         string oldPassword = current.Password;
         string newPassword = newPwd.Password;
         string newConfirm = confirm.Password;
+        current.Password = newPwd.Password = confirm.Password = "";
 
-        if (newPassword.Length < 6)
+        if (!VaultService.HasNewPasswordLength(newPassword))
         {
-            ShowInfo("新密码至少需要 6 个字符。", InfoBarSeverity.Warning);
+            ShowInfo($"新密码至少需要 {VaultService.MinPasswordLength} 个字符。", InfoBarSeverity.Warning);
             return;
         }
         if (!string.Equals(newPassword, newConfirm, StringComparison.Ordinal))
@@ -416,14 +421,12 @@ public sealed partial class SettingsPage : Page
             using var verify = await VaultService.Instance.VerifyPasswordAsync(oldPassword);
             if (verify.Status != VaultUnlockStatus.Success || verify.IsDecoy)
             {
-                verify.ForgetKey();
                 ShowInfo(verify.Status == VaultUnlockStatus.LockedOut
                     ? $"尝试次数过多，请等待 {Math.Max(1, verify.RetryAfterSeconds)} 秒后重试。"
                     : verify.Status == VaultUnlockStatus.Corrupted ? verify.Message : "当前主密码不正确。",
                     verify.Status == VaultUnlockStatus.LockedOut ? InfoBarSeverity.Warning : InfoBarSeverity.Error);
                 return;
             }
-            verify.ForgetKey();
 
             var progress = CreateProgress("正在重新加密真实媒体…");
             _work!.Token.ThrowIfCancellationRequested();
@@ -435,7 +438,7 @@ public sealed partial class SettingsPage : Page
             }
             try
             {
-                await VaultService.Instance.ChangeMasterPasswordAsync(newPassword, progress, _work.Token);
+                await VaultService.Instance.ChangeMasterPasswordAsync(newPassword, verify, progress, _work.Token);
                 if (previousCloudKey != null)
                 {
                     try
@@ -446,7 +449,7 @@ public sealed partial class SettingsPage : Page
                     }
                     catch (Exception cloudEx)
                     {
-                        AppLog.Warn("云端主密码轮换未完成：" + cloudEx.Message);
+                        AppLog.Warn("云端主密码轮换未完成", cloudEx);
                         ShowInfo("本机主密码已更新，但云端同步暂未连上，请稍后重新登录云端同步。", InfoBarSeverity.Warning);
                     }
                 }
@@ -478,7 +481,7 @@ public sealed partial class SettingsPage : Page
 
         bool hasDecoy = VaultService.Instance.HasDecoyVault;
         PasswordBox? oldDecoy = null;
-        var newPwd = CreatePasswordBox("新的诱饵密码", "至少 6 个字符");
+        var newPwd = CreatePasswordBox("新的诱饵密码", $"至少 {VaultService.MinPasswordLength} 个字符");
         var confirm = CreatePasswordBox("确认诱饵密码", "再次输入诱饵密码");
 
         var panel = new StackPanel { Spacing = 8 };
@@ -499,13 +502,17 @@ public sealed partial class SettingsPage : Page
         panel.Children.Add(newPwd);
         panel.Children.Add(confirm);
 
-        if (!await ShowDialogAsync(hasDecoy ? "修改诱饵密码" : "设置诱饵密码", panel, "确认")) return;
+        bool accepted = await ShowDialogAsync(hasDecoy ? "修改诱饵密码" : "设置诱饵密码", panel, "确认");
+        string? previousPassword = oldDecoy?.Password;
+        if (oldDecoy != null) oldDecoy.Password = "";
 
         string newPassword = newPwd.Password;
         string newConfirm = confirm.Password;
-        if (newPassword.Length < 6)
+        newPwd.Password = confirm.Password = "";
+        if (!accepted) return;
+        if (!VaultService.HasNewPasswordLength(newPassword))
         {
-            ShowInfo("诱饵密码至少需要 6 个字符。", InfoBarSeverity.Warning);
+            ShowInfo($"诱饵密码至少需要 {VaultService.MinPasswordLength} 个字符。", InfoBarSeverity.Warning);
             return;
         }
         if (!string.Equals(newPassword, newConfirm, StringComparison.Ordinal))
@@ -518,7 +525,7 @@ public sealed partial class SettingsPage : Page
         try
         {
             var progress = CreateProgress(hasDecoy ? "正在重新加密诱饵空间…" : "正在创建诱饵空间…");
-            await VaultService.Instance.SetDecoyPasswordAsync(newPassword, oldDecoy?.Password, progress, _work!.Token);
+            await VaultService.Instance.SetDecoyPasswordAsync(newPassword, previousPassword, progress, _work!.Token);
             ShowInfo(hasDecoy ? "诱饵密码已更新。" : "诱饵空间已创建。", InfoBarSeverity.Success);
             RefreshVaultSecuritySection();
         }
@@ -599,7 +606,7 @@ public sealed partial class SettingsPage : Page
     {
         Header = header,
         PlaceholderText = placeholder,
-        PasswordRevealMode = PasswordRevealMode.Peek,
+        PasswordRevealMode = PasswordRevealMode.Hidden,
         HorizontalAlignment = HorizontalAlignment.Stretch
     };
 

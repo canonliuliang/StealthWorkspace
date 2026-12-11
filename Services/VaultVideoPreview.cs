@@ -16,7 +16,7 @@ internal static class VaultVideoPreview
         // Decode only the visible card. The seekable stream and frame stay in memory.
         var (pixels, duration) = await Task.Run(async () =>
         {
-            using var stream = VaultService.Instance.OpenDecryptedStream(item);
+            using var stream = VaultService.Instance.OpenDecryptedStream(item, token);
             using var random = stream.AsRandomAccessStream();
             using var media = MediaSource.CreateFromStream(random, item.MimeType);
             using var player = new MediaPlayer { IsMuted = true, IsVideoFrameServerEnabled = true };

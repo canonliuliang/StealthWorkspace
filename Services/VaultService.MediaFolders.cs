@@ -146,7 +146,7 @@ public partial class VaultService
             foreach (var source in sources)
             {
                 token.ThrowIfCancellationRequested();
-                using var stream = OpenDecryptedStream(source);
+                using var stream = await Task.Run(() => OpenDecryptedStream(source, token), token).ConfigureAwait(false);
                 var (copy, _) = await ImportStreamCoreAsync(stream, source.OriginalFileName, epoch, null, token, staged: staged).ConfigureAwait(false);
                 copy.MediaFolderId = destination.Length == 0 ? null : destination;
                 copy.IsWebCollection = source.IsWebCollection;

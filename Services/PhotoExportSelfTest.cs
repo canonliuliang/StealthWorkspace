@@ -46,6 +46,21 @@ internal static class PhotoExportSelfTest
             if (!File.ReadAllBytes(source).SequenceEqual(original) || !File.ReadAllBytes(originalExport).SequenceEqual(original))
                 throw new InvalidDataException("Original photo changed.");
 
+            string? savedDigest = item.ContentSha256;
+            item.ContentSha256 = new string('0', 64);
+            try
+            {
+                foreach (bool strip in new[] { false, true })
+                {
+                    bool refused = false;
+                    try { await vault.ExportItemAsync(item, target, stripPhotoMetadata: strip); }
+                    catch (InvalidDataException) { refused = true; }
+                    if (!refused || !File.ReadAllBytes(target).SequenceEqual(png) || Directory.EnumerateFiles(root, "*.part").Any())
+                        throw new InvalidDataException("A conflicting content digest published an export.");
+                }
+            }
+            finally { item.ContentSha256 = savedDigest; }
+
             string invalid = Path.Combine(root, "corrupt-photo.jpg");
             await File.WriteAllBytesAsync(invalid, [0x41, 0x42, 0x43]);
             var corrupt = await vault.ImportFileAsync(invalid, false);

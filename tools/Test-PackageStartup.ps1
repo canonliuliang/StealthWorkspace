@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$AppDirectory,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [switch]$CheckAbout
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $AppDirectory).Path
@@ -19,6 +20,12 @@ $info.UseShellExecute = $false
 $info.WorkingDirectory = $root
 $info.RedirectStandardOutput = $true
 $info.Arguments = '--check-startup'
+if ($CheckAbout) {
+    if (![Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($library)).Contains('StealthWorkspace.PackageStartup.About.v1')) {
+        throw 'This package does not support the isolated About check.'
+    }
+    $info.Arguments = '--check-startup-about'
+}
 $child = [Diagnostics.Process]::Start($info)
 try {
     $stdout = $child.StandardOutput.ReadToEndAsync()
@@ -33,6 +40,10 @@ try {
     if ($timedOut) { throw "Startup check timed out: $report" }
     $lines = $result -split '\r?\n'
     $required = @('lock-page-visible=True','window-closed=True','vault-locked=True','browser-clean=True','temporary-data-removed=True','PACKAGE STARTUP: OK')
+    if ($CheckAbout) {
+        $identity = Get-Content -Raw -LiteralPath (Join-Path $root 'build-manifest.json') | ConvertFrom-Json
+        $required += "about-version=$($identity.displayVersion)"
+    }
     if ($child.ExitCode -ne 0 -or @($required | Where-Object { $_ -cnotin $lines }).Count -ne 0) {
         throw "The packaged WinUI lock page did not open and exit cleanly (exit $($child.ExitCode)): $report"
     }

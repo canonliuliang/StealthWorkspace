@@ -24,13 +24,13 @@ internal static class AuditSelfTest
         File.WriteAllBytes(source, original);
         string vaultRoot = Path.Combine(root, "audit-vault");
         var vault = new VaultService(vaultRoot);
-        await vault.InitializeVaultAsync("Main-A#123", "Decoy-A#123");
+        await vault.InitializeVaultAsync("Fixture-Main-A#123", "Fixture-Decoy-A#123");
         VaultItem item = await vault.ImportFileAsync(source, false);
         vault.Lock();
-        Require(vault.ApplyUnlock(vault.VerifyPassword("Decoy-A#123")));
+        Require(vault.ApplyUnlock(vault.VerifyPassword("Fixture-Decoy-A#123")));
         await vault.ImportFileAsync(source, false);
         vault.Lock();
-        Require(vault.ApplyUnlock(vault.VerifyPassword("Main-A#123")));
+        Require(vault.ApplyUnlock(vault.VerifyPassword("Fixture-Main-A#123")));
 
         void VerifyContents(VaultService target)
         {
@@ -45,15 +45,15 @@ internal static class AuditSelfTest
             int current = round;
             await Check($"Audit: consecutive real + decoy password rotation {round}", async () =>
             {
-                await vault.ChangeMasterPasswordAsync("Main-" + current + "#123");
-                await vault.SetDecoyPasswordAsync("Decoy-" + current + "#123",
-                    current == 1 ? "Decoy-A#123" : "Decoy-" + (current - 1) + "#123");
+                await vault.ChangeMasterPasswordAsync("Fixture-Main-" + current + "#123", vault.VerifyPassword(current == 1 ? "Fixture-Main-A#123" : "Fixture-Main-" + (current - 1) + "#123"));
+                await vault.SetDecoyPasswordAsync("Fixture-Decoy-" + current + "#123",
+                    current == 1 ? "Fixture-Decoy-A#123" : "Fixture-Decoy-" + (current - 1) + "#123");
                 vault.Lock();
                 vault = new VaultService(vaultRoot);
-                Require(vault.ApplyUnlock(vault.VerifyPassword("Decoy-" + current + "#123")) && vault.IsDecoyMode);
+                Require(vault.ApplyUnlock(vault.VerifyPassword("Fixture-Decoy-" + current + "#123")) && vault.IsDecoyMode);
                 VerifyContents(vault);
                 vault.Lock();
-                Require(vault.ApplyUnlock(vault.VerifyPassword("Main-" + current + "#123")) && !vault.IsDecoyMode);
+                Require(vault.ApplyUnlock(vault.VerifyPassword("Fixture-Main-" + current + "#123")) && !vault.IsDecoyMode);
                 VerifyContents(vault);
                 Require(!File.Exists(Path.Combine(vaultRoot, "rotate.dat")));
             });
@@ -61,14 +61,14 @@ internal static class AuditSelfTest
         await Check("Audit: main password cannot collide with decoy", async () =>
         {
             bool rejected = false;
-            try { await vault.ChangeMasterPasswordAsync("Decoy-3#123"); }
+            try { await vault.ChangeMasterPasswordAsync("Fixture-Decoy-3#123", vault.VerifyPassword("Fixture-Main-3#123")); }
             catch (ArgumentException) { rejected = true; }
             Require(rejected); VerifyContents(vault);
         });
         await Check("Audit: decoy password cannot collide with main", async () =>
         {
             bool rejected = false;
-            try { await vault.SetDecoyPasswordAsync("Main-3#123", "Decoy-3#123"); }
+            try { await vault.SetDecoyPasswordAsync("Fixture-Main-3#123", "Fixture-Decoy-3#123"); }
             catch (ArgumentException) { rejected = true; }
             Require(rejected); VerifyContents(vault);
         });
@@ -78,7 +78,7 @@ internal static class AuditSelfTest
             using (var held = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
             {
                 bool rejected = false;
-                try { await vault.ChangeMasterPasswordAsync("Blocked#123"); }
+                try { await vault.ChangeMasterPasswordAsync("Fixture-Blocked#123", vault.VerifyPassword("Fixture-Main-3#123")); }
                 catch (IOException) { rejected = true; }
                 Require(rejected);
             }
@@ -91,7 +91,7 @@ internal static class AuditSelfTest
             vault.Lock();
             File.WriteAllBytes(Path.Combine(vaultRoot, "system_catalog.dat"), [1, 2, 3]);
             vault = new VaultService(vaultRoot);
-            Require(vault.ApplyUnlock(vault.VerifyPassword("Main-3#123")));
+            Require(vault.ApplyUnlock(vault.VerifyPassword("Fixture-Main-3#123")));
             VerifyContents(vault);
             return Task.CompletedTask;
         });
@@ -105,7 +105,7 @@ internal static class AuditSelfTest
                 inspected = true;
             };
             vault.Lock(); Require(inspected);
-            Require(vault.ApplyUnlock(vault.VerifyPassword("Main-3#123")));
+            Require(vault.ApplyUnlock(vault.VerifyPassword("Fixture-Main-3#123")));
             return Task.CompletedTask;
         });
         await Check("Audit: background lock revokes key immediately and marshals collection", () =>
@@ -124,7 +124,7 @@ internal static class AuditSelfTest
 
         string sweepRoot = Path.Combine(root, "audit-sweep");
         var sweep = new VaultService(sweepRoot);
-        await sweep.InitializeVaultAsync("Sweep#123");
+        await sweep.InitializeVaultAsync("Fixture-Sweep#123");
         string media = Path.Combine(sweepRoot, "MediaVault");
         string orphan = Path.Combine(media, "recoverable.svault"), part = Path.Combine(media, "unfinished.part");
         File.WriteAllBytes(orphan, original); File.WriteAllText(part, "partial");
@@ -147,7 +147,7 @@ internal static class AuditSelfTest
             string journal = Path.Combine(vaultRoot, "rotate.dat");
             File.WriteAllBytes(journal, [1, 2, 3]);
             var pending = new VaultService(vaultRoot);
-            Require(pending.ApplyUnlock(pending.VerifyPassword("Main-3#123")));
+            Require(pending.ApplyUnlock(pending.VerifyPassword("Fixture-Main-3#123")));
             pending.SweepOrphanedMedia(); VerifyContents(pending);
             bool blocked = false;
             try { await pending.ImportFileAsync(source, false); }
@@ -157,7 +157,7 @@ internal static class AuditSelfTest
         });
         await Check("Audit: legacy self-referencing rotation journal cannot delete source", () =>
         {
-            var catalog = SelfTest.LegacyFixtureCatalog(File.ReadAllBytes(Path.Combine(vaultRoot, "system_catalog.dat")), "Main-3#123");
+            var catalog = SelfTest.LegacyFixtureCatalog(File.ReadAllBytes(Path.Combine(vaultRoot, "system_catalog.dat")), "Fixture-Main-3#123");
             string name = catalog.Items[0].StoredFileName;
             byte[] journal = JsonSerializer.SerializeToUtf8Bytes(new { IsDecoy = false, NewSaltHex = catalog.RealSaltHex,
                 NewHashHex = catalog.RealHashHex, NewIterations = catalog.Iterations,
@@ -165,7 +165,7 @@ internal static class AuditSelfTest
             string path = Path.Combine(vaultRoot, "rotate.dat");
             File.WriteAllBytes(path, ProtectedData.Protect(journal, null, DataProtectionScope.CurrentUser));
             var pending = new VaultService(vaultRoot);
-            Require(File.Exists(path) && pending.ApplyUnlock(pending.VerifyPassword("Main-3#123")));
+            Require(File.Exists(path) && pending.ApplyUnlock(pending.VerifyPassword("Fixture-Main-3#123")));
             VerifyContents(pending); pending.Lock(); File.Delete(path);
             return Task.CompletedTask;
         });
@@ -185,7 +185,7 @@ internal static class AuditSelfTest
         {
             await Check("Audit: interrupted rotation recovers " + (committed ? "committed" : "uncommitted") + " generation", () =>
             {
-                var catalog = SelfTest.LegacyFixtureCatalog(File.ReadAllBytes(Path.Combine(vaultRoot, "system_catalog.dat")), "Main-3#123");
+                var catalog = SelfTest.LegacyFixtureCatalog(File.ReadAllBytes(Path.Combine(vaultRoot, "system_catalog.dat")), "Fixture-Main-3#123");
                 string current = catalog.Items[0].StoredFileName, staged = Guid.NewGuid().ToString("N") + ".svault";
                 string stagedPath = Path.Combine(vaultRoot, "MediaVault", staged);
                 File.Copy(Path.Combine(vaultRoot, "MediaVault", current), stagedPath);
@@ -201,7 +201,7 @@ internal static class AuditSelfTest
                     Require(File.Exists(path) && File.Exists(stagedPath));
                 }
                 var recovered = new VaultService(vaultRoot);
-                Require(recovered.ApplyUnlock(recovered.VerifyPassword("Main-3#123")));
+                Require(recovered.ApplyUnlock(recovered.VerifyPassword("Fixture-Main-3#123")));
                 Require(!File.Exists(path) && !File.Exists(stagedPath));
                 VerifyContents(recovered); recovered.Lock();
                 return Task.CompletedTask;
@@ -214,7 +214,7 @@ internal static class AuditSelfTest
                 string primary = Path.Combine(vaultRoot, "system_catalog.dat");
                 byte[] saved = File.ReadAllBytes(primary);
                 File.WriteAllBytes(primary + ".bak", saved);
-                var catalog = SelfTest.LegacyFixtureCatalog(saved, "Main-3#123");
+                var catalog = SelfTest.LegacyFixtureCatalog(saved, "Fixture-Main-3#123");
                 string current = catalog.Items.Single().StoredFileName;
                 string alternate = Guid.NewGuid().ToString("N") + ".svault";
                 string alternatePath = Path.Combine(vaultRoot, "MediaVault", alternate);
@@ -228,7 +228,7 @@ internal static class AuditSelfTest
                 try
                 {
                     var recovered = new VaultService(vaultRoot);
-                    Require(recovered.ApplyUnlock(recovered.VerifyPassword("Main-3#123")));
+                    Require(recovered.ApplyUnlock(recovered.VerifyPassword("Fixture-Main-3#123")));
                     VerifyContents(recovered);
                     Require(File.Exists(path) == !committed && File.Exists(alternatePath) == !committed);
                     if (committed) await recovered.DeleteItemAsync(recovered.VisibleItems.Single());
@@ -250,9 +250,9 @@ internal static class AuditSelfTest
         await Check("Audit: first decoy creation also rejects the main password", async () =>
         {
             var empty = new VaultService(Path.Combine(root, "audit-no-decoy"));
-            await empty.InitializeVaultAsync("MainOnly#123");
+            await empty.InitializeVaultAsync("Fixture-MainOnly#123");
             bool rejected = false;
-            try { await empty.SetDecoyPasswordAsync("MainOnly#123"); }
+            try { await empty.SetDecoyPasswordAsync("Fixture-MainOnly#123"); }
             catch (ArgumentException) { rejected = true; }
             Require(rejected && !empty.HasDecoyVault); empty.Lock();
         });

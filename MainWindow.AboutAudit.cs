@@ -10,6 +10,19 @@ namespace StealthWorkspace;
 
 public sealed partial class MainWindow
 {
+    private static async Task CheckPackageAboutAsync(LockPage page)
+    {
+        MediaAcceptance.Invoke((Button)page.FindName("LockAboutButton"));
+        AboutDialog? dialog = null;
+        await WaitAboutAsync(() => (dialog = VisualTreeHelper.GetOpenPopupsForXamlRoot(page.XamlRoot)
+            .Select(p => FindAboutPart<AboutDialog>(p.Child)).FirstOrDefault(d => d is { IsLoaded: true })) != null, "packaged About");
+        var version = ((TextBlock)dialog!.FindName("VersionText")).Text;
+        var status = ((TextBlock)dialog.FindName("PublicationStatus")).Text;
+        if (version == AppInfo.DisplayVersion && status == AboutInfo.Status && !VaultService.Instance.IsUnlocked)
+            SmokeTest.Report("startup-check: about=" + version);
+        dialog.Hide();
+    }
+
     private async Task CheckAboutAuditAsync()
     {
         var vault = VaultService.Instance;

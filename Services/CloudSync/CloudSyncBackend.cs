@@ -52,6 +52,8 @@ internal sealed class StealthCloudApiClient : IDisposable
         string value = string.IsNullOrWhiteSpace(rawUrl) ? CloudSyncConfig.DefaultServerUrl : rawUrl.Trim();
         if (!Uri.TryCreate(value, UriKind.Absolute, out Uri? uri))
             throw new ArgumentException("同步服务器地址格式无效。");
+        if (uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0)
+            throw new ArgumentException("同步服务器地址不能包含凭据、查询或片段。");
         if (uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
             (uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) && uri.IsLoopback))
         {
@@ -84,13 +86,19 @@ internal sealed class StealthCloudApiClient : IDisposable
     private static HttpContent JsonBody(object payload) =>
         new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
 
+    private static async Task<string> ReadJsonAsync(HttpContent content, CancellationToken ct)
+    {
+        await content.LoadIntoBufferAsync(1024 * 1024, ct);
+        return await content.ReadAsStringAsync(ct);
+    }
+
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, string operation, CancellationToken ct)
     {
         if (response.IsSuccessStatusCode) return;
         string? serverMessage = null;
         try
         {
-            string body = await response.Content.ReadAsStringAsync(ct);
+            string body = await ReadJsonAsync(response.Content, ct);
             using var doc = JsonDocument.Parse(body);
             if (doc.RootElement.TryGetProperty("error", out var errProp) && errProp.ValueKind == JsonValueKind.String)
                 serverMessage = errProp.GetString();
@@ -110,7 +118,7 @@ internal sealed class StealthCloudApiClient : IDisposable
         using var req = CreateRequest(HttpMethod.Get, "health", authenticated: false);
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         await EnsureSuccessAsync(resp, "检查云服务状态", ct);
-        string text = await resp.Content.ReadAsStringAsync(ct);
+        string text = await ReadJsonAsync(resp.Content, ct);
         return JsonSerializer.Deserialize<CloudHealthResult>(text, JsonOptions)
             ?? throw new InvalidDataException("无法解析云服务响应。");
     }
@@ -120,10 +128,11 @@ internal sealed class StealthCloudApiClient : IDisposable
         using var req = CreateRequest(HttpMethod.Post, "v1/auth/kdf", JsonBody(new { email }), authenticated: false);
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         await EnsureSuccessAsync(resp, "获取账号密钥参数", ct);
-        string text = await resp.Content.ReadAsStringAsync(ct);
+        string text = await ReadJsonAsync(resp.Content, ct);
         var dto = JsonSerializer.Deserialize<CloudKdfParams>(text, JsonOptions)
             ?? throw new InvalidDataException("服务器返回了无效的密钥参数。");
-        if (string.IsNullOrWhiteSpace(dto.KdfSaltHex) || dto.KdfSaltHex.Length != 32 || dto.KdfIterations < 10_000)
+        if (dto.KdfSaltHex is not { Length: 32 } || !dto.KdfSaltHex.All(Uri.IsHexDigit) ||
+            dto.KdfIterations is < 100_000 or > 2_000_000)
             throw new InvalidDataException("服务器返回的密钥参数不完整。");
         return dto;
     }
@@ -144,7 +153,7 @@ internal sealed class StealthCloudApiClient : IDisposable
             authenticated: false);
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         await EnsureSuccessAsync(resp, "注册云端同步账号", ct);
-        string text = await resp.Content.ReadAsStringAsync(ct);
+        string text = await ReadJsonAsync(resp.Content, ct);
         return JsonSerializer.Deserialize<CloudAuthResult>(text, JsonOptions)
             ?? throw new InvalidDataException("注册响应无效。");
     }
@@ -163,7 +172,7 @@ internal sealed class StealthCloudApiClient : IDisposable
             authenticated: false);
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         await EnsureSuccessAsync(resp, "登录云端同步账号", ct);
-        string text = await resp.Content.ReadAsStringAsync(ct);
+        string text = await ReadJsonAsync(resp.Content, ct);
         return JsonSerializer.Deserialize<CloudAuthResult>(text, JsonOptions)
             ?? throw new InvalidDataException("登录响应无效。");
     }
@@ -180,7 +189,7 @@ internal sealed class StealthCloudApiClient : IDisposable
         using var req = CreateRequest(HttpMethod.Get, "v1/sync/overview", authenticated: true);
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         await EnsureSuccessAsync(resp, "获取云端设备与同步状态", ct);
-        string text = await resp.Content.ReadAsStringAsync(ct);
+        string text = await ReadJsonAsync(resp.Content, ct);
         var dto = JsonSerializer.Deserialize<CloudSyncOverview>(text, JsonOptions)
             ?? throw new InvalidDataException("无法解析云端状态概览响应。");
         return new CloudSyncOverview(
@@ -203,7 +212,7 @@ internal sealed class StealthCloudApiClient : IDisposable
             authenticated: true);
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         await EnsureSuccessAsync(resp, "远程下线设备", ct);
-        string text = await resp.Content.ReadAsStringAsync(ct);
+        string text = await ReadJsonAsync(resp.Content, ct);
         var dto = JsonSerializer.Deserialize<CloudRevokeSessionResult>(text, JsonOptions);
         return dto?.RevokedCurrent ?? false;
     }
@@ -213,7 +222,7 @@ internal sealed class StealthCloudApiClient : IDisposable
         using var req = CreateRequest(HttpMethod.Post, "v1/auth/sessions/revoke-others", authenticated: true);
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         await EnsureSuccessAsync(resp, "下线其他全部设备", ct);
-        string text = await resp.Content.ReadAsStringAsync(ct);
+        string text = await ReadJsonAsync(resp.Content, ct);
         var dto = JsonSerializer.Deserialize<CloudRevokeOthersResult>(text, JsonOptions);
         return dto?.RevokedCount ?? 0;
     }
@@ -279,7 +288,9 @@ internal sealed class StealthCloudApiClient : IDisposable
         string? dir = Path.GetDirectoryName(destinationPath);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         using var input = await resp.Content.ReadAsStreamAsync(ct);
-        using var output = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 128 * 1024, FileOptions.Asynchronous);
+        if (expectedLength < 0 || resp.Content.Headers.ContentLength is long length && length != expectedLength)
+            throw new InvalidDataException("云端媒体文件长度与清单不符。");
+        using var output = new FileStream(destinationPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024, FileOptions.Asynchronous);
         using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = new byte[128 * 1024];
         long total = 0;
@@ -287,13 +298,13 @@ internal sealed class StealthCloudApiClient : IDisposable
         while ((read = await input.ReadAsync(buffer.AsMemory(), ct)) > 0)
         {
             total += read;
-            if (expectedLength > 0 && total > expectedLength)
+            if (total > expectedLength)
                 throw new InvalidDataException("云端媒体文件大小超出清单声明长度。");
             hasher.AppendData(buffer, 0, read);
             await output.WriteAsync(buffer.AsMemory(0, read), ct);
             onBytesReceived?.Invoke(read);
         }
-        if (expectedLength > 0 && total != expectedLength)
+        if (total != expectedLength)
             throw new InvalidDataException("云端媒体文件下载不完整。");
         return Convert.ToHexString(hasher.GetHashAndReset());
     }
@@ -312,6 +323,7 @@ internal sealed class StealthCloudApiClient : IDisposable
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         if (resp.StatusCode == HttpStatusCode.NotFound) return null;
         await EnsureSuccessAsync(resp, "拉取云端同步数据", ct);
+        await resp.Content.LoadIntoBufferAsync(16 * 1024 * 1024, ct);
         return await resp.Content.ReadAsByteArrayAsync(ct);
     }
 }

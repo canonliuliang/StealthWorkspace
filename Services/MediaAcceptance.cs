@@ -162,7 +162,7 @@ internal static class MediaAcceptance
         string restoredRoot = Path.Combine(root, "restored-" + Guid.NewGuid().ToString("N"));
         var restored = new VaultService(restoredRoot);
         Require(await restored.RestoreBackupAsync(backupPath) == count, "backup restored into isolated empty vault");
-        Require(restored.ApplyUnlock(await Task.Run(() => restored.VerifyPassword("SmokeTest#123"))), "restored vault password accepted");
+        Require(restored.ApplyUnlock(await Task.Run(() => restored.VerifyPassword("Fixture-SmokeTest#123"))), "restored vault password accepted");
         foreach (var source in expected)
         {
             using Stream stream = restored.OpenDecryptedStream(restored.VisibleItems.Single(i => i.OriginalFileName == Path.GetFileName(source.Key)));

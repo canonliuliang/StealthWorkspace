@@ -13,7 +13,7 @@ internal static class PrivacyMigrationSelfTest
         string media = Directory.CreateDirectory(Path.Combine(root, "MediaVault")).FullName;
         string catalog = Path.Combine(root, "system_catalog.dat");
         string settings = Path.Combine(root, "settings.dat");
-        const string password = "HistoricalPrimary#2", secondPassword = "HistoricalSecondary#2";
+        const string password = "HistoricalPrimary#2", secondPassword = "Old#86";
         const string url = "https://fixture.invalid/private-bookmark";
         byte[] bytes = RandomNumberGenerator.GetBytes(CryptoService.DefaultChunkSize + 1234);
         byte[] hash = SHA256.HashData(bytes);
@@ -195,7 +195,10 @@ internal static class PrivacyMigrationSelfTest
                     slots[1].GetProperty("Body").GetBytesFromBase64().Length, "a single-password vault has two equally padded slots");
             }
             batchVault.Lock();
-            for (int i = 0; i < 5; i++) new VaultService(restoredRoot).VerifyPassword("incorrect-fixture-password").Dispose();
+            // Seed a known threshold using the historical DPAPI record, then verify reopening.
+            var previousThrottle = new { Failures = 5, Until = DateTime.UtcNow.AddSeconds(30) };
+            File.WriteAllBytes(Path.Combine(restoredRoot, "unlock-state.dat"), ProtectedData.Protect(
+                JsonSerializer.SerializeToUtf8Bytes(previousThrottle), "StealthWorkspace.Unlock.v1"u8.ToArray(), DataProtectionScope.CurrentUser));
             using var locked = new VaultService(restoredRoot).VerifyPassword(password);
             Check(locked.Status == VaultUnlockStatus.LockedOut && locked.RetryAfterSeconds > 0, "failed attempts and cooldown survive reopening the vault");
         }

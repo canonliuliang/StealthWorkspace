@@ -5,6 +5,11 @@ internal static class WorkspaceFileName
 {
     private static readonly char[] InvalidNameChars = Path.GetInvalidFileNameChars();
 
+    internal static bool IsSafeLeaf(string? name) =>
+        !string.IsNullOrWhiteSpace(name) && name.Length <= 255 &&
+        !name.Contains("..", StringComparison.Ordinal) && name[^1] is not ('.' or ' ') &&
+        name.IndexOfAny(InvalidNameChars) < 0 && !IsDeviceName(name);
+
     internal static string FullPath(string path)
     {
         string ordinary = path.Replace('/', '\\');

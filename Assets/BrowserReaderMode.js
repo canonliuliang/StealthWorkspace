@@ -15,6 +15,7 @@
     let activeOptions = { theme: 'Dark', fontFamily: 'Sans', fontSize: 18, lineHeight: 1.8, maxWidth: 760 };
     let settingsDirty = false;
     let escHandler = null;
+    let readerShadow = null;
 
     function countWeightedText(text) {
         if (!text) return 0;
@@ -164,7 +165,9 @@
     }
 
     function sanitizeClone(sourceNode, articleTitle) {
-        const clone = sourceNode.cloneNode(true);
+        const clone = document.createElement('div');
+        const sourceCopy = sourceNode.cloneNode(true);
+        while (sourceCopy.firstChild) clone.appendChild(sourceCopy.firstChild);
 
         // Remove unwanted nodes & ad containers
         clone.querySelectorAll('script, style, noscript, iframe, object, embed, form, input, select, textarea, button, nav, footer, aside, svg, canvas, template, dialog, [aria-hidden="true"], [data-stealth-ab-hidden]').forEach(n => n.remove());
@@ -252,7 +255,7 @@
     function probe() {
         try {
             const best = findBestArticleNode();
-            if (!best) return { readable: false, score: 0, active: !!document.getElementById(HOST_ID) };
+            if (!best) return { readable: false, score: 0, active: !!readerShadow?.host.isConnected };
             const stats = computeWordStats(best.el.textContent || '');
             const readable = best.score >= 48 && stats.totalUnits >= 80;
             return {
@@ -260,7 +263,7 @@
                 score: Math.round(best.score),
                 wordCount: stats.totalUnits,
                 readingMinutes: stats.minutes,
-                active: !!document.getElementById(HOST_ID)
+                active: !!readerShadow?.host.isConnected
             };
         } catch {
             return { readable: false, score: 0, active: false };
@@ -315,7 +318,7 @@
     }
 
     function enter(options) {
-        if (document.getElementById(HOST_ID)) {
+        if (readerShadow?.host.isConnected) {
             return { ok: true, alreadyActive: true };
         }
         if (!document.body) return { ok: false, reason: '页面尚未加载完成。' };
@@ -360,7 +363,8 @@
             position: 'fixed', inset: '0', zIndex: '2147483645',
             width: '100vw', height: '100vh', margin: '0', padding: '0'
         });
-        const shadow = host.attachShadow({ mode: 'open' });
+        const shadow = host.attachShadow({ mode: 'closed' });
+        readerShadow = shadow;
 
         // Collect headings for TOC
         const headings = [];
@@ -600,7 +604,8 @@
 
         // One-click clean text copy
         const copyBtn = shadow.getElementById('sr-copy-btn');
-        copyBtn.addEventListener('click', () => {
+        copyBtn.addEventListener('click', event => {
+            if (!event.isTrusted) return;
             const bodyText = shadow.getElementById('sr-body').innerText || plainText;
             const full = `${meta.title}\n\n${bodyText.trim()}`;
             const done = () => {
@@ -609,9 +614,9 @@
                 setTimeout(() => { copyBtn.textContent = '复制正文'; copyBtn.classList.remove('active'); }, 1800);
             };
             if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-                navigator.clipboard.writeText(full).then(done).catch(done);
+                navigator.clipboard.writeText(full).then(done).catch(() => { copyBtn.textContent = '复制失败'; });
             } else {
-                done();
+                copyBtn.textContent = '复制不可用';
             }
         });
 
@@ -671,7 +676,8 @@
     }
 
     function exit() {
-        const host = document.getElementById(HOST_ID);
+        const host = readerShadow?.host;
+        readerShadow = null;
         if (escHandler) {
             document.removeEventListener('keydown', escHandler, true);
             escHandler = null;
@@ -686,8 +692,7 @@
     function updateOptions(options) {
         if (!options) return;
         activeOptions = Object.assign({}, activeOptions, options);
-        const host = document.getElementById(HOST_ID);
-        if (host && host.shadowRoot) applyReaderThemeVars(host.shadowRoot);
+        if (readerShadow?.host.isConnected) applyReaderThemeVars(readerShadow);
     }
 
     globalThis.__stealthReader = {
@@ -695,7 +700,8 @@
         enter,
         exit,
         updateOptions,
-        isActive: () => !!document.getElementById(HOST_ID),
+        isActive: () => !!readerShadow?.host.isConnected,
+        get shadowRoot() { return readerShadow; },
         consumeSettings: () => {
             if (!settingsDirty) return null;
             settingsDirty = false;

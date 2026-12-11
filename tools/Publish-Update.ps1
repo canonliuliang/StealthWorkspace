@@ -1,146 +1,124 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 param(
-    [Parameter(Mandatory)][ValidatePattern('^RC(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$')][string]$Version,
+    [Parameter(Mandatory)][string]$Version,
+    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}\z')][string]$Commit,
+    [string]$Authorization,
     [string]$PackageRoot,
-    [string]$WorkerBaseUrl = 'https://stealth-cloud-sync.stealth-sync-liu.workers.dev',
-    [string]$RepoSlug = 'canonliuliang/StealthWorkspace',
-    [string]$PublishToken = $env:STEALTH_UPDATE_PUBLISH_TOKEN,
+    [ValidateSet('https://stealth-cloud-sync.stealth-sync-liu.workers.dev')][string]$WorkerBaseUrl = 'https://stealth-cloud-sync.stealth-sync-liu.workers.dev',
+    [ValidateSet('canonliuliang/StealthWorkspace')][string]$RepoSlug = 'canonliuliang/StealthWorkspace',
+    [string]$PublishToken,
+    [switch]$Plan,
     [switch]$SkipGitHubUpload,
     [switch]$Prerelease,
     [string]$SourceRoot = (Join-Path $PSScriptRoot '..')
 )
 $ErrorActionPreference = 'Stop'
-$repoRoot = (Resolve-Path -LiteralPath $SourceRoot).Path
-$WorkerBaseUrl = $WorkerBaseUrl.TrimEnd('/')
-
-if (!$PackageRoot) {
-    $relDir = Join-Path $repoRoot "artifacts/release-builds/$Version"
-    $locDir = Join-Path $repoRoot "artifacts/local-builds/$Version"
-    $PackageRoot = if (Test-Path -LiteralPath $relDir -PathType Container) { $relDir } else { $locDir }
+. (Join-Path $PSScriptRoot 'Version.Common.ps1')
+$numbers = Get-ProductNumbers $Version
+if (!$Plan -and $Authorization -cne "PUBLISH $Version@$Commit") {
+    throw 'The update feed requires explicit authorization for this version and commit.'
 }
-$pkgRoot = (Resolve-Path -LiteralPath $PackageRoot).Path
-
-# Load DPAPI-protected per-user publish token if not supplied via parameter or env var
-if ([string]::IsNullOrWhiteSpace($PublishToken)) {
-    $tokenPath = Join-Path $env:LOCALAPPDATA 'StealthWorkspace\update-publish-token.dpapi'
-    if (Test-Path -LiteralPath $tokenPath -PathType Leaf) {
-        Add-Type -AssemblyName System.Security
-        $protected = [IO.File]::ReadAllBytes($tokenPath)
-        $plain = [Security.Cryptography.ProtectedData]::Unprotect($protected, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)
-        $PublishToken = [Text.Encoding]::UTF8.GetString($plain).Trim()
-    }
-}
-if ([string]::IsNullOrWhiteSpace($PublishToken)) {
-    throw 'Missing publish token. Pass -PublishToken, set $env:STEALTH_UPDATE_PUBLISH_TOKEN, or store DPAPI token at %LOCALAPPDATA%\StealthWorkspace\update-publish-token.dpapi.'
+$root = (Resolve-Path -LiteralPath $SourceRoot).Path
+$ref = "refs/tags/$Version"
+$tagType = Invoke-VersionGit $root @('cat-file','-t',$ref)
+$tagId = Invoke-VersionGit $root @('rev-parse','--verify',$ref)
+$source = Invoke-VersionGit $root @('rev-parse','--verify',"$ref^{commit}")
+if ($tagType.Code -ne 0 -or $tagType.Lines[0] -cne 'tag' -or $tagId.Code -ne 0 -or
+    $source.Code -ne 0 -or $source.Lines[0] -cne $Commit) {
+    throw 'The reviewed commit must match the local annotated release tag.'
 }
 
-# Parse release notes for $Version from CHANGELOG.md
-$changelogPath = Join-Path $repoRoot 'CHANGELOG.md'
-$notes = [Collections.Generic.List[string]]::new()
-$inSection = $false
-foreach ($raw in Get-Content -LiteralPath $changelogPath) {
-    $line = $raw.Trim()
-    if ($line.StartsWith('## ')) {
-        if ($inSection) { break }
-        $heading = $line.Substring(3).TrimStart('[', '*', ' ')
-        if ($heading -match ("^" + [regex]::Escape($Version) + "(?:\s|$|·)")) {
-            $inSection = $true
-        }
-        continue
-    }
-    if ($inSection -and ($line.StartsWith('- ') -or $line.StartsWith('* '))) {
-        $cleaned = ($line.Substring(2) -replace '\[([^\]]+)\]\([^)]+\)', '$1').Replace('**', '').Replace('`', '').Trim()
-        if ($cleaned.Length -gt 0) { $notes.Add($cleaned) }
-    }
-}
-
+# GitHub releases and immutable assets are created by the approved publication workflow.
+# Older invocations may still pass -SkipGitHubUpload and -Prerelease.
+if (!$PackageRoot) { $PackageRoot = Join-Path $root "artifacts/published/$Version" }
+$packageDir = (Resolve-Path -LiteralPath $PackageRoot).Path
+& "$PSScriptRoot/Test-ReleaseAssets.ps1" -Directory $packageDir -Version $Version -ExpectedCommit $Commit | Out-Null
+$assets = [ordered]@{}
 $packages = [ordered]@{}
-$uploadFiles = [Collections.Generic.List[string]]::new()
-$shaLines = [Collections.Generic.List[string]]::new()
-$numericVersion = $null
-
-foreach ($rid in @('win-x64', 'win-arm64')) {
-    $ridDir = Join-Path $pkgRoot $rid
+function Measure-Asset([IO.FileInfo]$File) {
+    [pscustomobject]@{ Hash = (Get-FileHash -LiteralPath $File.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); Size = $File.Length }
+}
+$assets['SHA256SUMS.txt'] = Measure-Asset (Get-Item -LiteralPath (Join-Path $packageDir 'SHA256SUMS.txt'))
+$releaseUrl = "https://github.com/$RepoSlug/releases"
+foreach ($rid in 'win-x64','win-arm64') {
     $zipName = "Stealth-$Version-$rid.zip"
-    $zipPath = Join-Path $ridDir $zipName
-    if (!(Test-Path -LiteralPath $zipPath -PathType Leaf)) {
-        throw "Missing package archive for ${rid}: $zipPath"
-    }
-    $zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    $zipSize = (Get-Item -LiteralPath $zipPath).Length
-    $uploadFiles.Add($zipPath)
-    $shaLines.Add("$zipHash  $zipName")
-
-    $manifestPath = Join-Path $ridDir 'app\build-manifest.json'
-    if (!$numericVersion -and (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
-        $bm = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-        $numericVersion = $bm.numericVersion
-    }
-
-    $ghZipUrl = "https://github.com/$RepoSlug/releases/download/$Version/$zipName"
+    $zip = @(Get-ChildItem -LiteralPath $packageDir -Recurse -File -Filter $zipName)
+    if ($zip.Count -ne 1) { throw "Expected exactly one $zipName." }
+    $assets[$zipName] = Measure-Asset $zip[0]
     $entry = [ordered]@{
-        url       = "$WorkerBaseUrl/v1/updates/download/$rid"
-        directUrl = $ghZipUrl
-        sha256    = $zipHash
-        sizeBytes = $zipSize
+        url = "$WorkerBaseUrl/v1/updates/download/$rid"
+        directUrl = "$releaseUrl/download/$Version/$zipName"
+        sha256 = $assets[$zipName].Hash
+        sizeBytes = $assets[$zipName].Size
     }
-
     $setupName = "Stealth-Setup-$Version-$rid.exe"
-    $setupPath = Join-Path $ridDir $setupName
-    if (Test-Path -LiteralPath $setupPath -PathType Leaf) {
-        $setupHash = (Get-FileHash -LiteralPath $setupPath -Algorithm SHA256).Hash.ToLowerInvariant()
-        $uploadFiles.Add($setupPath)
-        $shaLines.Add("$setupHash  $setupName")
+    $setup = @(Get-ChildItem -LiteralPath $packageDir -Recurse -File -Filter $setupName)
+    if ($setup.Count -gt 1) { throw "Expected at most one $setupName." }
+    if ($setup.Count -eq 1) {
+        $assets[$setupName] = Measure-Asset $setup[0]
         $entry.installerUrl = "$WorkerBaseUrl/v1/updates/installer/$rid"
-        $entry.installerUpstreamUrl = "https://github.com/$RepoSlug/releases/download/$Version/$setupName"
-        $entry.installerSha256 = $setupHash
+        $entry.installerUpstreamUrl = "$releaseUrl/download/$Version/$setupName"
+        $entry.installerSha256 = $assets[$setupName].Hash
     }
-
     $packages[$rid] = $entry
 }
 
-$combinedSumsPath = Join-Path $pkgRoot 'SHA256SUMS.txt'
-$shaLines | Set-Content -LiteralPath $combinedSumsPath -Encoding ascii
-$uploadFiles.Add($combinedSumsPath)
-
-if (!$SkipGitHubUpload) {
-    $gh = Get-Command 'gh' -ErrorAction SilentlyContinue
-    if (!$gh) { throw 'GitHub CLI (gh) is required to upload release assets. Install gh or pass -SkipGitHubUpload after uploading assets manually.' }
-
-    $notesFile = [IO.Path]::GetTempFileName()
-    try {
-        ($notes | ForEach-Object { "- $_" }) | Set-Content -LiteralPath $notesFile -Encoding utf8
-        $existing = & gh release view $Version --repo $RepoSlug 2>$null
-        if ($LASTEXITCODE -eq 0) {
-            Write-Output "Updating existing GitHub Release $Version..."
-            & gh release upload $Version @uploadFiles --repo $RepoSlug --clobber
-            if ($LASTEXITCODE -ne 0) { throw 'gh release upload failed.' }
-        } else {
-            Write-Output "Creating GitHub Release $Version..."
-            $createArgs = @('release', 'create', $Version) + $uploadFiles + @('--repo', $RepoSlug, '--title', "Stealth $Version", '--notes-file', $notesFile)
-            if ($Prerelease) { $createArgs += '--prerelease' }
-            & gh @createArgs
-            if ($LASTEXITCODE -ne 0) { throw 'gh release create failed.' }
-        }
-    } finally {
-        Remove-Item -LiteralPath $notesFile -ErrorAction SilentlyContinue
+# Read the annotated version's changelog even when publishing from a newer tools checkout.
+$changelog = Invoke-VersionGit $root @('show',"$($Commit):CHANGELOG.md")
+if ($changelog.Code -ne 0) { throw 'Could not read the reviewed changelog.' }
+$notes = [Collections.Generic.List[string]]::new()
+$inSection = $false
+foreach ($line in $changelog.Lines) {
+    if ($line.StartsWith('## ')) {
+        if ($inSection) { break }
+        $inSection = $line -cmatch ('^##\s+' + [regex]::Escape($Version) + '(?:\s|$|·)')
+    } elseif ($inSection -and $line -match '^[-*]\s+(.+)') {
+        $notes.Add(($Matches[1] -replace '\[([^\]]+)\]\([^)]+\)', '$1').Replace('**','').Replace([char]96, [char]32).Trim())
     }
 }
-
-$manifestPayload = [ordered]@{
-    version        = $Version
-    numericVersion = $numericVersion
-    publishedAtUtc = [DateTime]::UtcNow.ToString('o')
-    notes          = @($notes)
-    releaseUrl     = "https://github.com/$RepoSlug/releases/tag/$Version"
-    packages       = $packages
+if (!$inSection) { throw 'The reviewed changelog has no section for this release.' }
+$payload = [ordered]@{
+    version = $Version; numericVersion = $numbers.NumericVersion; notes = $notes.ToArray()
+    releaseUrl = "$releaseUrl/tag/$Version"; packages = $packages
+}
+if ($Plan) {
+    [pscustomobject]@{ version = $Version; commit = $Commit; assets = $assets; feed = $payload; mode = 'offline' }
+    return
 }
 
-$bodyJson = $manifestPayload | ConvertTo-Json -Depth 8
-$resp = Invoke-RestMethod -Method Put `
-    -Uri "$WorkerBaseUrl/v1/updates/latest.json" `
-    -Headers @{ Authorization = "Bearer $PublishToken" } `
-    -ContentType 'application/json; charset=utf-8' `
-    -Body ([Text.Encoding]::UTF8.GetBytes($bodyJson))
-
-Write-Output "Published update feed to $WorkerBaseUrl/v1/updates/latest.json -> version=$($resp.version)"
+$api = "https://api.github.com/repos/$RepoSlug"
+$tag = Invoke-RestMethod -Uri "$api/git/ref/tags/$Version" -MaximumRedirection 0
+if ($tag.ref -cne $ref -or $tag.object.type -cne 'tag' -or $tag.object.sha -cne $tagId.Lines[0]) {
+    throw 'The official GitHub tag differs from the reviewed annotated tag.'
+}
+$release = Invoke-RestMethod -Uri "$api/releases/tags/$Version" -MaximumRedirection 0
+if ($release.tag_name -cne $Version -or $release.html_url -cne $payload.releaseUrl -or
+    $release.draft -ne $false -or $release.prerelease -ne $true -or !$release.published_at) {
+    throw 'Complete the approved GitHub publication before promoting the update feed.'
+}
+foreach ($name in $assets.Keys) {
+    $remote = @($release.assets | Where-Object name -CEQ $name)
+    if ($remote.Count -ne 1 -or $remote[0].state -cne 'uploaded' -or
+        $remote[0].browser_download_url -cne "$releaseUrl/download/$Version/$name" -or
+        $remote[0].size -ne $assets[$name].Size -or $remote[0].digest -cne "sha256:$($assets[$name].Hash)") {
+        throw "The immutable official release asset does not match the local file: $name"
+    }
+}
+$payload.publishedAtUtc = ([DateTimeOffset]($release.published_at)).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+# Resolve the credential only after local and public provenance checks. Never send it on redirects.
+if ([string]::IsNullOrWhiteSpace($PublishToken)) { $PublishToken = $env:STEALTH_UPDATE_PUBLISH_TOKEN }
+if ([string]::IsNullOrWhiteSpace($PublishToken)) {
+    $tokenPath = Join-Path $env:LOCALAPPDATA 'StealthWorkspace\update-publish-token.dpapi'
+    if (Test-Path -LiteralPath $tokenPath -PathType Leaf) {
+        $plain = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($tokenPath), $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)
+        try { $PublishToken = [Text.Encoding]::UTF8.GetString($plain).Trim() }
+        finally { [Array]::Clear($plain, 0, $plain.Length) }
+    }
+}
+if ([string]::IsNullOrWhiteSpace($PublishToken)) { throw 'The official update feed publish credential is unavailable.' }
+$body = [Text.Encoding]::UTF8.GetBytes(($payload | ConvertTo-Json -Depth 8))
+try {
+    $response = Invoke-RestMethod -Method Put -Uri "$WorkerBaseUrl/v1/updates/latest.json" -MaximumRedirection 0 -Headers @{ Authorization = "Bearer $PublishToken" } -ContentType 'application/json; charset=utf-8' -Body $body
+} finally { $PublishToken = $null }
+if ($response.ok -ne $true -or $response.version -cne $Version) { throw 'The official update feed did not confirm this version.' }
+Write-Output "Published update feed for $Version at $Commit."

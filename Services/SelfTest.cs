@@ -522,7 +522,7 @@ public static class SelfTest
                 var vault = new VaultService(vaultRoot);
                 Report(!vault.HasVault && !vault.IsCorrupted, "Empty vault detected");
 
-                await vault.InitializeVaultAsync("Master#123456", "Decoy#123456");
+                await vault.InitializeVaultAsync("Fixture-Master#123456", "Fixture-Decoy#123456");
                 Report(vault.IsUnlocked && !vault.IsDecoyMode, "Vault initialized & unlocked");
 
                 byte[] realData = CryptoService.GenerateRandomBytes(2 * 1024 * 1024 + 321);
@@ -549,12 +549,12 @@ public static class SelfTest
                 wrong.ForgetKey();
                 Report(wrong.Status == VaultUnlockStatus.WrongPassword, "Wrong password rejected", wrong.Status.ToString());
 
-                var realUnlock = vault.VerifyPassword("Master#123456");
+                var realUnlock = vault.VerifyPassword("Fixture-Master#123456");
                 Report(vault.ApplyUnlock(realUnlock), "Master unlock");
                 Report(vault.VisibleItems.Count == 1, "Real vault item visible");
 
                 vault.Lock();
-                var decoyUnlock = vault.VerifyPassword("Decoy#123456");
+                var decoyUnlock = vault.VerifyPassword("Fixture-Decoy#123456");
                 Report(decoyUnlock.Status == VaultUnlockStatus.Success && decoyUnlock.IsDecoy, "Decoy password recognized");
                 Report(vault.ApplyUnlock(decoyUnlock), "Decoy unlock");
                 Report(vault.IsDecoyMode && vault.VisibleItems.Count == 0, "Decoy vault is separate/empty");
@@ -566,7 +566,7 @@ public static class SelfTest
                 Report(vault.VisibleItems.Count == 1, "Import into decoy vault");
 
                 vault.Lock();
-                var realUnlock2 = vault.VerifyPassword("Master#123456");
+                var realUnlock2 = vault.VerifyPassword("Fixture-Master#123456");
                 vault.ApplyUnlock(realUnlock2);
                 Report(!vault.IsDecoyMode && vault.VisibleItems.Count == 1 && vault.VisibleItems[0].Id != decoyItem.Id,
                     "Master view isolated from decoy items");
@@ -580,9 +580,9 @@ public static class SelfTest
                         "Pre-rotation stream still valid");
                 }
 
-                await vault.ChangeMasterPasswordAsync("NewMaster#123456");
+                await vault.ChangeMasterPasswordAsync("NewMaster#123456", vault.VerifyPassword("Fixture-Master#123456"));
                 vault.Lock();
-                var oldMaster = vault.VerifyPassword("Master#123456");
+                var oldMaster = vault.VerifyPassword("Fixture-Master#123456");
                 oldMaster.ForgetKey();
                 Report(oldMaster.Status == VaultUnlockStatus.WrongPassword, "Old master password rejected after rotation");
                 var newMaster = vault.VerifyPassword("NewMaster#123456");
@@ -597,7 +597,7 @@ public static class SelfTest
                         "Rotated file still decrypts correctly");
                 }
 
-                await vault.SetDecoyPasswordAsync("NewDecoy#123456", oldDecoyPassword: "Decoy#123456");
+                await vault.SetDecoyPasswordAsync("NewDecoy#123456", oldDecoyPassword: "Fixture-Decoy#123456");
                 vault.Lock();
                 var newDecoy = vault.VerifyPassword("NewDecoy#123456");
                 Report(vault.ApplyUnlock(newDecoy) && vault.IsDecoyMode && vault.VisibleItems.Count == 1,

@@ -59,11 +59,14 @@ public sealed partial class BrowserTabControl
                 throw new InvalidOperationException("Failed to enter Reader Mode");
             await Task.Delay(350);
 
-            string readerCheck = await EvaluateAuditAsync("""
+            if (await EvaluateAuditAsync("typeof globalThis.__stealthReader === 'undefined' && document.getElementById('stealth-reader-overlay-9a3f1e')?.shadowRoot === null") != "true")
+                throw new InvalidOperationException("Reader controls or settings state exposed to the page world");
+            int readerContext = await IsolatedContextAsync(_hookedCore!, ArticleReaderWorld);
+            string readerCheck = await EvaluateWorldAsync(_hookedCore!, readerContext, """
                 (() => {
                   const host = document.getElementById('stealth-reader-overlay-9a3f1e');
-                  if (!host || !host.shadowRoot) return { mounted: false };
-                  const sr = host.shadowRoot;
+                  const sr = globalThis.__stealthReader.shadowRoot;
+                  if (!host || !sr || sr.host !== host) return { mounted: false };
                   const title = sr.getElementById('sr-title')?.textContent || '';
                   const img = sr.querySelector('#sr-body img');
                   const tocLinks = sr.querySelectorAll('.sr-toc-link').length;
@@ -87,9 +90,9 @@ public sealed partial class BrowserTabControl
             await Task.Delay(250);
             await SaveWebPreviewAsync("webview-reader-dark.png");
 
-            string readerInteract = await EvaluateAuditAsync("""
+            string readerInteract = await EvaluateWorldAsync(_hookedCore!, readerContext, """
                 (() => {
-                  const sr = document.getElementById('stealth-reader-overlay-9a3f1e')?.shadowRoot;
+                  const sr = globalThis.__stealthReader.shadowRoot;
                   sr?.querySelector('[data-theme="Sepia"]')?.click();
                   sr?.querySelector('[data-font="Serif"]')?.click();
                   const img = sr?.querySelector('#sr-body img');
@@ -98,7 +101,6 @@ public sealed partial class BrowserTabControl
                   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
                   const lightboxClosed = sr?.getElementById('sr-lightbox')?.classList.contains('open') === false;
                   const readerStayedOpen = !!document.getElementById('stealth-reader-overlay-9a3f1e');
-                  sr?.getElementById('sr-copy-btn')?.click();
                   const pctText = sr?.getElementById('sr-pct')?.textContent || '';
                   return { lightboxOpened, lightboxClosed, readerStayedOpen, hasRemainingTime: pctText.includes('约剩') };
                 })()

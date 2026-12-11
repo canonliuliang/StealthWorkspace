@@ -39,6 +39,19 @@ internal static class CloudSyncSelfTest
         var openedM = CloudSyncCrypto.OpenManifest(sealedM, syncKey);
         Check(openedM.Revision == 1 && openedM.VaultIdentity == "vault-1", "manifest AEAD V2 round-trip");
 
+        var validBlob = new CloudSyncBlobEntry("fixture.svault", CryptoService.HeaderSizeV2, new string('B', 64));
+        foreach (var invalid in new[] {
+            sampleManifest with { Blobs = [validBlob, validBlob with { Name = "FIXTURE.svault" }] },
+            sampleManifest with { Blobs = [validBlob with { Name = "NUL.svault" }] },
+            sampleManifest with { Blobs = [validBlob with { Length = 0 }] },
+            sampleManifest with { IncludesMedia = false, Blobs = [validBlob] } })
+        {
+            bool refused = false;
+            try { _ = CloudSyncCrypto.OpenManifest(CloudSyncCrypto.SealManifest(invalid, syncKey), syncKey); }
+            catch (InvalidDataException) { refused = true; }
+            Check(refused, "authenticated manifest rejects inconsistent entry " + invalid.Blobs[0].Name + "/" + invalid.Blobs.Count + "/" + invalid.IncludesMedia);
+        }
+
         bool wrongKeyRejected = false;
         try { _ = CloudSyncCrypto.OpenManifest(sealedM, otherKey); }
         catch (InvalidDataException) { wrongKeyRejected = true; }
@@ -196,7 +209,7 @@ internal static class CloudSyncSelfTest
         byte[] oldMasterKey = vaultA.CopyUnlockedCloudKeyMaterial().MasterKeyCopy;
         try
         {
-            await vaultA.ChangeMasterPasswordAsync(rotatedPwd);
+            await vaultA.ChangeMasterPasswordAsync(rotatedPwd, vaultA.VerifyPassword(masterPwd));
             await syncA.RotateCloudPasswordAsync(oldMasterKey);
         }
         finally
@@ -239,6 +252,41 @@ internal static class CloudSyncSelfTest
 
         syncA.ClearHistory();
         Check(syncA.LoadProfile().State.History.Count == 0, "ClearHistory empties persisted history cleanly");
+
+        var snap = await vaultA.CaptureCloudSyncSnapshotAsync(true, default);
+        string validationRoot = Path.Combine(syncRoot, "snapshot-validation");
+        string staging = Path.Combine(syncRoot, "snapshot-stage");
+        Directory.CreateDirectory(staging);
+        var restoring = new VaultService(validationRoot);
+        foreach (var blob in snap.Blobs) File.Copy(snap.BlobPaths[blob.Name], Path.Combine(staging, blob.Name));
+        bool incomplete = false;
+        try { await restoring.RestoreFromCloudSyncAsync(snap.Catalog, staging, snap.Blobs.Skip(1).ToList(), default); }
+        catch (InvalidDataException) { incomplete = true; }
+        Check(incomplete && !restoring.HasVault, "incomplete snapshot preserves the empty target catalog");
+        var first = snap.Blobs[0];
+        string existing = Path.Combine(restoring.GetMediaFolderPath(), first.Name);
+        await File.WriteAllTextAsync(existing, "preserve existing synthetic media");
+        bool conflict = false;
+        try { await restoring.RestoreFromCloudSyncAsync(snap.Catalog, staging, snap.Blobs, default); }
+        catch (InvalidDataException) { conflict = true; }
+        Check(conflict && !restoring.HasVault && await File.ReadAllTextAsync(existing) == "preserve existing synthetic media",
+            "same-name restore conflict preserves the original and refuses catalog publication");
+        File.Copy(snap.BlobPaths[first.Name], existing, overwrite: true);
+        int resumed = await restoring.RestoreFromCloudSyncAsync(snap.Catalog, staging, snap.Blobs, default);
+        Check(resumed == snap.Blobs.Count && restoring.HasVault, "restore resumes only when existing ciphertext matches the manifest");
+
+        syncA.UpdatePreferences(false, false);
+        Check(await vaultA.ImportFileAsync(fileB2, false) != null, "bookmark-only sync has a local-only media item");
+        Check(settingsA.AddBookmark("Metadata only", "https://metadata.stealth.example/"), "bookmark-only change prepared");
+        var partial = await syncA.SyncAsync(CloudSyncMode.SmartMerge);
+        var partialRoot = Path.Combine(syncRoot, "bookmark-only-restore");
+        var partialVault = new VaultService(partialRoot);
+        var partialSync = new CloudSyncService(partialVault, null, partialRoot);
+        var recovered = await partialSync.LoginAndRestoreNewDeviceAsync(email, rotatedPwd, cloudServer.BaseUrl);
+        Check(partial.UploadedBlobs == 0 && recovered.DownloadedBlobs == snap.Blobs.Count &&
+            partialVault.ApplyUnlock(partialVault.VerifyPassword(rotatedPwd)) && partialVault.VisibleItems.Count == snap.Blobs.Count &&
+            partialVault.PrivateBookmarks().Items.Any(item => item.Url == "https://metadata.stealth.example/"),
+            "bookmark-only upload restores the last complete remote media set with the new bookmarks");
     }
 
     private static async Task<byte[]> ReadDecryptedBytesAsync(VaultService vault, Models.VaultItem item)

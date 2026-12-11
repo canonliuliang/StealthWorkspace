@@ -261,15 +261,15 @@ public static class CryptoService
     }
 
     internal static async Task<long> EncryptStreamAsync(Stream input, string destEncryptedPath, byte[] masterKey,
-        long? length, IProgress<double>? progress, CancellationToken cancellationToken, IncrementalHash? digest = null)
+        long? length, IProgress<double>? progress, CancellationToken cancellationToken, IncrementalHash? digest = null, byte[]? fileSalt = null)
     {
         if (masterKey == null || masterKey.Length != KeySize) throw new ArgumentException("Invalid vault key.", nameof(masterKey));
         if (length == null)
-            return await EncryptUnmeasuredStreamAsync(input, destEncryptedPath, masterKey, progress, cancellationToken, digest).ConfigureAwait(false);
+            return await EncryptUnmeasuredStreamAsync(input, destEncryptedPath, masterKey, progress, cancellationToken, digest, fileSalt).ConfigureAwait(false);
 
         ValueTask<int> ReadChunk(Memory<byte> buffer, CancellationToken token) =>
             input.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, token);
-        await WriteVaultChunksAsync(destEncryptedPath, masterKey, length.Value, ReadChunk, progress, cancellationToken, digest).ConfigureAwait(false);
+        await WriteVaultChunksAsync(destEncryptedPath, masterKey, length.Value, ReadChunk, progress, cancellationToken, digest, fileSalt).ConfigureAwait(false);
         // A response's Content-Length is a hint until both the final byte and EOF agree.
         if (!input.CanSeek && await input.ReadAsync(new byte[1], cancellationToken).ConfigureAwait(false) != 0)
             throw new InvalidDataException("资源的实际大小超过网站声明的长度。");
@@ -278,11 +278,11 @@ public static class CryptoService
 
     private static async Task WriteVaultChunksAsync(string destEncryptedPath, byte[] masterKey, long plainLength,
         Func<Memory<byte>, CancellationToken, ValueTask<int>> readChunk, IProgress<double>? progress,
-        CancellationToken cancellationToken, IncrementalHash? digest)
+        CancellationToken cancellationToken, IncrementalHash? digest, byte[]? fileSalt)
     {
         if (plainLength < 0 || plainLength > (long)int.MaxValue * DefaultChunkSize)
             throw new InvalidDataException("文件大小超出保险箱支持的范围。");
-        byte[] fileSalt = GenerateRandomBytes(SaltSize);
+        fileSalt ??= GenerateRandomBytes(SaltSize);
         byte[] fileKey = DeriveFileKey(masterKey, fileSalt);
         byte[] plainBuffer = Array.Empty<byte>();
         byte[] cipherBuffer = Array.Empty<byte>();
@@ -353,7 +353,7 @@ public static class CryptoService
     // one-use key. The OS closes/removes this ciphertext spool even on process exit.
     // Neither the key nor any plaintext is written to it.
     private static async Task<long> EncryptUnmeasuredStreamAsync(Stream input, string destination, byte[] masterKey,
-        IProgress<double>? progress, CancellationToken token, IncrementalHash? digest)
+        IProgress<double>? progress, CancellationToken token, IncrementalHash? digest, byte[]? fileSalt)
     {
         byte[] plain = new byte[DefaultChunkSize];
         try
@@ -364,7 +364,7 @@ public static class CryptoService
                 // Most images fit in the first bounded block. EOF already gave us
                 // an exact length, so they need just the final encrypted write.
                 using var small = new MemoryStream(plain, 0, count, writable: false);
-                return await EncryptStreamAsync(small, destination, masterKey, count, progress, token, digest).ConfigureAwait(false);
+                return await EncryptStreamAsync(small, destination, masterKey, count, progress, token, digest, fileSalt).ConfigureAwait(false);
             }
             using var spool = new FileStream(destination + ".part", FileMode.CreateNew, FileAccess.ReadWrite,
                 FileShare.None, 64 * 1024, FileOptions.SequentialScan | FileOptions.DeleteOnClose);
@@ -398,7 +398,7 @@ public static class CryptoService
                 aes.Decrypt(nonce, cipher.AsSpan(0, buffer.Length), tag, buffer.Span);
                 return ValueTask.FromResult(buffer.Length);
             }
-            await WriteVaultChunksAsync(destination, masterKey, length, ReadChunk, progress, token, digest).ConfigureAwait(false);
+            await WriteVaultChunksAsync(destination, masterKey, length, ReadChunk, progress, token, digest, fileSalt).ConfigureAwait(false);
             return length;
         }
         finally { CryptographicOperations.ZeroMemory(plain); }
@@ -422,23 +422,31 @@ public static class CryptoService
         byte[] oldMasterKey,
         byte[] newMasterKey,
         IProgress<double>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ReEncryptFile(sourceEncryptedPath, destEncryptedPath, oldMasterKey, newMasterKey, progress, cancellationToken, null, null);
+
+    internal static void ReEncryptFile(string sourceEncryptedPath, string destEncryptedPath, byte[] oldMasterKey,
+        byte[] newMasterKey, IProgress<double>? progress, CancellationToken cancellationToken,
+        Models.VaultItem? expectedItem, byte[]? newSalt)
     {
         if (oldMasterKey == null || oldMasterKey.Length != KeySize) throw new ArgumentException("Invalid old key.", nameof(oldMasterKey));
         if (newMasterKey == null || newMasterKey.Length != KeySize) throw new ArgumentException("Invalid new key.", nameof(newMasterKey));
 
         using var input = new FileStream(sourceEncryptedPath, FileMode.Open, FileAccess.Read, FileShare.Read);
         VaultFileHeader header = ReadHeader(input);
+        if (expectedItem != null) ValidateItemHeader(expectedItem, header);
+        using var digest = expectedItem?.ContentSha256 != null ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
         if (header.Format == VaultFileFormat.LegacyV1)
         {
             using var legacy = OpenReadStream(sourceEncryptedPath, oldMasterKey);
-            EncryptStreamAsync(legacy, destEncryptedPath, newMasterKey, header.PlainLength, progress, cancellationToken)
+            EncryptStreamAsync(legacy, destEncryptedPath, newMasterKey, header.PlainLength, progress, cancellationToken, digest, newSalt)
                 .GetAwaiter().GetResult();
+            if (digest != null) ValidateContentDigest(expectedItem!.ContentSha256!, digest.GetHashAndReset());
             return;
         }
         byte[] oldFileKey = header.Format == VaultFileFormat.V2 ? DeriveFileKey(oldMasterKey, header.FileSalt) : (byte[])oldMasterKey.Clone();
 
-        byte[] newSalt = GenerateRandomBytes(SaltSize);
+        newSalt ??= GenerateRandomBytes(SaltSize);
         byte[] newFileKey = DeriveFileKey(newMasterKey, newSalt);
 
         byte[] plainBuffer = new byte[header.ChunkSize];
@@ -468,6 +476,7 @@ public static class CryptoService
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 int plainLen = DecryptChunkInto(input, oldAes, header, index, plainBuffer, cipherScratch);
+                digest?.AppendData(plainBuffer, 0, plainLen);
 
                 RandomNumberGenerator.Fill(nonce);
                 BuildAad(newAad, header.PlainLength, header.ChunkSize, newSalt, index, plainLen);
@@ -485,6 +494,7 @@ public static class CryptoService
 
             CryptographicOperations.ZeroMemory(cipherScratch);
             CryptographicOperations.ZeroMemory(cipherBuffer);
+            if (digest != null) ValidateContentDigest(expectedItem!.ContentSha256!, digest.GetHashAndReset());
             output.Flush(true);
         }
         finally
@@ -512,12 +522,14 @@ public static class CryptoService
     }
 
     internal static void DecryptToStream(string encryptedFilePath, FileStream output, byte[] masterKey,
-        IProgress<double>? progress, CancellationToken cancellationToken)
+        IProgress<double>? progress, CancellationToken cancellationToken, Models.VaultItem? expectedItem = null)
     {
         if (masterKey == null || masterKey.Length != KeySize) throw new ArgumentException("Invalid vault key.", nameof(masterKey));
 
         using var input = new FileStream(encryptedFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
         VaultFileHeader header = ReadHeader(input);
+        if (expectedItem != null) ValidateItemHeader(expectedItem, header);
+        using var digest = expectedItem?.ContentSha256 != null ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
         byte[] fileKey = header.Format == VaultFileFormat.V2 ? DeriveFileKey(masterKey, header.FileSalt) : (byte[])masterKey.Clone();
 
         int bufferSize = (int)Math.Min(header.PlainLength, header.ChunkSize);
@@ -533,6 +545,7 @@ public static class CryptoService
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 int plainLen = DecryptChunkInto(input, aes, header, index, plainBuffer, cipherScratch);
+                digest?.AppendData(plainBuffer, 0, plainLen);
                 output.Write(plainBuffer, 0, plainLen);
                 processed += plainLen;
                 progress?.Report(header.PlainLength == 0 ? 1.0 : (double)processed / header.PlainLength);
@@ -542,6 +555,7 @@ public static class CryptoService
 
             if (processed != header.PlainLength)
                 throw new InvalidDataException("解密长度与文件头不一致。");
+            if (digest != null) ValidateContentDigest(expectedItem!.ContentSha256!, digest.GetHashAndReset());
         }
         finally
         {
@@ -551,6 +565,20 @@ public static class CryptoService
             ArrayPool<byte>.Shared.Return(plainBuffer);
             CryptographicOperations.ZeroMemory(fileKey);
         }
+    }
+
+    internal static void ValidateContentDigest(string expected, byte[] actual)
+    {
+        if (!Convert.ToHexString(actual).Equals(expected, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("媒体内容与加密目录中的摘要不一致。");
+    }
+
+    internal static void ValidateItemHeader(Models.VaultItem item, VaultFileHeader header)
+    {
+        VaultService.ValidateStoredLength(item, header.PlainLength);
+        if (item.FileSaltHex != null && (header.Format != VaultFileFormat.V2 ||
+            !Convert.ToHexString(header.FileSalt).Equals(item.FileSaltHex, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("媒体文件与加密目录登记的文件标识不一致。");
     }
 
     /// <summary>

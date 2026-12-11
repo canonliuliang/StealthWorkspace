@@ -32,7 +32,7 @@
                                  AutomationProperties.Name="访问密码"
                                  Header="密码"
                                  PlaceholderText="请输入访问密码"
-                                 PasswordRevealMode="Peek"
+                                 PasswordRevealMode="Hidden"
                                  KeyDown="UnlockPasswordBox_KeyDown" />
 
                     <Button x:Name="UnlockButton" AutomationProperties.AutomationId="UnlockButton"
@@ -57,17 +57,16 @@
                 <!-- State B: First-time Workspace Setup -->
                 <StackPanel x:Name="SetupPanel" x:Load="False" Spacing="14" Visibility="Collapsed">
                     <TextBlock Text="创建保险箱" Style="{ThemeResource BodyStrongTextBlockStyle}" />
-                    <PasswordBox x:Name="SetupMasterPwd" PasswordChanged="SetupMasterPwd_PasswordChanged" Header="设置访问密码" PlaceholderText="至少 6 个字符" PasswordRevealMode="Peek" />
-                    <TextBlock x:Name="PasswordLengthHint" Visibility="Collapsed" Style="{StaticResource StealthCaptionStyle}" />
-                    <PasswordBox x:Name="SetupConfirmPwd" Header="确认密码" PlaceholderText="再次输入密码" PasswordRevealMode="Peek" />
+                    <PasswordBox x:Name="SetupMasterPwd" Header="设置访问密码" PlaceholderText="至少 15 个字符" PasswordRevealMode="Hidden" />
+                    <PasswordBox x:Name="SetupConfirmPwd" Header="确认密码" PlaceholderText="再次输入密码" PasswordRevealMode="Hidden" />
 
                     <CheckBox x:Name="SetDecoyPassword" Content="设置诱饵密码（可选）" Checked="DecoySetupChanged" Unchecked="DecoySetupChanged" />
                     <StackPanel x:Name="DecoySetupFields" Spacing="10" Visibility="Collapsed">
                         <TextBlock Text="遇到胁迫或盘查时，输入诱饵密码会进入一个独立的无害空间；真实资料不会显示。"
                                    FontSize="12" TextWrapping="Wrap"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <PasswordBox x:Name="SetupDecoyPwd" Header="诱饵密码" PlaceholderText="至少 6 个字符" PasswordRevealMode="Peek" />
-                        <PasswordBox x:Name="SetupDecoyConfirmPwd" Header="确认诱饵密码" PlaceholderText="再次输入诱饵密码" PasswordRevealMode="Peek" />
+                        <PasswordBox x:Name="SetupDecoyPwd" Header="诱饵密码" PlaceholderText="至少 15 个字符" PasswordRevealMode="Hidden" />
+                        <PasswordBox x:Name="SetupDecoyConfirmPwd" Header="确认诱饵密码" PlaceholderText="再次输入诱饵密码" PasswordRevealMode="Hidden" />
                     </StackPanel>
 
                     <Button x:Name="SetupButton"

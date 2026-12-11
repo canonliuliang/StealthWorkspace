@@ -94,7 +94,8 @@ public static class AppLog
                 {
                     byte[] cipher = Convert.FromBase64String(line);
                     byte[] plain = ProtectedData.Unprotect(cipher, Entropy, DataProtectionScope.CurrentUser);
-                    builder.AppendLine(Encoding.UTF8.GetString(plain));
+                    try { builder.AppendLine(Encoding.UTF8.GetString(plain)); }
+                    finally { CryptographicOperations.ZeroMemory(plain); }
                 }
                 catch
                 {

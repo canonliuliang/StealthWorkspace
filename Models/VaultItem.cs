@@ -26,6 +26,12 @@ public class VaultItem : INotifyPropertyChanged
     public bool IsDecoy { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ContentSha256 { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FileSaltHex { get; set; }
+    // A verified V2 salt can be reused for this in-memory catalog entry. It
+    // remains outside persisted metadata when learned from a historical file.
+    internal sealed record VerifiedPayload(string Digest, string Salt);
+    internal volatile VerifiedPayload? VerifiedLegacyPayload;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsWebCollection { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

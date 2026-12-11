@@ -72,6 +72,16 @@ internal static class WorkspacePathSelfTest
         }
         catch (Exception ex) { report(false, "Deep temporary downloads unlink only their own hard-link name while vault overwrites refuse linked content", ex.ToString()); }
         finally { if (File.Exists(sibling)) File.SetAttributes(sibling, FileAttributes.Normal); }
+
+        string lookup = Path.Combine(root, "new-metadata.dat");
+        if (!CreateHardLinkW(WorkspaceFileName.ForWin32(lookup), WorkspaceFileName.ForWin32(sibling), IntPtr.Zero))
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        SafeFileSystem.WriteWorkspaceFileAtomically(lookup, [1, 2, 3, 4]);
+        bool tooLarge = false;
+        try { _ = SafeFileSystem.ReadBoundedFile(lookup, 3); }
+        catch (InvalidDataException) { tooLarge = true; }
+        report(tooLarge && SafeFileSystem.ReadBoundedFile(lookup, 4).Length == 4 && File.ReadAllText(sibling) == "keep the original bytes",
+            "Vault metadata replacement preserves sibling links and enforces the read limit before allocation", "");
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]

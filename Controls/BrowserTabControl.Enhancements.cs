@@ -233,14 +233,22 @@ public sealed partial class BrowserTabControl
     }
 
     // --- Immersive Reader Mode ---
+    private const string ArticleReaderWorld = "StealthWorkspace.ArticleReader";
+
+    private bool IsCurrentReaderDocument(CoreWebView2 core, ulong documentId) =>
+        CanAccessDownloads && _documentReady && ReferenceEquals(core, _hookedCore) && documentId == _imageDocumentId;
+
     private async Task ProbeReaderAvailabilityAsync(CoreWebView2 core)
     {
         try
         {
             if (_isDisposed || !ReferenceEquals(core, _hookedCore) || IsBlankDocumentUrl(core.Source)) return;
+            ulong document = _imageDocumentId;
+            int context = await IsolatedContextAsync(core, ArticleReaderWorld);
+            if (!IsCurrentReaderDocument(core, document)) return;
             string script = $"(function(){{ if(!globalThis.__stealthReader){{{ReaderRuntimeScript.Value}}} return globalThis.__stealthReader.probe(); }})()";
-            string raw = await core.ExecuteScriptAsync(script);
-            if (_isDisposed || !ReferenceEquals(core, _hookedCore)) return;
+            string raw = await EvaluateWorldAsync(core, context, script);
+            if (!IsCurrentReaderDocument(core, document)) return;
             using var doc = JsonDocument.Parse(raw);
             _readerArticleDetected = doc.RootElement.TryGetProperty("readable", out var rProp) && rProp.GetBoolean();
             _readerModeActive = doc.RootElement.TryGetProperty("active", out var aProp) && aProp.GetBoolean();
@@ -256,12 +264,18 @@ public sealed partial class BrowserTabControl
 
         try
         {
-            string check = await core.ExecuteScriptAsync("globalThis.__stealthReader ? globalThis.__stealthReader.isActive() : false");
+            ulong document = _imageDocumentId;
+            int context = await IsolatedContextAsync(core, ArticleReaderWorld);
+            bool Current() => IsCurrentReaderDocument(core, document) && IsForegroundTab;
+            if (!Current()) return false;
+            string check = await EvaluateWorldAsync(core, context, "globalThis.__stealthReader?.isActive() ?? false");
+            if (!Current()) return false;
             bool currentlyOpen = check == "true";
 
             if (currentlyOpen)
             {
-                string rawExit = await core.ExecuteScriptAsync("globalThis.__stealthReader.exit()");
+                string rawExit = await EvaluateWorldAsync(core, context, "globalThis.__stealthReader.exit()");
+                if (!Current()) return false;
                 TryPersistReaderSettingsFromJson(rawExit);
                 _readerModeActive = false;
                 RefreshEnhancementToolbarButtons();
@@ -280,7 +294,8 @@ public sealed partial class BrowserTabControl
             };
             string optsJson = JsonSerializer.Serialize(opts);
             string script = $"(function(){{ if(!globalThis.__stealthReader){{{ReaderRuntimeScript.Value}}} return globalThis.__stealthReader.enter({optsJson}); }})()";
-            string raw = await core.ExecuteScriptAsync(script);
+            string raw = await EvaluateWorldAsync(core, context, script);
+            if (!Current()) return false;
             using var doc = JsonDocument.Parse(raw);
             bool ok = doc.RootElement.TryGetProperty("ok", out var okProp) && okProp.GetBoolean();
             if (!ok)
@@ -304,16 +319,18 @@ public sealed partial class BrowserTabControl
 
     private static void TryPersistReaderSettingsFromJson(string? rawJson)
     {
-        if (string.IsNullOrWhiteSpace(rawJson)) return;
+        if (string.IsNullOrWhiteSpace(rawJson) || rawJson.Length > 1024) return;
         try
         {
             using var doc = JsonDocument.Parse(rawJson);
             if (!doc.RootElement.TryGetProperty("settings", out var s) || s.ValueKind != JsonValueKind.Object) return;
             var cfg = SettingsService.Instance.Data;
-            if (s.TryGetProperty("theme", out var th) && th.GetString() is { } tStr) cfg.ReaderTheme = tStr;
-            if (s.TryGetProperty("fontFamily", out var ff) && ff.GetString() is { } fStr) cfg.ReaderFontFamily = fStr;
+            if (s.TryGetProperty("theme", out var th) && th.GetString() is "Auto" or "Dark" or "Light" or "Sepia" or "Dim")
+                cfg.ReaderTheme = th.GetString()!;
+            if (s.TryGetProperty("fontFamily", out var ff) && ff.GetString() is "Sans" or "Serif" or "Mono")
+                cfg.ReaderFontFamily = ff.GetString()!;
             if (s.TryGetProperty("fontSize", out var fs) && fs.TryGetInt32(out int size)) cfg.ReaderFontSize = Math.Clamp(size, 14, 28);
-            if (s.TryGetProperty("lineHeight", out var lh) && lh.TryGetDouble(out double lineH)) cfg.ReaderLineHeight = Math.Clamp(lineH, 1.4, 2.2);
+            if (s.TryGetProperty("lineHeight", out var lh) && lh.TryGetDouble(out double lineH) && double.IsFinite(lineH)) cfg.ReaderLineHeight = Math.Clamp(lineH, 1.4, 2.2);
             if (s.TryGetProperty("maxWidth", out var mw) && mw.TryGetInt32(out int maxW)) cfg.ReaderMaxWidth = Math.Clamp(maxW, 580, 980);
             _ = SettingsService.Instance.QueuePreferences();
         }

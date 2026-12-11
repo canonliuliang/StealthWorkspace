@@ -159,7 +159,7 @@ internal static class BrowserProfileSafetyTests
         if (!vault.ApplyUnlock(vault.VerifyPassword("LegacyAccount#123"))) throw new InvalidOperationException("Synthetic legacy unlock failed");
         string identity = vault.GetWebsiteAccountIdentity();
         bool readOnly = upgraded.SequenceEqual(File.ReadAllBytes(catalog));
-        await vault.ChangeMasterPasswordAsync("ChangedAccount#456");
+        await vault.ChangeMasterPasswordAsync("ChangedAccount#456", vault.VerifyPassword("LegacyAccount#123"));
         vault.Lock();
         vault = new VaultService(root);
         bool rotated = vault.ApplyUnlock(vault.VerifyPassword("ChangedAccount#456"));

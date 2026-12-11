@@ -15,8 +15,8 @@ internal static class TransferPasswordDialog
                 : "请输入创建迁移包时设置的口令。",
             TextWrapping = TextWrapping.Wrap
         });
-        var password = new PasswordBox { Header = "迁移口令", PlaceholderText = create ? $"至少 {TransferEnvelope.MinimumPasswordLength} 个字符" : "" };
-        var confirm = new PasswordBox { Header = "再次输入迁移口令" };
+        var password = new PasswordBox { PasswordRevealMode = PasswordRevealMode.Hidden, Header = "迁移口令", PlaceholderText = create ? $"至少 {TransferEnvelope.MinimumPasswordLength} 个字符" : "" };
+        var confirm = new PasswordBox { PasswordRevealMode = PasswordRevealMode.Hidden, Header = "再次输入迁移口令" };
         panel.Children.Add(password);
         if (create) panel.Children.Add(confirm);
         var dialog = new ContentDialog
@@ -27,7 +27,7 @@ internal static class TransferPasswordDialog
         };
         void Check(object sender, RoutedEventArgs args) =>
             dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(password.Password) &&
-                (!create || (password.Password.Length >= TransferEnvelope.MinimumPasswordLength && password.Password == confirm.Password));
+                (!create || (VaultService.HasNewPasswordLength(password.Password) && password.Password == confirm.Password));
         password.PasswordChanged += Check;
         confirm.PasswordChanged += Check;
         try { return await WorkspaceDialogs.ShowAsync(dialog) == ContentDialogResult.Primary ? password.Password : null; }

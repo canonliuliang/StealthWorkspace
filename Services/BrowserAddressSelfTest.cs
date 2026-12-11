@@ -21,7 +21,11 @@ internal static class BrowserAddressSelfTest
             "Pre-workspace bookmarks reopen in the personal space", "");
 
         string digest = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+        settings.Data.WebDarkForcedHosts = ["personal-theme.example"];
+        settings.Data.WebDarkExcludedHosts = ["personal-exclusion.example"];
         settings.SetBookmarkWorkspace(true);
+        bool rulesStartedEmpty = settings.Data.WebDarkForcedHosts.Count == 0 && settings.Data.WebDarkExcludedHosts.Count == 0;
+        settings.Data.WebDarkForcedHosts.Add("temporary-theme.example");
         bool isolated = settings.CurrentBookmarks.Count == 0 && !settings.IsBookmarked(shared) &&
             settings.AddBookmark("Temporary title", shared) && settings.RenameBookmark(shared, "Session only");
         var rows = BrowserAddressSuggestions.Get("only", settings.CurrentBookmarks, [],
@@ -35,7 +39,11 @@ internal static class BrowserAddressSelfTest
             !settings.ImportBookmarks([new BookmarkItem { Url = shared }], out _);
         settings.SetBookmarkWorkspace(true);
         bool cleared = settings.CurrentBookmarks.Count == 0;
+        bool nextRulesEmpty = settings.Data.WebDarkForcedHosts.Count == 0 && settings.Data.WebDarkExcludedHosts.Count == 0;
         settings.SetBookmarkWorkspace(false);
+        report(rulesStartedEmpty && nextRulesEmpty && settings.Data.WebDarkForcedHosts.SequenceEqual(["personal-theme.example"]) &&
+            settings.Data.WebDarkExcludedHosts.SequenceEqual(["personal-exclusion.example"]),
+            "Temporary browser site rules disclose no personal hosts and expire at lock", "");
         report(locked && cleared && settings.CurrentBookmarks.Single().Title == "Personal title" &&
             !settings.ImportBookmarks([new BookmarkItem { Url = "https://wrong-session.invalid" }], out _, default, personal),
             "Lock revokes pending imports and discards temporary bookmarks while preserving the personal space", "");

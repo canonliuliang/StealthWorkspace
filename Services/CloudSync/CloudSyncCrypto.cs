@@ -62,14 +62,32 @@ internal static class CloudSyncCrypto
         byte[] plain = Open(frame, syncKey, ManifestAad);
         try
         {
-            return JsonSerializer.Deserialize<CloudSyncManifest>(plain)
+            var manifest = JsonSerializer.Deserialize<CloudSyncManifest>(plain)
                 ?? throw new InvalidDataException("云端同步清单无效。");
+            if (manifest.SchemaVersion != 1 || manifest.Revision <= 0 || manifest.Revision == long.MaxValue ||
+                string.IsNullOrWhiteSpace(manifest.VaultIdentity) || manifest.CatalogLength is <= 0 or > 16 * 1024 * 1024 ||
+                !IsDigest(manifest.CatalogSha256) || manifest.Blobs is null || manifest.Blobs.Count > 100_000 ||
+                (!manifest.IncludesMedia && manifest.Blobs.Count != 0))
+                throw new InvalidDataException("云端同步清单的版本、大小或媒体索引无效。");
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            long total = 0;
+            foreach (var blob in manifest.Blobs)
+            {
+                if (blob == null || !WorkspaceFileName.IsSafeLeaf(blob.Name) ||
+                    !blob.Name.EndsWith(".svault", StringComparison.OrdinalIgnoreCase) || !names.Add(blob.Name) ||
+                    !IsDigest(blob.Sha256) || blob.Length < CryptoService.HeaderSizeV1 || blob.Length > long.MaxValue - total)
+                    throw new InvalidDataException("云端清单包含无效或重复的媒体记录。");
+                total += blob.Length;
+            }
+            return manifest;
         }
         finally
         {
             CryptographicOperations.ZeroMemory(plain);
         }
     }
+
+    private static bool IsDigest(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
 
     internal static byte[] SealCatalog(VaultCatalog catalog, byte[] syncKey) =>
         Seal(JsonSerializer.SerializeToUtf8Bytes(catalog), syncKey, CatalogAad);
@@ -132,10 +150,10 @@ internal static class CloudSyncCrypto
                 aad);
             return plain;
         }
-        catch (CryptographicException)
+        catch (CryptographicException ex)
         {
             CryptographicOperations.ZeroMemory(plain);
-            throw new InvalidDataException("无法用当前主密码解开云端同步数据，请确认主密码正确或云端数据未损坏。");
+            throw new InvalidDataException("无法用当前主密码解开云端同步数据，请确认主密码正确或云端数据未损坏。", ex);
         }
     }
 }
@@ -194,7 +212,7 @@ internal sealed class CloudSyncProfileStore
             string temp = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                File.WriteAllBytes(temp, protectedBytes);
+                SafeFileSystem.WriteWorkspaceFileAtomically(temp, protectedBytes);
                 if (File.Exists(_path))
                     File.Replace(temp, _path, _backupPath, ignoreMetadataErrors: true);
                 else
@@ -224,7 +242,7 @@ internal sealed class CloudSyncProfileStore
         if (!File.Exists(path)) return null;
         try
         {
-            byte[] encrypted = File.ReadAllBytes(path);
+            byte[] encrypted = SafeFileSystem.ReadBoundedFile(path, 4 * 1024 * 1024);
             byte[] plain = ProtectedData.Unprotect(encrypted, Entropy, DataProtectionScope.CurrentUser);
             try
             {

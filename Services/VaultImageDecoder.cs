@@ -48,7 +48,7 @@ internal static class VaultImageDecoder
     internal static Task<OpenedImage> OpenAsync(VaultItem item, CancellationToken token) => Task.Run(async () =>
     {
         token.ThrowIfCancellationRequested();
-        Stream input = VaultService.Instance.OpenDecryptedStream(item);
+        Stream input = VaultService.Instance.OpenDecryptedStream(item, token);
         IRandomAccessStream? stream = null;
         try
         {

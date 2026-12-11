@@ -45,7 +45,7 @@ namespace StealthWorkspace
                 SmokeTest.Report(FormattableString.Invariant($"layout {name} shell={RootGrid.ActualWidth:F0}x{RootGrid.ActualHeight:F0} scale={RootGrid.XamlRoot.RasterizationScale:F2} highContrast={new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast}"));
             }
             await Capture("setup");
-            await vault.InitializeVaultAsync("VisualTest#123");
+            await vault.InitializeVaultAsync("Fixture-VisualTest#123");
             OnUnlocked();
             await WaitAboutAsync(() => NavFrame.Content is BrowserPage { IsLoaded: true }, "browser ready");
             LockWorkspace();
@@ -54,7 +54,7 @@ namespace StealthWorkspace
             var lockPage = (LockPage)NavFrame.Content;
             var password = (PasswordBox)lockPage.FindName("UnlockPasswordBox");
             SmokeTest.Report(FormattableString.Invariant($"unlock inputWidth={password.ActualWidth:F0} keyboardTarget={ReferenceEquals(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(RootGrid.XamlRoot), password)}"));
-            using var verify = await vault.VerifyPasswordAsync("VisualTest#123");
+            using var verify = await vault.VerifyPasswordAsync("Fixture-VisualTest#123");
             if (!vault.ApplyUnlock(verify)) throw new InvalidOperationException("Visual fixture unlock failed.");
             OnUnlocked();
             await WaitAboutAsync(() => NavFrame.Content is BrowserPage { IsLoaded: true }, "unlocked browser");

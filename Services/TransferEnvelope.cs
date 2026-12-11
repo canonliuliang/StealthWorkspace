@@ -11,7 +11,7 @@ internal static class TransferEnvelope
     internal const string Extension = ".swtransfer";
     internal static bool IsPackage(string path) => Path.GetExtension(path).Equals(Extension, StringComparison.OrdinalIgnoreCase);
     internal const string ManifestName = "transfer-v1.sealed";
-    internal const int MinimumPasswordLength = 10;
+    internal const int MinimumPasswordLength = VaultService.MinPasswordLength;
     private const int SaltLength = 16, NonceLength = 12, TagLength = 16;
     private const int Overhead = SaltLength + NonceLength + TagLength;
     private const int V1Iterations = 600_000;

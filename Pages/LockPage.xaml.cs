@@ -67,7 +67,12 @@ public sealed partial class LockPage : Page
         if (SetupPanel != null) UiMotion.SetVisible(SetupPanel, setup);
         if (CorruptPanel != null) UiMotion.SetVisible(CorruptPanel, corrupted);
         OpeningStatus.Visibility = Visibility.Collapsed;
-        FocusField(corrupted ? RetryButton : unlock ? UnlockPasswordBox : SetupMasterPwd, reportLockReady: true);
+        if (unlock && vault.UnlockRetryAfterSeconds is > 0 and var seconds)
+        {
+            _ = CoolDownAsync(seconds);
+            FocusField(ForgotButton, reportLockReady: true);
+        }
+        else FocusField(corrupted ? RetryButton : unlock ? UnlockPasswordBox : SetupMasterPwd, reportLockReady: true);
     }
 
     private void FocusField(Control target, bool reportLockReady = false)
@@ -207,8 +212,11 @@ public sealed partial class LockPage : Page
         using var cts = new CancellationTokenSource();
         _cooldownCts = cts;
 
-        BusyRing.IsActive = false;
-        BusyPanel.Visibility = Visibility.Collapsed;
+        if (BusyPanel != null)
+        {
+            BusyRing.IsActive = false;
+            BusyPanel.Visibility = Visibility.Collapsed;
+        }
         LockAboutButton.Visibility = Visibility.Visible;
         UnlockButton.IsEnabled = false;
         UnlockPasswordBox.IsEnabled = false;
@@ -216,7 +224,8 @@ public sealed partial class LockPage : Page
         {
             ShowMessage("尝试次数过多，请稍后再试。", InfoBarSeverity.Warning);
             CooldownText.Visibility = Visibility.Visible;
-            for (int remaining = seconds; remaining > 0; remaining--)
+            long deadline = Environment.TickCount64 + seconds * 1000L;
+            while ((int)Math.Ceiling((deadline - Environment.TickCount64) / 1000d) is > 0 and var remaining)
             {
                 if (!IsLoaded || cts.IsCancellationRequested) return;
                 CooldownText.Text = $"{remaining} 秒后可重试";
@@ -255,9 +264,9 @@ public sealed partial class LockPage : Page
             ShowMessage("访问密码不能为空", InfoBarSeverity.Warning, SetupMasterPwd);
             return;
         }
-        if (master.Length < 6)
+        if (!VaultService.HasNewPasswordLength(master))
         {
-            ShowMessage("访问密码至少需要 6 个字符", InfoBarSeverity.Warning, SetupMasterPwd);
+            ShowMessage($"访问密码至少需要 {VaultService.MinPasswordLength} 个字符", InfoBarSeverity.Warning, SetupMasterPwd);
             return;
         }
         if (!string.Equals(master, confirm, StringComparison.Ordinal))
@@ -268,9 +277,9 @@ public sealed partial class LockPage : Page
 
         if (SetDecoyPassword.IsChecked == true)
         {
-            if (decoy.Length < 6)
+            if (!VaultService.HasNewPasswordLength(decoy))
             {
-                ShowMessage("诱饵密码至少需要 6 个字符", InfoBarSeverity.Warning, SetupDecoyPwd);
+                ShowMessage($"诱饵密码至少需要 {VaultService.MinPasswordLength} 个字符", InfoBarSeverity.Warning, SetupDecoyPwd);
                 return;
             }
             if (!string.Equals(decoy, decoyConfirm, StringComparison.Ordinal))
@@ -389,20 +398,12 @@ public sealed partial class LockPage : Page
         {
             SetupButton.IsEnabled = SetupMasterPwd.IsEnabled = SetupConfirmPwd.IsEnabled = !busy;
             SetDecoyPassword.IsEnabled = SetupDecoyPwd.IsEnabled = SetupDecoyConfirmPwd.IsEnabled = !busy;
-            RestoreBackupButton.IsEnabled = !busy;
+            RestoreCloudButton.IsEnabled = RestoreBackupButton.IsEnabled = !busy;
         }
         UnlockPasswordBox.IsEnabled = !busy && _cooldownCts == null;
     }
 
     private async void OpenAbout_Click(object sender, RoutedEventArgs args) => await AboutDialog.OpenAsync(this);
-
-    private void SetupMasterPwd_PasswordChanged(object sender, RoutedEventArgs args)
-    {
-        if (PasswordLengthHint == null) return;
-        int length = ((PasswordBox)sender).Password.Length;
-        PasswordLengthHint.Visibility = length > 0 && length < 6 ? Visibility.Visible : Visibility.Collapsed;
-        PasswordLengthHint.Text = length is > 0 and < 6 ? $"还需 {6 - length} 个字符" : string.Empty;
-    }
 
     private void DecoySetupChanged(object sender, RoutedEventArgs args)
     {
@@ -418,7 +419,7 @@ public sealed partial class LockPage : Page
         if (!SmokeTest.UiSmoke || !AppPaths.HasDataRootOverride || vault.HasVault)
             throw new InvalidOperationException("Setup controls require an empty isolated test vault");
         if (!IsLoaded || SetupPanel?.Visibility != Visibility.Visible) throw new InvalidOperationException("First-run form is missing");
-        const string master = "SmokeTest#123", decoy = "Secondary#Fixture17";
+        const string master = "Fixture-SmokeTest#123", decoy = "Secondary#Fixture17";
         SetupMasterPwd.Password = SetupConfirmPwd.Password = master;
         SetDecoyPassword.IsChecked = true;
         MediaAcceptance.Invoke(SetupButton);

@@ -31,7 +31,7 @@ namespace StealthWorkspace
                 if (!pendingAtLock || result != null || BrowserWindow.All.Any() || VaultService.Instance.IsUnlocked)
                     throw new InvalidOperationException($"Window crossed a lock boundary (pending={pendingAtLock}).");
                 SmokeTest.Report("lifetime: pending native open interrupted by lock");
-                using var credential = await VaultService.Instance.VerifyPasswordAsync("SmokeTest#123");
+                using var credential = await VaultService.Instance.VerifyPasswordAsync("Fixture-SmokeTest#123");
                 if (!VaultService.Instance.ApplyUnlock(credential)) throw new InvalidOperationException("Fixture unlock failed.");
                 OnUnlocked();
                 await WaitAboutAsync(() => NavFrame.Content is BrowserPage { IsLoaded: true }, "next browser session");

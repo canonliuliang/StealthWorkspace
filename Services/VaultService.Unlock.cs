@@ -37,43 +37,21 @@ public sealed class VaultUnlockResult : IDisposable
 
 public partial class VaultService
 {
-    private const int MaxFailedAttemptsBeforeDelay = 5;
-    private const int LockoutSecondsShort = 30;
-    private const int LockoutSecondsLong = 300;
-    // Serialize password attempts without holding the state lock needed by the UI/boss key.
     private readonly object _verificationGate = new();
-    private int _failedAttempts;
-    private DateTime _lockoutUntilUtc = DateTime.MinValue;
     private long _unlockEpoch;
     private string ThrottlePath => Path.Combine(_vaultRoot, "unlock-state.dat");
-    private static readonly byte[] ThrottleEntropy = "StealthWorkspace.Unlock.v1"u8.ToArray();
-    private sealed record ThrottleState(int Failures, DateTime Until);
+    private VaultAttemptState _attemptState = VaultAttemptState.Empty;
+    internal int UnlockRetryAfterSeconds => Volatile.Read(ref _attemptState).RemainingSeconds();
+
     private void LoadThrottle()
     {
-        try
-        {
-            if (IsDefinitelyMissing(ThrottlePath)) return;
-            byte[] plain = ProtectedData.Unprotect(File.ReadAllBytes(ThrottlePath), ThrottleEntropy, DataProtectionScope.CurrentUser);
-            var state = System.Text.Json.JsonSerializer.Deserialize<ThrottleState>(plain) ?? throw new InvalidDataException();
-            _failedAttempts = Math.Clamp(state.Failures, 0, 10);
-            _lockoutUntilUtc = state.Until;
-        }
+        try { _attemptState = VaultAttemptState.Read(ThrottlePath); }
         catch (Exception ex)
         {
-            _failedAttempts = 10;
-            _lockoutUntilUtc = DateTime.UtcNow.AddSeconds(LockoutSecondsLong);
+            _attemptState = VaultAttemptState.Empty;
             AppLog.Warn("读取解锁等待状态失败", ex);
         }
     }
-
-    private void PersistThrottle()
-    {
-        byte[] plain = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new ThrottleState(_failedAttempts, _lockoutUntilUtc));
-        string temp = ThrottlePath + ".tmp";
-        WriteCatalogTemp(temp, ProtectedData.Protect(plain, ThrottleEntropy, DataProtectionScope.CurrentUser));
-        File.Move(temp, ThrottlePath, overwrite: true);
-    }
-
 
     private sealed record UnlockSnapshot(long Epoch, string RealSalt, string RealHash, int Iterations,
         string DecoySalt, string DecoyHash, int DecoyIterations, VaultCatalog? Envelope);
@@ -98,6 +76,8 @@ public partial class VaultService
         lock (_verificationGate)
         {
             byte[]? key = null;
+            Mutex? owner = null;
+            bool acquired = false;
             try
             {
                 // Recovery can change the catalog after a file handle is released.
@@ -121,20 +101,26 @@ public partial class VaultService
                         return new() { Status = VaultUnlockStatus.Corrupted, Message = "保险箱配置损坏，无法验证密码。" };
                     if (_config == null || !HasVaultCore)
                         return new() { Status = VaultUnlockStatus.NoVault, Message = "尚未创建保险箱。" };
-                    DateTime now = DateTime.UtcNow;
-                    if (now < _lockoutUntilUtc)
-                    {
-                        int remaining = Math.Max(1, (int)Math.Ceiling((_lockoutUntilUtc - now).TotalSeconds));
-                        return new() { Status = VaultUnlockStatus.LockedOut, RetryAfterSeconds = remaining,
-                            Message = $"尝试次数过多，请在 {remaining} 秒后重试。" };
-                    }
                     if (string.IsNullOrEmpty(password))
                         return new() { Status = VaultUnlockStatus.WrongPassword, Message = "请输入密码。" };
-                    if (password.Length > 1024)
-                        return RegisterFailure(now);
                     snapshot = new(requestedEpoch, _config.RealSaltHex, _config.RealHashHex, _config.Iterations,
                         _config.Envelope?.Slots[1].Salt ?? _config.DecoySaltHex, _config.DecoyHashHex, _config.Envelope?.Slots[1].Iterations ?? _config.DecoyIterations, _config.Envelope);
                 }
+
+                // Serialize verification across all cooperating sessions and aliases for this vault.
+                owner = VaultAttemptState.OpenVerificationMutex(_vaultRoot);
+                try { acquired = owner.WaitOne(0); }
+                catch (AbandonedMutexException) { acquired = true; }
+                if (!acquired) return new() { Status = VaultUnlockStatus.Error, Message = "保险箱正在验证密码，请稍后重试。" };
+
+                var prior = VaultAttemptState.Read(ThrottlePath, repair: true);
+                Volatile.Write(ref _attemptState, prior);
+                if (prior.RemainingSeconds() is > 0 and var remaining) return LockedOut(remaining);
+                var pending = prior.Next();
+                // Commit before deriving either key so interruption cannot discard an attempt.
+                pending.Write(ThrottlePath);
+                Volatile.Write(ref _attemptState, pending);
+                if (password.Length > 1024) return FailureResult(pending);
 
                 key = CryptoService.DeriveKey(password, Convert.FromHexString(snapshot.RealSalt), snapshot.Iterations);
                 bool realMatch = snapshot.Envelope?.Matches(0, Convert.ToHexString(CryptoService.HashKey(key)))
@@ -154,11 +140,17 @@ public partial class VaultService
                 bool matched = realMatch || decoy;
 
                 lock (_sync)
+                    if (!MatchesUnlockSnapshot(snapshot))
+                        return new() { Status = VaultUnlockStatus.Error, Message = "保险箱状态已改变，请重新解锁。" };
+                if (!matched) return FailureResult(pending);
+                // Secondary success must not replenish the primary attempt budget.
+                var after = decoy ? prior : VaultAttemptState.Empty;
+                after.Write(ThrottlePath);
+                Volatile.Write(ref _attemptState, after);
+                lock (_sync)
                 {
                     if (!MatchesUnlockSnapshot(snapshot))
                         return new() { Status = VaultUnlockStatus.Error, Message = "保险箱状态已改变，请重新解锁。" };
-                    if (!matched) return RegisterFailure(DateTime.UtcNow);
-                    ResetThrottle();
                     var result = new VaultUnlockResult { Status = VaultUnlockStatus.Success, IsDecoy = decoy,
                         Key = key, Owner = this, Epoch = snapshot.Epoch };
                     key = null; // Ownership transfers to the single-use result.
@@ -173,6 +165,8 @@ public partial class VaultService
             finally
             {
                 if (key != null) CryptographicOperations.ZeroMemory(key);
+                if (acquired) owner!.ReleaseMutex();
+                owner?.Dispose();
             }
         }
     }
@@ -255,28 +249,12 @@ public partial class VaultService
         PublishVaultState(unlocked: false, notify: wasUnlocked);
     }
 
-    private VaultUnlockResult RegisterFailure(DateTime now)
-    {
-        _failedAttempts = Math.Min(10, _failedAttempts + 1);
-        int retryAfter = 0;
-        if (_failedAttempts >= MaxFailedAttemptsBeforeDelay)
-        {
-            int seconds = _failedAttempts >= 10 ? LockoutSecondsLong : LockoutSecondsShort;
-            _lockoutUntilUtc = now.AddSeconds(seconds);
-            retryAfter = seconds;
-            AppLog.Warn($"保险箱连续验证失败 {_failedAttempts} 次，已临时锁定 {seconds} 秒");
-        }
-        PersistThrottle();
-        return new() { Status = retryAfter > 0 ? VaultUnlockStatus.LockedOut : VaultUnlockStatus.WrongPassword,
-            RetryAfterSeconds = retryAfter, Message = retryAfter > 0
-                ? $"尝试次数过多，请在 {retryAfter} 秒后重试。" : "密码错误，请重试。" };
-    }
+    private static VaultUnlockResult FailureResult(VaultAttemptState state) =>
+        state.RemainingSeconds() is > 0 and var remaining ? LockedOut(remaining)
+            : new() { Status = VaultUnlockStatus.WrongPassword, Message = "密码错误，请重试。" };
 
-    private void ResetThrottle()
+    private static VaultUnlockResult LockedOut(int seconds) => new()
     {
-        if (_failedAttempts == 0) return;
-        _failedAttempts = 0;
-        _lockoutUntilUtc = DateTime.MinValue;
-        PersistThrottle();
-    }
+        Status = VaultUnlockStatus.LockedOut, RetryAfterSeconds = seconds, Message = $"尝试次数过多，请在 {seconds} 秒后重试。"
+    };
 }

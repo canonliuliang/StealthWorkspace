@@ -55,7 +55,8 @@ public partial class VaultService
     private static readonly Lazy<VaultService> Shared = new(() => new VaultService());
     public static VaultService Instance => Shared.Value;
 
-    private const int MinPasswordLength = 6;
+    internal const int MinPasswordLength = 15;
+    internal static bool HasNewPasswordLength(string password) => password.EnumerateRunes().Count() >= MinPasswordLength;
 
     private readonly string _vaultRoot;
     private readonly string _mediaFolder;
@@ -271,25 +272,20 @@ public partial class VaultService
     /// the real vault is unlocked. A rotation journal makes the operation crash safe:
     /// old files are removed only after the new config has been atomically committed.
     /// </summary>
-    public async Task ChangeMasterPasswordAsync(string newPassword, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    public async Task ChangeMasterPasswordAsync(string newPassword, VaultUnlockResult authorization, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
+        using var proof = authorization;
         using var operation = await EnterMutationAsync(cancellationToken);
         ValidateNewPassword(newPassword, nameof(newPassword));
         EnsureUnlocked(requireReal: true);
         var items = SnapshotCurrentItems(out VaultConfig config, decoy: false);
-        await RejectOtherSpacePasswordAsync(newPassword, config.DecoySaltHex, config.DecoyHashHex,
-            config.DecoyIterations, cancellationToken);
-        byte[] oldKey;
-        lock (_sync)
-        {
-            EnsureUnlocked(requireReal: true);
-            oldKey = CloneCurrentKey();
-        }
-
         byte[] newSalt = CryptoService.GenerateRandomBytes(CryptoService.SaltSize);
+        byte[] oldKey = ConsumeRotationKey(proof, decoy: false);
         byte[]? newKey = null;
         try
         {
+            await RejectOtherSpacePasswordAsync(newPassword, config.DecoySaltHex, config.DecoyHashHex,
+                config.DecoyIterations, cancellationToken);
             progress?.Report(0.02);
             newKey = await Task.Run(() => CryptoService.DeriveKey(newPassword, newSalt, CryptoService.DefaultIterations), cancellationToken);
             await RotateAsync(config, items, decoy: false, oldKey, newKey, newSalt,
@@ -325,17 +321,11 @@ public partial class VaultService
         VaultConfig config;
         List<VaultItem> decoyItems;
         bool alreadyExists;
-        string saltHex;
-        string hashHex;
-        int iterations;
         lock (_sync)
         {
             config = _config ?? throw new InvalidOperationException("保险箱配置未加载。");
             alreadyExists = IsHexHash(config.DecoyHashHex) && IsHexSalt(config.DecoySaltHex);
             decoyItems = config.DecoyItems.ToList();
-            saltHex = config.DecoySaltHex;
-            hashHex = config.DecoyHashHex;
-            iterations = config.DecoyIterations > 0 ? config.DecoyIterations : CryptoService.DefaultIterations;
         }
 
         byte[] newSalt = CryptoService.GenerateRandomBytes(CryptoService.SaltSize);
@@ -344,27 +334,19 @@ public partial class VaultService
 
         try
         {
-            await RejectOtherSpacePasswordAsync(decoyPassword, config.RealSaltHex, config.RealHashHex,
-                config.Iterations, cancellationToken);
-            newKey = await Task.Run(() => CryptoService.DeriveKey(decoyPassword, newSalt, CryptoService.DefaultIterations), cancellationToken);
-
             if (alreadyExists)
             {
                 if (string.IsNullOrEmpty(oldDecoyPassword))
                     throw new InvalidOperationException("修改诱饵密码需要提供当前的诱饵密码。");
-
-                oldDecoyKey = await Task.Run(() =>
-                {
-                    byte[] candidate = CryptoService.DeriveKey(oldDecoyPassword!, Convert.FromHexString(saltHex), iterations);
-                    if (!CryptoService.VerifyKeyHash(candidate, hashHex))
-                    {
-                        CryptographicOperations.ZeroMemory(candidate);
-                        throw new UnauthorizedAccessException("当前诱饵密码不正确。");
-                    }
-                    return candidate;
-                }, cancellationToken);
-
+                using var verification = await VerifyPasswordAsync(oldDecoyPassword);
+                if (verification.Status != VaultUnlockStatus.Success || !verification.IsDecoy)
+                    throw new UnauthorizedAccessException(verification.Status == VaultUnlockStatus.LockedOut
+                        ? verification.Message : "当前诱饵密码验证失败。");
+                oldDecoyKey = ConsumeRotationKey(verification, decoy: true);
             }
+            await RejectOtherSpacePasswordAsync(decoyPassword, config.RealSaltHex, config.RealHashHex,
+                config.Iterations, cancellationToken);
+            newKey = await Task.Run(() => CryptoService.DeriveKey(decoyPassword, newSalt, CryptoService.DefaultIterations), cancellationToken);
             await RotateAsync(config, decoyItems, decoy: true, oldDecoyKey ?? Array.Empty<byte>(), newKey,
                 newSalt, CryptoService.DefaultIterations, progress, cancellationToken);
 
@@ -374,6 +356,18 @@ public partial class VaultService
         {
             if (newKey != null) CryptographicOperations.ZeroMemory(newKey);
             if (oldDecoyKey != null) CryptographicOperations.ZeroMemory(oldDecoyKey);
+        }
+    }
+
+    private byte[] ConsumeRotationKey(VaultUnlockResult proof, bool decoy)
+    {
+        lock (_sync)
+        {
+            EnsureUnlocked(requireReal: true);
+            if (!ReferenceEquals(proof.Owner, this) || proof.Epoch != _unlockEpoch ||
+                proof.Status != VaultUnlockStatus.Success || proof.IsDecoy != decoy)
+                throw new UnauthorizedAccessException("身份验证已失效，请重新验证当前密码。");
+            return proof.TakeKey() ?? throw new UnauthorizedAccessException("身份验证已使用，请重新验证当前密码。");
         }
     }
 
@@ -497,9 +491,10 @@ public partial class VaultService
                 throw new InvalidDataException("资源大小与网站声明的长度不符。");
             using var ownedDigest = digest == null ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
             var fingerprint = digest ?? ownedDigest!;
+            byte[] fileSalt = CryptoService.GenerateRandomBytes(CryptoService.SaltSize);
             if (expected.HasValue) progress?.Report(0);
             long length = await Task.Run(() => CryptoService.EncryptStreamAsync(source, tempPath, key, expected, progress,
-                cancellationToken, fingerprint), cancellationToken).ConfigureAwait(false);
+                cancellationToken, fingerprint, fileSalt), cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (web is { AllowEmpty: false } && length == 0) throw new InvalidDataException("网页资源为空，未存入媒体库。");
             string contentHash = Convert.ToHexString(fingerprint.GetCurrentHash());
@@ -515,6 +510,7 @@ public partial class VaultService
                 ImportedAt = DateTime.Now,
                 IsDecoy = decoy,
                 ContentSha256 = contentHash,
+                FileSaltHex = Convert.ToHexString(fileSalt),
                 IsWebCollection = web != null,
                 SourceHost = web?.Host
             };
@@ -613,7 +609,6 @@ public partial class VaultService
 
         try
         {
-            ValidateStoredLength(item, CryptoService.ReadHeader(sourcePath).PlainLength);
             SafeFileSystem.EnsureWorkspaceDirectory(directory);
             progress?.Report(0);
             await Task.Run(async () =>
@@ -625,9 +620,15 @@ public partial class VaultService
                 if (stripPhotoMetadata)
                 {
                     using var photo = new VaultMediaStream(sourcePath, key);
+                    photo.ValidateItemHeader(item);
+                    if (item.ContentSha256 != null)
+                    {
+                        CryptoService.ValidateContentDigest(item.ContentSha256, await SHA256.HashDataAsync(photo, cancellationToken).ConfigureAwait(false));
+                        photo.Position = 0;
+                    }
                     await PhotoExport.WriteAsync(photo, output, cancellationToken).ConfigureAwait(false);
                 }
-                else CryptoService.DecryptToStream(sourcePath, output, key, progress, cancellationToken);
+                else CryptoService.DecryptToStream(sourcePath, output, key, progress, cancellationToken, item);
             }, cancellationToken);
 
             lock (_sync)
@@ -657,14 +658,22 @@ public partial class VaultService
     }
 
     /// <summary>Opens a seekable on-demand decrypting stream for media playback.</summary>
-    public Stream OpenDecryptedStream(VaultItem item)
+    public Stream OpenDecryptedStream(VaultItem item) => OpenDecryptedStream(item, CancellationToken.None);
+
+    internal Stream OpenDecryptedStream(VaultItem item, CancellationToken cancellationToken)
     {
         FileStream input;
         byte[] key;
+        CancellationToken sessionToken;
+        long epoch;
+        bool decoy;
         lock (_sync)
         {
             EnsureUnlocked();
             item = GetCurrentItemLocked(item);
+            epoch = _unlockEpoch;
+            decoy = _isDecoyMode;
+            sessionToken = (_mediaReaders ??= new()).Token;
             // Pin this generation before a rotation can publish new names and clean up the old files.
             input = VaultMediaStream.OpenFile(Path.Combine(_mediaFolder, item.StoredFileName));
             key = (byte[])_currentKey!.Clone();
@@ -672,8 +681,13 @@ public partial class VaultService
 
         try
         {
-            var stream = new VaultMediaStream(input, key);
-            try { ValidateStoredLength(item, stream.Length); return stream; }
+            var stream = new VaultMediaStream(input, key, sessionToken);
+            void CheckSession()
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!IsCurrentUnlockSession(epoch, decoy)) throw new OperationCanceledException("保险箱会话已改变。");
+            }
+            try { stream.ValidateItem(item, CheckSession); CheckSession(); return stream; }
             catch { stream.Dispose(); throw; }
         }
         finally
@@ -835,7 +849,7 @@ public partial class VaultService
         };
 
         var createdFiles = new List<string>();
-        var planned = new List<(VaultItem Item, string OldName, string NewName)>();
+        var planned = new List<(VaultItem Item, string OldName, string NewName, string? Salt)>();
         bool committed = false;
 
         try
@@ -846,7 +860,6 @@ public partial class VaultService
                 string oldName = item.StoredFileName;
                 string oldPath = Path.Combine(_mediaFolder, oldName);
                 if (!File.Exists(oldPath)) throw new FileNotFoundException("保险箱文件缺失，无法更换密码。", oldPath);
-                ValidateStoredLength(item, CryptoService.ReadHeader(oldPath).PlainLength);
 
                 string newName = $"{Guid.NewGuid():N}.rotated.svault";
                 string newPath = Path.Combine(_mediaFolder, newName);
@@ -862,8 +875,10 @@ public partial class VaultService
                 });
 
                 createdFiles.Add(newPath);
-                await Task.Run(() => CryptoService.ReEncryptFile(oldPath, newPath, oldKey, newKey, chunkProgress, cancellationToken), cancellationToken);
-                planned.Add((item, oldName, newName));
+                byte[] fileSalt = CryptoService.GenerateRandomBytes(CryptoService.SaltSize);
+                await Task.Run(() => CryptoService.ReEncryptFile(oldPath, newPath, oldKey, newKey, chunkProgress, cancellationToken, item, fileSalt), cancellationToken);
+                string? binding = item.FileSaltHex != null || item.ContentSha256 != null ? Convert.ToHexString(fileSalt) : null;
+                planned.Add((item, oldName, newName, binding));
                 journal.Files.Add(new RotationFilePair { OldName = oldName, NewName = newName });
                 processed += itemBytes;
                 progress?.Report(Math.Clamp((double)processed / totalBytes * 0.95, 0, 0.95));
@@ -872,11 +887,12 @@ public partial class VaultService
             // Commit: journal first, then config (atomic), then old-file cleanup.
             WriteJournal(journal, config);
             var candidate = config.Snapshot();
-            var renames = planned.ToDictionary(p => p.Item, p => p.NewName);
+            var renames = planned.ToDictionary(p => p.Item);
             var updated = items.Select(item =>
             {
                 var copy = item.CopyForCatalog();
-                copy.StoredFileName = renames[item];
+                copy.StoredFileName = renames[item].NewName;
+                copy.FileSaltHex = renames[item].Salt;
                 return copy;
             }).ToList();
             if (decoy)
@@ -910,7 +926,11 @@ public partial class VaultService
                     ? envelope.Open(1, candidate.DecoyHashHex) : candidate;
                 PublishCatalog(_configPath + ".tmp");
                 committed = true;
-                foreach (var (item, _, newName) in planned) item.StoredFileName = newName;
+                foreach (var (item, _, newName, salt) in planned)
+                {
+                    item.StoredFileName = newName;
+                    item.FileSaltHex = salt;
+                }
                 candidate.Items = config.Items;
                 candidate.DecoyItems = config.DecoyItems;
                 next.Envelope = envelope;
@@ -921,14 +941,14 @@ public partial class VaultService
 
             // Keep the fallback catalog consistent before deleting its old payloads.
             // If this copy fails, retain both generations and the recovery journal.
-            try { File.Copy(_configPath, _configBackupPath, overwrite: true); }
+            try { WriteCatalogTemp(_configBackupPath, ReadCatalogFile(_configPath)); }
             catch (Exception ex)
             {
                 AppLog.Warn("新密码已提交，配置备份更新失败；两代媒体和恢复记录均已保留", ex);
                 return;
             }
             bool cleanupComplete = true;
-            foreach (var (_, oldName, _) in planned)
+            foreach (var (_, oldName, _, _) in planned)
             {
                 try
                 {
@@ -965,7 +985,7 @@ public partial class VaultService
             NewIterations = journal.NewIterations, Files = journal.Files };
         byte[] cipher = ProtectJournal(JsonSerializer.SerializeToUtf8Bytes(persisted), owner: config);
         string temp = _rotationJournalPath + ".tmp";
-        File.WriteAllBytes(temp, cipher);
+        WriteCatalogTemp(temp, cipher);
         File.Move(temp, _rotationJournalPath, overwrite: true);
     }
 
@@ -995,7 +1015,7 @@ public partial class VaultService
             RotationJournal? journal;
             try
             {
-                byte[] cipher = File.ReadAllBytes(_rotationJournalPath);
+                byte[] cipher = ReadCatalogFile(_rotationJournalPath);
                 byte[] plain = OpenJournal(cipher);
                 try { journal = JsonSerializer.Deserialize<RotationJournal>(plain); }
                 finally { CryptographicOperations.ZeroMemory(plain); }
@@ -1041,7 +1061,7 @@ public partial class VaultService
                 }
             }
 
-            if (committed) File.Copy(_configPath, _configBackupPath, overwrite: true);
+            if (committed) WriteCatalogTemp(_configBackupPath, ReadCatalogFile(_configPath));
 
             foreach (var pair in journal.Files)
             {
@@ -1112,7 +1132,7 @@ public partial class VaultService
             string path = Path.Combine(_mediaFolder, item.StoredFileName);
             if (optional.Contains(item.StoredFileName) && IsDefinitelyMissing(path)) continue;
             if (!SafeFileSystem.IsPlainWorkspacePath(path)) throw new InvalidDataException("备份索引引用的媒体不可用。");
-            ValidateStoredLength(item, CryptoService.ReadHeader(path).PlainLength);
+            CryptoService.ValidateItemHeader(item, CryptoService.ReadHeader(path));
         }
         if (Directory.EnumerateFiles(_mediaFolder, "*.svault").Any(path => !expected.Contains(Path.GetFileName(path))))
             throw new InvalidDataException("媒体目录中存在备份索引和恢复记录未包含的文件。");
@@ -1192,7 +1212,7 @@ public partial class VaultService
     {
         try
         {
-            byte[] encrypted = File.ReadAllBytes(path);
+            byte[] encrypted = ReadCatalogFile(path);
             if (encrypted.Length == 0) return null;
             byte[] decrypted = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser);
             try { return ReadCatalog(decrypted); }
@@ -1278,11 +1298,13 @@ public partial class VaultService
         finally { CryptographicOperations.ZeroMemory(plain); }
     }
 
+    private const int MaxCatalogBytes = 128 * 1024 * 1024;
+    private static byte[] ReadCatalogFile(string path) => SafeFileSystem.ReadBoundedFile(path, MaxCatalogBytes);
+
     private static void WriteCatalogTemp(string path, byte[] bytes)
     {
-        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
-        stream.Write(bytes);
-        stream.Flush(true);
+        if (bytes.Length > MaxCatalogBytes) throw new InvalidDataException("保险箱目录或恢复记录过大，无法提交。");
+        SafeFileSystem.WriteWorkspaceFileAtomically(path, bytes);
     }
 
     private void SaveConfigOrThrow(VaultConfig? candidate = null)
@@ -1411,7 +1433,7 @@ public partial class VaultService
                 File.Copy(source, target, overwrite: false);
                 File.SetAttributes(target, File.GetAttributes(target) & ~FileAttributes.ReadOnly);
                 var header = CryptoService.ReadHeader(target);
-                ValidateStoredLength(item, header.PlainLength);
+                CryptoService.ValidateItemHeader(item, header);
                 if (header.Format == VaultFileFormat.LegacyV1)
                 {
                     if (item.IsDecoy) migrated.PeerNeedsMediaUpgrade = true;
@@ -1522,7 +1544,7 @@ public partial class VaultService
         if (_unlockEpoch != epoch) throw new InvalidOperationException("保险箱已重新锁定，请在当前会话重试。");
     }
 
-    private static void ValidateStoredLength(VaultItem item, long actualLength)
+    internal static void ValidateStoredLength(VaultItem item, long actualLength)
     {
         if (actualLength != item.FileSizeBytes)
             throw new InvalidDataException("媒体长度与加密索引不一致，文件可能已损坏。原文件已保留。");
@@ -1563,13 +1585,7 @@ public partial class VaultService
             candidate.StartsWith(vaultFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool IsSafeFileName(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return false;
-        if (name.Contains("..", StringComparison.Ordinal)) return false;
-        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
-        return string.Equals(name, Path.GetFileName(name), StringComparison.Ordinal);
-    }
+    private static bool IsSafeFileName(string? name) => WorkspaceFileName.IsSafeLeaf(name);
 
     private static bool IsHexSalt(string? hex)
     {
@@ -1602,7 +1618,7 @@ public partial class VaultService
 
     private static void ValidateNewPassword(string password, string paramName)
     {
-        if (string.IsNullOrWhiteSpace(password) || password.Length < MinPasswordLength)
+        if (string.IsNullOrWhiteSpace(password) || !HasNewPasswordLength(password))
             throw new ArgumentException($"密码至少需要 {MinPasswordLength} 个字符。", paramName);
         if (password.Length > 1024) throw new ArgumentException("密码过长。", paramName);
     }

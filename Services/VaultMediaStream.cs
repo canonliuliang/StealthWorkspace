@@ -35,6 +35,9 @@ public sealed class VaultMediaStream : Stream
     private int _chunkBufferLength;
     private long _position;
     private bool _disposed;
+    private bool _cryptoReleased;
+    private readonly CancellationToken _session;
+    private readonly CancellationTokenRegistration _revocation;
 
     public VaultMediaStream(string encryptedFilePath, byte[] masterKey)
         : this(OpenFile(encryptedFilePath), masterKey)
@@ -44,7 +47,7 @@ public sealed class VaultMediaStream : Stream
     internal static FileStream OpenFile(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read,
         bufferSize: 64 * 1024, FileOptions.RandomAccess);
 
-    internal VaultMediaStream(FileStream file, byte[] masterKey)
+    internal VaultMediaStream(FileStream file, byte[] masterKey, CancellationToken session = default)
     {
         _file = file;
         try
@@ -56,6 +59,8 @@ public sealed class VaultMediaStream : Stream
                 ? CryptoService.DeriveFileKey(masterKey, _header.FileSalt)
                 : (byte[])masterKey.Clone();
             _aes = new AesGcm(_fileKey, CryptoService.TagSize);
+            _session = session;
+            _revocation = session.UnsafeRegister(static state => ((VaultMediaStream)state!).ReleaseCrypto(), this);
         }
         catch
         {
@@ -67,8 +72,35 @@ public sealed class VaultMediaStream : Stream
     public VaultFileFormat Format => _header.Format;
     public int ChunkSize => _header.ChunkSize;
 
-    public override bool CanRead => !_disposed;
-    public override bool CanSeek => !_disposed;
+    internal void ValidateItem(Models.VaultItem item, Action checkSession)
+    {
+        CryptoService.ValidateItemHeader(item, _header);
+        if (item.FileSaltHex != null || item.ContentSha256 is not string expected) return;
+        string salt = Convert.ToHexString(_header.FileSalt);
+        if (Format == VaultFileFormat.V2 && item.VerifiedLegacyPayload is { } known &&
+            known.Salt == salt && known.Digest == expected) return;
+
+        // Check the catalog digest on this same read handle before any bytes are
+        // returned to a player. Historical V1 records have no authenticated salt.
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        for (int i = 0; i < _header.ChunkCount; i++)
+        {
+            checkSession();
+            lock (_gate)
+            {
+                ThrowIfDisposed();
+                digest.AppendData(GetChunk(i), 0, GetChunkPlainLength(i));
+            }
+        }
+        CryptoService.ValidateContentDigest(expected, digest.GetHashAndReset());
+        if (Format == VaultFileFormat.V2)
+            item.VerifiedLegacyPayload = new(expected, salt);
+    }
+
+    internal void ValidateItemHeader(Models.VaultItem item) => CryptoService.ValidateItemHeader(item, _header);
+
+    public override bool CanRead => !_disposed && !_session.IsCancellationRequested;
+    public override bool CanSeek => CanRead;
     public override bool CanWrite => false;
 
     public override long Length
@@ -108,6 +140,7 @@ public sealed class VaultMediaStream : Stream
             int total = 0;
             while (count > 0 && _position < _header.PlainLength)
             {
+                ThrowIfDisposed();
                 byte[] chunk = GetChunk(chunkIndex);
                 int available = GetChunkPlainLength(chunkIndex) - offsetInChunk;
                 if (available <= 0) break;
@@ -207,35 +240,43 @@ public sealed class VaultMediaStream : Stream
         return (int)Math.Min(_header.ChunkSize, _header.PlainLength - plainBefore);
     }
 
+    private void ReleaseCrypto()
+    {
+        lock (_gate)
+        {
+            if (_cryptoReleased) return;
+            _cryptoReleased = true;
+            int clearLen = _chunkBufferLength;
+            foreach (var slot in _slots)
+            {
+                if (slot.Buffer != null)
+                {
+                    CryptographicOperations.ZeroMemory(slot.Buffer.AsSpan(0, clearLen));
+                    ArrayPool<byte>.Shared.Return(slot.Buffer);
+                    slot.Buffer = null;
+                }
+            }
+            if (_cipherScratch != null)
+            {
+                CryptographicOperations.ZeroMemory(_cipherScratch.AsSpan(0, clearLen));
+                ArrayPool<byte>.Shared.Return(_cipherScratch);
+                _cipherScratch = null;
+            }
+            CryptographicOperations.ZeroMemory(_fileKey);
+            _aes.Dispose();
+        }
+    }
+
     protected override void Dispose(bool disposing)
     {
         lock (_gate)
         {
             if (_disposed) return;
             _disposed = true;
-
             if (disposing)
             {
-                int clearLen = _chunkBufferLength;
-                foreach (var slot in _slots)
-                {
-                    if (slot.Buffer != null)
-                    {
-                        CryptographicOperations.ZeroMemory(clearLen > 0 ? slot.Buffer.AsSpan(0, Math.Min(clearLen, slot.Buffer.Length)) : slot.Buffer);
-                        ArrayPool<byte>.Shared.Return(slot.Buffer);
-                        slot.Buffer = null;
-                    }
-                }
-
-                if (_cipherScratch != null)
-                {
-                    CryptographicOperations.ZeroMemory(clearLen > 0 ? _cipherScratch.AsSpan(0, Math.Min(clearLen, _cipherScratch.Length)) : _cipherScratch);
-                    ArrayPool<byte>.Shared.Return(_cipherScratch);
-                    _cipherScratch = null;
-                }
-
-                CryptographicOperations.ZeroMemory(_fileKey);
-                _aes.Dispose();
+                _revocation.Unregister();
+                ReleaseCrypto();
                 _file.Dispose();
             }
         }
@@ -245,6 +286,6 @@ public sealed class VaultMediaStream : Stream
 
     private void ThrowIfDisposed()
     {
-        if (_disposed) throw new ObjectDisposedException(nameof(VaultMediaStream));
+        if (_disposed || _session.IsCancellationRequested) throw new ObjectDisposedException(nameof(VaultMediaStream));
     }
 }

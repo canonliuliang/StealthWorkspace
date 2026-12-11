@@ -37,12 +37,25 @@ public partial class VaultService
 
     // Called under _sync at all credential-generation transitions. CancelAsync
     // signals readers immediately without running their callbacks on the UI thread.
+    private CancellationTokenSource? _mediaReaders;
+
     private void AdvanceUnlockEpoch()
     {
         _unlockEpoch++;
+        if (_mediaReaders is { } readers)
+        {
+            _mediaReaders = null;
+            _ = RevokeReadersAsync(readers);
+        }
         if (_exportLifetime != null) _ = _exportLifetime.CancelAsync();
         if (_upgradeToken != null) _ = _upgradeToken.CancelAsync();
         if (_activeWebImport != null) _ = _activeWebImport.CancelAsync();
+    }
+
+    private static async Task RevokeReadersAsync(CancellationTokenSource readers)
+    {
+        try { await readers.CancelAsync().ConfigureAwait(false); }
+        finally { readers.Dispose(); }
     }
 
     private static string? WebSourceHost(string? pageUrl)

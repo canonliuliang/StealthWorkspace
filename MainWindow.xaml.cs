@@ -217,8 +217,15 @@ public sealed partial class MainWindow : Window
                 {
                     await Task.Delay(1500);
                     if (SmokeTest.CheckingPackageStartup && _isLocked && _navigation?.IsPaneVisible != true && AppWindow.IsVisible &&
-                        NavFrame.Content is LockPage { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0, Visibility: Visibility.Visible })
+                        NavFrame.Content is LockPage { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0, Visibility: Visibility.Visible } lockPage)
+                    {
                         SmokeTest.Report("startup-check: lock page visible");
+                        if (SmokeTest.CheckPackageAbout)
+                        {
+                            try { await CheckPackageAboutAsync(lockPage); }
+                            catch (Exception ex) { SmokeTest.Report("startup-check: about failed " + ex.GetType().Name); }
+                        }
+                    }
                     SmokeTest.Report("smoke: 关闭窗口");
                     try { Close(); } catch { }
                 });
@@ -235,8 +242,8 @@ public sealed partial class MainWindow : Window
         try
         {
             if (VaultService.Instance.HasVault)
-                VaultService.Instance.ApplyUnlock(await VaultService.Instance.VerifyPasswordAsync("SmokeTest#123"));
-            else await VaultService.Instance.InitializeVaultAsync("SmokeTest#123");
+                VaultService.Instance.ApplyUnlock(await VaultService.Instance.VerifyPasswordAsync("Fixture-SmokeTest#123"));
+            else await VaultService.Instance.InitializeVaultAsync("Fixture-SmokeTest#123");
             OnUnlocked();
             // This explicitly requested fixture contains only synthetic test data.
             // Do not save this diagnostic capture setting to either vault.
@@ -291,19 +298,19 @@ public sealed partial class MainWindow : Window
             {
                 if (VaultService.Instance.HasVault)
                 {
-                    using var existing = await VaultService.Instance.VerifyPasswordAsync("SmokeTest#123");
+                    using var existing = await VaultService.Instance.VerifyPasswordAsync("Fixture-SmokeTest#123");
                     VaultService.Instance.ApplyUnlock(existing);
                 }
                 else
                 {
                     // Exercise the real window lock entry while setup is still in flight.
-                    Task setup = VaultService.Instance.InitializeVaultAsync("SmokeTest#123");
+                    Task setup = VaultService.Instance.InitializeVaultAsync("Fixture-SmokeTest#123");
                     LockWorkspace();
                     await setup;
                     bool setupStayedLocked = VaultService.Instance.HasVault && !VaultService.Instance.IsUnlocked && _isLocked;
                     SmokeTest.Report("ui-smoke: window lock during initial setup prevents automatic unlock=" + setupStayedLocked);
                     if (!setupStayedLocked) throw new InvalidOperationException("Initial setup bypassed a window lock");
-                    using var created = await VaultService.Instance.VerifyPasswordAsync("SmokeTest#123");
+                    using var created = await VaultService.Instance.VerifyPasswordAsync("Fixture-SmokeTest#123");
                     if (!VaultService.Instance.ApplyUnlock(created)) throw new InvalidOperationException("New fixture could not be unlocked");
                 }
             }
@@ -611,7 +618,7 @@ public sealed partial class MainWindow : Window
             await Task.Delay(600);
             SmokeTest.Report($"ui-smoke: locked={!VaultService.Instance.IsUnlocked}");
 
-            using (var pending = await VaultService.Instance.VerifyPasswordAsync("SmokeTest#123"))
+            using (var pending = await VaultService.Instance.VerifyPasswordAsync("Fixture-SmokeTest#123"))
             {
                 if (pending.Status != VaultUnlockStatus.Success) throw new InvalidOperationException("Repeated-lock fixture failed");
                 LockWorkspace();
@@ -623,7 +630,7 @@ public sealed partial class MainWindow : Window
             try
             {
                 SettingsService.Instance.Data.LockOnMinimize = true;
-                using var pending = await VaultService.Instance.VerifyPasswordAsync("SmokeTest#123");
+                using var pending = await VaultService.Instance.VerifyPasswordAsync("Fixture-SmokeTest#123");
                 if (pending.Status != VaultUnlockStatus.Success) throw new InvalidOperationException("Minimize-lock fixture failed");
                 OnWindowMinimized();
                 bool revoked = !VaultService.Instance.ApplyUnlock(pending) && !VaultService.Instance.IsUnlocked && _isLocked;
@@ -637,7 +644,7 @@ public sealed partial class MainWindow : Window
             var previousSystemLock = cfg.LockOnSystemSessionEnd;
             try
             {
-                using var pending = await VaultService.Instance.VerifyPasswordAsync("SmokeTest#123");
+                using var pending = await VaultService.Instance.VerifyPasswordAsync("Fixture-SmokeTest#123");
                 if (!VaultService.Instance.ApplyUnlock(pending)) throw new InvalidOperationException("System lock setup failed");
                 OnUnlocked();
                 cfg.LockOnSystemSessionEnd = false;
@@ -649,14 +656,14 @@ public sealed partial class MainWindow : Window
                 NativeMethods.SendMessage(CurrentHandle, NativeMethods.WM_WTSSESSION_CHANGE, NativeMethods.WTS_SESSION_LOCK, 0);
                 if (VaultService.Instance.IsUnlocked || NavFrame.Content is not LockPage)
                     throw new InvalidOperationException("Windows lock did not close the workspace");
-                using var verifying = await VaultService.Instance.VerifyPasswordAsync("SmokeTest#123");
+                using var verifying = await VaultService.Instance.VerifyPasswordAsync("Fixture-SmokeTest#123");
                 NativeMethods.SendMessage(CurrentHandle, NativeMethods.WM_POWERBROADCAST, NativeMethods.PBT_APMSUSPEND, 0);
                 if (VaultService.Instance.ApplyUnlock(verifying)) throw new InvalidOperationException("Suspend did not revoke pending verification");
                 SmokeTest.Report("privacy: native session lock, disabled option, unlock notification and suspend revocation passed; WTS registration=" + BossKeyService.Instance.SessionNotificationsRegistered);
             }
             finally { cfg.LockOnSystemSessionEnd = previousSystemLock; }
 
-            using var unlock = await VaultService.Instance.VerifyPasswordAsync("SmokeTest#123");
+            using var unlock = await VaultService.Instance.VerifyPasswordAsync("Fixture-SmokeTest#123");
             SmokeTest.Report("ui-smoke: password re-verified");
             bool applied = VaultService.Instance.ApplyUnlock(unlock);
             SmokeTest.Report("ui-smoke: unlock applied=" + applied);

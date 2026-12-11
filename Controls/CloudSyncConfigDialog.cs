@@ -57,7 +57,7 @@ internal static class CloudSyncConfigDialog
         {
             Header = "原保险箱主密码",
             PlaceholderText = "输入旧设备使用的主密码",
-            PasswordRevealMode = PasswordRevealMode.Peek,
+            PasswordRevealMode = PasswordRevealMode.Hidden,
             Visibility = restoreMode ? Visibility.Visible : Visibility.Collapsed
         };
 
@@ -154,7 +154,7 @@ internal static class CloudSyncConfigDialog
             confirmed = new CloudAccountDialogResult(isRegister, email, masterPwdBox.Password, serverUrl);
         };
 
-        var result = await WorkspaceDialogs.ShowAsync(dialog);
-        return result == ContentDialogResult.Primary ? confirmed : null;
+        try { return await WorkspaceDialogs.ShowAsync(dialog) == ContentDialogResult.Primary ? confirmed : null; }
+        finally { masterPwdBox.Password = ""; }
     }
 }

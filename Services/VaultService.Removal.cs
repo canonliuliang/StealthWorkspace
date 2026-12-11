@@ -64,7 +64,7 @@ public partial class VaultService
 
     private RemovalJournal ReadRemovalJournal()
     {
-        byte[] plain = OpenJournal(File.ReadAllBytes(RemovalJournalPath));
+        byte[] plain = OpenJournal(ReadCatalogFile(RemovalJournalPath));
         try
         {
             var journal = JsonSerializer.Deserialize<RemovalJournal>(plain);
@@ -84,11 +84,7 @@ public partial class VaultService
         {
             byte[] cipher = ProtectJournal(plain, journal.Operation == "reset");
             string temporary = RemovalJournalPath + ".tmp";
-            using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
-            {
-                stream.Write(cipher);
-                stream.Flush(true);
-            }
+            WriteCatalogTemp(temporary, cipher);
             File.Move(temporary, RemovalJournalPath, overwrite: true);
         }
         finally { CryptographicOperations.ZeroMemory(plain); }
@@ -226,7 +222,7 @@ public partial class VaultService
             string temp = _configBackupPath + ".tmp";
             try
             {
-                WriteCatalogTemp(temp, File.ReadAllBytes(_configPath));
+                WriteCatalogTemp(temp, ReadCatalogFile(_configPath));
                 File.Move(temp, _configBackupPath, true);
             }
             finally { TryDelete(temp); }
@@ -315,8 +311,7 @@ public partial class VaultService
             });
             lock (_sync)
             {
-                _failedAttempts = 0;
-                _lockoutUntilUtc = DateTime.MinValue;
+                Volatile.Write(ref _attemptState, VaultAttemptState.Empty);
                 _config = new VaultConfig();
                 _corrupted = _loadedFromBackup = _primaryReadDeferred = false;
                 _loadError = "";

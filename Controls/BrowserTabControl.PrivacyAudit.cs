@@ -13,6 +13,11 @@ public sealed partial class BrowserTabControl
         await using var fixture = new BrowserHttpFixture();
         await NavigateAuditAsync(fixture.Address + "/page");
         var core = _hookedCore ?? throw new InvalidOperationException("Permission fixture has no browser");
+        var policy = core.Settings;
+        if (policy.IsWebMessageEnabled || policy.AreHostObjectsAllowed || policy.IsPasswordAutosaveEnabled ||
+            policy.IsGeneralAutofillEnabled || policy.AreDevToolsEnabled)
+            throw new InvalidOperationException("Browser privacy settings were not applied before navigation");
+        SmokeTest.Report("privacy: host objects, web messages, password autosave, autofill and DevTools disabled in active core");
         foreach (var kind in new[] { CoreWebView2PermissionKind.FileReadWrite, CoreWebView2PermissionKind.MultipleAutomaticDownloads })
         {
             if (!_tabPermissions.Blocks(kind, core.Source, SettingsService.Instance.Data) ||

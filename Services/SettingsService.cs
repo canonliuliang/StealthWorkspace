@@ -188,6 +188,9 @@ public partial class SettingsService
             {
                 _savedPreferences = Data;
                 Data = Data.WithBookmarks([]);
+                // Site rules identify previously visited hosts in the personal space.
+                Data.WebDarkForcedHosts = [];
+                Data.WebDarkExcludedHosts = [];
             }
             if (decoy != false) return;
             if (!_vault.IsUnlocked || _vault.IsDecoyMode) { _bookmarkSession = null; return; }

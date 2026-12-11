@@ -223,6 +223,7 @@ public sealed class AppUpdateService
         };
         var client = new HttpClient(handler)
         {
+            MaxResponseContentBufferSize = 1024 * 1024,
             Timeout = TimeSpan.FromMinutes(10)
         };
         client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("StealthWorkspace", SafeHeaderVersion()));
@@ -280,7 +281,13 @@ public sealed class AppUpdateService
             throw new InvalidDataException("更新地址格式无效。");
         if (!string.IsNullOrEmpty(uri.UserInfo))
             throw new InvalidDataException("更新地址不允许包含账号凭据。");
-        if (uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        if (uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) && uri.IsDefaultPort &&
+            (uri.GetLeftPart(UriPartial.Authority) == new Uri(DefaultFeedUrl).GetLeftPart(UriPartial.Authority) &&
+             uri.AbsolutePath.StartsWith("/v1/updates/", StringComparison.Ordinal) ||
+             uri.Host == "github.com" && (uri.AbsolutePath == "/canonliuliang/StealthWorkspace/releases" ||
+             uri.AbsolutePath.StartsWith("/canonliuliang/StealthWorkspace/releases/", StringComparison.Ordinal)) ||
+             uri.GetLeftPart(UriPartial.Path) == GitHubLatestReleaseUrl ||
+             uri.Host == "api.github.com" && uri.AbsolutePath.StartsWith("/repos/canonliuliang/StealthWorkspace/releases/tags/", StringComparison.Ordinal)))
             return uri;
         if (allowLoopbackHttp && uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) && uri.IsLoopback)
             return uri;
@@ -327,7 +334,6 @@ public sealed class AppUpdateService
 
             AppUpdateInfo? latest = null;
             Exception? primaryError = null;
-            bool primaryReachable = false;
 
             using var checkTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             checkTimeout.CancelAfter(TimeSpan.FromSeconds(20));
@@ -335,7 +341,6 @@ public sealed class AppUpdateService
             try
             {
                 latest = await FetchCustomFeedAsync(_primaryFeedUrl, checkTimeout.Token);
-                primaryReachable = true;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -347,20 +352,13 @@ public sealed class AppUpdateService
             {
                 try
                 {
-                    latest = await FetchGitHubLatestAsync(_fallbackGitHubUrl, checkTimeout.Token);
+                    latest = await FetchGitHubReleaseAsync(_fallbackGitHubUrl, checkTimeout.Token);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
                     if (primaryError != null)
                         AppLog.Warn($"备用更新源检查失败: {ex.GetType().Name}");
-                    // Only treat as a connection failure when the primary Stealth Cloud server was also unreachable.
-                    if (!silent && !primaryReachable)
-                    {
-                        string reason = ex.Message.Contains("403", StringComparison.Ordinal)
-                            ? "主更新源暂不可达且 GitHub 接口触发速率限制，请稍后重试。"
-                            : "暂时无法连接更新服务器，请检查网络或代理设置后重试。";
-                        throw new InvalidOperationException(reason, ex);
-                    }
+                    throw new InvalidOperationException("暂时无法核实最新发行版本，请稍后重新检查。", ex);
                 }
             }
 
@@ -490,6 +488,7 @@ public sealed class AppUpdateService
         try
         {
             State = AppUpdateState.Downloading;
+            StagedUpdate = null;
             StatusMessage = $"正在下载 {info.Version} 更新包…";
             ReportProgress(progress, $"发现新版本 {info.Version}，正在连接更新服务器…", 0, info.PackageSizeBytes, 0.02);
 
@@ -509,9 +508,16 @@ public sealed class AppUpdateService
                 await DownloadAndVerifyFileAsync(fallbackUri, zipPath, info.PackageSizeBytes, expectedSha, progress, ct);
             }
 
-            ReportProgress(progress, "校验通过，正在解压更新包…", 0, null, 0.86);
-            SafeExtractAndValidateZip(zipPath, extractDir, info.Version, _runtimeIdentifier);
+            if (string.IsNullOrEmpty(_fallbackGitHubUrl) || !Regex.IsMatch(info.Version, @"\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z"))
+                throw new InvalidDataException("无法确认此版本的官方发行记录。");
+            var releaseApi = new Uri(new Uri(_fallbackGitHubUrl), "tags/" + info.Version);
+            var official = await FetchGitHubReleaseAsync(releaseApi.AbsoluteUri, ct);
+            if (official?.Version != info.Version ||
+                !string.Equals(official.PackageSha256, expectedSha, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("下载摘要与该版本的 GitHub 官方发行资产不一致，更新未安装。");
 
+            ReportProgress(progress, "官方发行摘要已核对，正在解压更新包…", 0, null, 0.86);
+            SafeExtractAndValidateZip(zipPath, extractDir, info.Version, _runtimeIdentifier);
             try { File.Delete(zipPath); } catch { }
 
             var staged = new StagedAppUpdate(info, stageRoot, extractDir, zipPath);
@@ -563,7 +569,7 @@ public sealed class AppUpdateService
             throw new InvalidDataException("更新包大小超出安全限制。");
 
         await using var netStream = await resp.Content.ReadAsStreamAsync(ct);
-        await using var fileStream = new FileStream(zipPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+        await using var fileStream = new FileStream(zipPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
         using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
         byte[] buffer = new byte[81920];
@@ -600,6 +606,8 @@ public sealed class AppUpdateService
     {
         var staged = StagedUpdate;
         if (staged == null) return false;
+        if (AppSelfUpdater.RunningElevated())
+            throw new InvalidOperationException("请以普通用户权限重新启动 Stealth 后安装更新。");
         string targetDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         string helperExe = Path.Combine(staged.AppDirectory, "StealthWorkspace.exe");
         if (!File.Exists(helperExe))
@@ -654,7 +662,7 @@ public sealed class AppUpdateService
             if (Path.IsPathRooted(normalized) || normalized.Contains("..", StringComparison.Ordinal))
                 throw new InvalidDataException($"更新包包含非法路径：{entry.FullName}");
 
-            string destination = Path.GetFullPath(Path.Combine(extractDir, normalized));
+            string destination = WorkspaceFileName.FullPath(Path.Combine(extractDir, normalized));
             if (!destination.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException($"更新包路径越界：{entry.FullName}");
 
@@ -699,24 +707,14 @@ public sealed class AppUpdateService
                 throw new InvalidDataException($"更新包不完整，缺少核心文件：{required}");
         }
 
-        // Cross-check embedded release manifest if present
+        // All distributable packages carry the build identity produced by the packager.
         string manifestPath = Path.Combine(extractDir, "build-manifest.json");
-        if (File.Exists(manifestPath))
-        {
-            using var doc = JsonDocument.Parse(File.ReadAllText(manifestPath, Encoding.UTF8));
-            if (doc.RootElement.TryGetProperty("productVersion", out var pv) &&
-                pv.GetString() is { Length: > 0 } actualVersion &&
-                !string.Equals(actualVersion, expectedVersion, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidDataException($"更新包版本不匹配（期望 {expectedVersion}，实际 {actualVersion}）。");
-            }
-            if (doc.RootElement.TryGetProperty("runtimeIdentifier", out var rid) &&
-                rid.GetString() is { Length: > 0 } actualRid &&
-                !string.Equals(actualRid, expectedRuntime, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidDataException($"更新包架构不匹配（期望 {expectedRuntime}，实际 {actualRid}）。");
-            }
-        }
+        if (!File.Exists(manifestPath) || new FileInfo(manifestPath).Length > 1024 * 1024)
+            throw new InvalidDataException("更新包的构建清单缺失或过大。");
+        using var manifest = JsonDocument.Parse(File.ReadAllText(manifestPath, Encoding.UTF8));
+        if (!string.Equals(GetString(manifest.RootElement, "productVersion"), expectedVersion, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(GetString(manifest.RootElement, "runtimeIdentifier"), expectedRuntime, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("更新包的版本或架构与所选发行不符。");
     }
 
     private async Task<AppUpdateInfo?> FetchCustomFeedAsync(string feedUrl, CancellationToken ct)
@@ -733,6 +731,7 @@ public sealed class AppUpdateService
 
         string? version = GetString(root, "version") ?? GetString(root, "productVersion");
         if (string.IsNullOrWhiteSpace(version)) return null;
+        if (!AppUpdateVersion.TryParse(version, out _)) throw new InvalidDataException("更新清单版本无效。");
 
         string? numericVersion = GetString(root, "numericVersion");
         DateTimeOffset? published = TryGetDateTimeOffset(root, "publishedAtUtc");
@@ -783,7 +782,7 @@ public sealed class AppUpdateService
             DirectPackageUrl: directPkgUrl);
     }
 
-    private async Task<AppUpdateInfo?> FetchGitHubLatestAsync(string apiUrl, CancellationToken ct)
+    private async Task<AppUpdateInfo?> FetchGitHubReleaseAsync(string apiUrl, CancellationToken ct)
     {
         Uri uri = ValidateUpdateUrl(apiUrl, _allowLoopbackHttp);
         using var resp = await _http.GetAsync(uri, ct);
@@ -799,11 +798,13 @@ public sealed class AppUpdateService
         if (string.IsNullOrWhiteSpace(tag)) return null;
 
         string htmlUrl = GetString(root, "html_url") ?? (AboutInfo.Repository + "/releases");
+        ValidateUpdateUrl(htmlUrl, _allowLoopbackHttp);
         DateTimeOffset? published = TryGetDateTimeOffset(root, "published_at");
         string body = GetString(root, "body") ?? string.Empty;
         var notes = ParseMarkdownLines(body);
 
         string? zipUrl = null;
+        string? zipSha = null;
         string? zipName = null;
         long? zipSize = null;
         string? installerUrl = null;
@@ -818,10 +819,14 @@ public sealed class AppUpdateService
                 string dl = GetString(asset, "browser_download_url") ?? string.Empty;
                 if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(dl)) continue;
 
-                if (name.EndsWith($"-{_runtimeIdentifier}.zip", StringComparison.OrdinalIgnoreCase))
+                if (name.Equals($"Stealth-{tag}-{_runtimeIdentifier}.zip", StringComparison.OrdinalIgnoreCase))
                 {
+                    if (zipUrl != null) throw new InvalidDataException("发行包名称不唯一。");
                     zipUrl = dl;
                     zipName = name;
+                    string? digest = GetString(asset, "digest");
+                    if (digest?.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) == true && IsValidSha256Hex(digest[7..]))
+                        zipSha = digest[7..];
                     if (asset.TryGetProperty("size", out var sz) && sz.TryGetInt64(out long s) && s > 0) zipSize = s;
                 }
                 else if (name.EndsWith($"-{_runtimeIdentifier}.exe", StringComparison.OrdinalIgnoreCase) &&
@@ -837,9 +842,8 @@ public sealed class AppUpdateService
             }
         }
 
-        string? zipSha = null;
         string? installerSha = null;
-        if (shaAssetUrls.Count > 0 && (!string.IsNullOrEmpty(zipName) || !string.IsNullOrEmpty(installerName)))
+        if (shaAssetUrls.Count > 0 && (zipName != null && zipSha == null || installerName != null))
         {
             foreach (string shaUrl in shaAssetUrls)
             {
@@ -973,8 +977,7 @@ public sealed class AppUpdateService
             foreach (string dir in Directory.EnumerateDirectories(updatesRoot))
             {
                 string name = Path.GetFileName(dir);
-                if (!name.StartsWith("stage-", StringComparison.OrdinalIgnoreCase) &&
-                    !name.StartsWith(".prev-", StringComparison.OrdinalIgnoreCase))
+                if (!IsStageName(name))
                     continue;
                 string full = Path.GetFullPath(dir);
                 if (keepFull != null && full.Equals(keepFull, StringComparison.OrdinalIgnoreCase)) continue;
@@ -988,9 +991,12 @@ public sealed class AppUpdateService
     {
         try
         {
-            if (Directory.Exists(path) && !new DirectoryInfo(path).Attributes.HasFlag(FileAttributes.ReparsePoint))
+            if (Directory.Exists(path) && SafeFileSystem.IsPlainPath(path))
                 Directory.Delete(path, recursive: true);
         }
         catch { }
     }
+
+    internal static bool IsStageName(string name) => name.Length == 18 &&
+        name.StartsWith("stage-", StringComparison.Ordinal) && name[6..].All(Uri.IsHexDigit);
 }

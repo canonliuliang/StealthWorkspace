@@ -896,12 +896,13 @@ public sealed partial class BrowserTabControl : UserControl
     {
         CoreWebView2Settings settings = core.Settings;
         settings.IsWebMessageEnabled = false;
+        settings.IsPasswordAutosaveEnabled = false;
+        settings.IsGeneralAutofillEnabled = false;
+        settings.AreDevToolsEnabled = false;
+        settings.AreHostObjectsAllowed = false;
+        ApplyBrowserColorScheme(core);
         try
         {
-            settings.IsPasswordAutosaveEnabled = false;
-            settings.IsGeneralAutofillEnabled = false;
-            settings.AreDevToolsEnabled = false;
-            ApplyBrowserColorScheme(core);
             // Resolve a writable local folder before a download starts. The system
             // Downloads folder may be redirected to an unavailable network share.
             if (!CanAccessDownloads) return;
@@ -1072,7 +1073,8 @@ public sealed partial class BrowserTabControl : UserControl
         }
         catch (Exception ex)
         {
-            AppLog.Error("AttachCoreWebView2Handlers failed", ex);
+            _needsRecreate = true;
+            throw new InvalidOperationException("无法启用浏览器的会话保护。", ex);
         }
     }
 
@@ -2803,7 +2805,7 @@ public sealed partial class BrowserTabControl : UserControl
 
     private void BrowserControl_NavigationStarting(WebView2 sender, CoreWebView2NavigationStartingEventArgs args)
     {
-        if (_isDisposed || !(string.Equals(args.Uri, "about:blank", StringComparison.OrdinalIgnoreCase) || TryCreateWebUri(args.Uri, out _)))
+        if (!_isInitialized || !CanAccessDownloads || !(string.Equals(args.Uri, "about:blank", StringComparison.OrdinalIgnoreCase) || TryCreateWebUri(args.Uri, out _)))
         { args.Cancel = true; return; }
         OnEnhancementNavigationStarting();
         _pointerPopupTarget = null;
