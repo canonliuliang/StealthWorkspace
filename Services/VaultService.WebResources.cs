@@ -42,6 +42,7 @@ public partial class VaultService
     private void AdvanceUnlockEpoch()
     {
         _unlockEpoch++;
+        RevokePendingUnlockProof();
         if (_mediaReaders is { } readers)
         {
             _mediaReaders = null;

@@ -10,34 +10,48 @@ public enum VaultUnlockStatus
 /// <summary>A single-use verification result. Dispose results that are not applied.</summary>
 public sealed class VaultUnlockResult : IDisposable
 {
-    public VaultUnlockStatus Status { get; init; }
-    public bool IsDecoy { get; init; }
-    public int RetryAfterSeconds { get; init; }
-    public string Message { get; init; } = string.Empty;
-    internal byte[]? Key;
-    internal object? Owner { get; init; }
-    internal long Epoch { get; init; }
+    internal VaultUnlockResult() { }
 
-    internal byte[]? TakeKey()
+    public VaultUnlockStatus Status { get; internal init; } = VaultUnlockStatus.Error;
+    public bool IsDecoy { get; internal init; }
+    public int RetryAfterSeconds { get; internal init; }
+    public string Message { get; internal init; } = string.Empty;
+    private VaultService? _owner;
+    internal VaultService? Owner => Volatile.Read(ref _owner);
+    internal long Epoch { get; init; }
+    internal long IssuedAt { get; init; }
+
+    // Access for the owning service and its zeroization checks. Update only under the owner's state lock.
+    internal byte[]? Key { get; private set; }
+    internal VaultUnlockResult(VaultService owner, long epoch, long timestamp, bool decoy, byte[] key)
     {
-        byte[]? key = Interlocked.Exchange(ref Key, null);
-        GC.SuppressFinalize(this);
+        Status = VaultUnlockStatus.Success;
+        _owner = owner;
+        Epoch = epoch;
+        IssuedAt = timestamp;
+        IsDecoy = decoy;
+        Key = key;
+    }
+
+    internal byte[]? DetachKey()
+    {
+        var key = Key;
+        Key = null;
+        Volatile.Write(ref _owner, null);
         return key;
     }
 
-    internal void ForgetKey()
-    {
-        byte[]? key = TakeKey();
-        if (key != null) CryptographicOperations.ZeroMemory(key);
-    }
-
-    public void Dispose() => ForgetKey();
-    ~VaultUnlockResult() => ForgetKey();
+    internal void ForgetKey() => Dispose();
+    public void Dispose() => Owner?.DiscardUnlockProof(this);
 }
 
 public partial class VaultService
 {
     private readonly object _verificationGate = new();
+    internal static readonly TimeSpan UnlockProofLifetime = TimeSpan.FromSeconds(30);
+    private readonly TimeProvider _proofTime;
+    private VaultUnlockResult? _pendingProof;
+    private ITimer? _proofExpiry;
     private long _unlockEpoch;
     private string ThrottlePath => Path.Combine(_vaultRoot, "unlock-state.dat");
     private VaultAttemptState _attemptState = VaultAttemptState.Empty;
@@ -50,6 +64,120 @@ public partial class VaultService
         {
             _attemptState = VaultAttemptState.Empty;
             AppLog.Warn("读取解锁等待状态失败", ex);
+        }
+    }
+
+    // All pending-proof state is owned by this vault and accessed under _sync.
+    private VaultUnlockResult IssueUnlockProof(bool decoy, byte[] key)
+    {
+        RevokePendingUnlockProof();
+        var proof = new VaultUnlockResult(this, _unlockEpoch, _proofTime.GetTimestamp(), decoy, key);
+        _pendingProof = proof;
+        try
+        {
+            _proofExpiry = _proofTime.CreateTimer(static state => ((VaultUnlockResult)state!).Dispose(),
+                proof, UnlockProofLifetime, Timeout.InfiniteTimeSpan);
+            return proof;
+        }
+        catch
+        {
+            RevokePendingUnlockProof();
+            throw;
+        }
+    }
+
+    private void RevokePendingUnlockProof()
+    {
+        var key = _pendingProof?.DetachKey();
+        if (key != null) CryptographicOperations.ZeroMemory(key);
+        _pendingProof = null;
+        _proofExpiry?.Dispose();
+        _proofExpiry = null;
+    }
+
+    internal void DiscardUnlockProof(VaultUnlockResult proof)
+    {
+        lock (_sync)
+            if (ReferenceEquals(_pendingProof, proof)) RevokePendingUnlockProof();
+    }
+
+    private bool ProofIsCurrent(VaultUnlockResult proof) =>
+        proof.Epoch == _unlockEpoch &&
+        _proofTime.GetElapsedTime(proof.IssuedAt) < UnlockProofLifetime;
+
+    private byte[]? ConsumeUnlockProof(VaultUnlockResult proof)
+    {
+        if (!ReferenceEquals(_pendingProof, proof) || !ReferenceEquals(proof.Owner, this)) return null;
+        var key = ProofIsCurrent(proof) ? proof.DetachKey() : null;
+        RevokePendingUnlockProof();
+        return key;
+    }
+
+    // A named mutex has thread affinity. This lease and all credential verification under it stay synchronous.
+    private sealed class PasswordAttempt(VaultService vault, Mutex owner, VaultAttemptState prior, VaultAttemptState pending) : IDisposable
+    {
+        internal VaultUnlockResult Reject() => FailureResult(pending);
+        internal void Accept(bool secondary) => vault.PersistAttemptState(secondary ? prior : VaultAttemptState.Empty);
+        public void Dispose()
+        {
+            try { owner.ReleaseMutex(); }
+            finally { owner.Dispose(); }
+        }
+    }
+
+    private void PersistAttemptState(VaultAttemptState state)
+    {
+        state.Write(ThrottlePath);
+        Volatile.Write(ref _attemptState, state);
+    }
+
+    private PasswordAttempt? BeginPasswordAttempt(out VaultUnlockResult? denial)
+    {
+        Mutex? mutex = VaultAttemptState.OpenVerificationMutex(_vaultRoot);
+        bool acquired = false;
+        try
+        {
+            try { acquired = mutex.WaitOne(0); }
+            catch (AbandonedMutexException) { acquired = true; }
+            if (!acquired)
+            {
+                denial = new() { Status = VaultUnlockStatus.Error, Message = "保险箱正在验证密码，请稍后重试。" };
+                return null;
+            }
+            var prior = VaultAttemptState.Read(ThrottlePath, repair: true);
+            Volatile.Write(ref _attemptState, prior);
+            if (prior.RemainingSeconds() is > 0 and var remaining)
+            {
+                denial = LockedOut(remaining);
+                return null;
+            }
+            var pending = prior.Next();
+            PersistAttemptState(pending);
+            var lease = new PasswordAttempt(this, mutex, prior, pending);
+            mutex = null;
+            denial = null;
+            return lease;
+        }
+        finally
+        {
+            if (mutex != null)
+            {
+                if (acquired) mutex.ReleaseMutex();
+                mutex.Dispose();
+            }
+        }
+    }
+
+    // A recovery verifier authorizes only the pending reset. It must never mint a vault-unlock proof.
+    private void VerifyResetRecoveryCredential(Func<bool> verifiesPrimaryReset)
+    {
+        lock (_verificationGate)
+        {
+            lock (_sync) RevokePendingUnlockProof();
+            using var attempt = BeginPasswordAttempt(out var denial);
+            if (attempt == null) throw new UnauthorizedAccessException(denial!.Message);
+            if (!verifiesPrimaryReset()) throw new UnauthorizedAccessException(attempt.Reject().Message);
+            attempt.Accept(secondary: false);
         }
     }
 
@@ -76,8 +204,6 @@ public partial class VaultService
         lock (_verificationGate)
         {
             byte[]? key = null;
-            Mutex? owner = null;
-            bool acquired = false;
             try
             {
                 // Recovery can change the catalog after a file handle is released.
@@ -103,27 +229,18 @@ public partial class VaultService
                         return new() { Status = VaultUnlockStatus.NoVault, Message = "尚未创建保险箱。" };
                     if (string.IsNullOrEmpty(password))
                         return new() { Status = VaultUnlockStatus.WrongPassword, Message = "请输入密码。" };
+                    RevokePendingUnlockProof();
                     snapshot = new(requestedEpoch, _config.RealSaltHex, _config.RealHashHex, _config.Iterations,
                         _config.Envelope?.Slots[1].Salt ?? _config.DecoySaltHex, _config.DecoyHashHex, _config.Envelope?.Slots[1].Iterations ?? _config.DecoyIterations, _config.Envelope);
                 }
 
-                // Serialize verification across all cooperating sessions and aliases for this vault.
-                owner = VaultAttemptState.OpenVerificationMutex(_vaultRoot);
-                try { acquired = owner.WaitOne(0); }
-                catch (AbandonedMutexException) { acquired = true; }
-                if (!acquired) return new() { Status = VaultUnlockStatus.Error, Message = "保险箱正在验证密码，请稍后重试。" };
-
-                var prior = VaultAttemptState.Read(ThrottlePath, repair: true);
-                Volatile.Write(ref _attemptState, prior);
-                if (prior.RemainingSeconds() is > 0 and var remaining) return LockedOut(remaining);
-                var pending = prior.Next();
                 // Commit before deriving either key so interruption cannot discard an attempt.
-                pending.Write(ThrottlePath);
-                Volatile.Write(ref _attemptState, pending);
-                if (password.Length > 1024) return FailureResult(pending);
+                using var attempt = BeginPasswordAttempt(out var denial);
+                if (attempt == null) return denial!;
+                if (password.Length > 1024) return attempt.Reject();
 
                 key = CryptoService.DeriveKey(password, Convert.FromHexString(snapshot.RealSalt), snapshot.Iterations);
-                bool realMatch = snapshot.Envelope?.Matches(0, Convert.ToHexString(CryptoService.HashKey(key)))
+                bool realMatch = snapshot.Envelope?.MatchesKey(0, key)
                     ?? CryptoService.VerifyKeyHash(key, snapshot.RealHash);
                 byte[] second = CryptoService.DeriveKey(password, IsHexSalt(snapshot.DecoySalt)
                     ? Convert.FromHexString(snapshot.DecoySalt) : new byte[CryptoService.SaltSize],
@@ -131,7 +248,7 @@ public partial class VaultService
                 bool decoy;
                 try
                 {
-                    bool secondMatch = snapshot.Envelope?.Matches(1, Convert.ToHexString(CryptoService.HashKey(second)))
+                    bool secondMatch = snapshot.Envelope?.MatchesKey(1, second)
                         ?? CryptoService.VerifyKeyHash(second, snapshot.DecoyHash);
                     decoy = secondMatch && !realMatch;
                     if (decoy) (key, second) = (second, key);
@@ -142,17 +259,14 @@ public partial class VaultService
                 lock (_sync)
                     if (!MatchesUnlockSnapshot(snapshot))
                         return new() { Status = VaultUnlockStatus.Error, Message = "保险箱状态已改变，请重新解锁。" };
-                if (!matched) return FailureResult(pending);
+                if (!matched) return attempt.Reject();
                 // Secondary success must not replenish the primary attempt budget.
-                var after = decoy ? prior : VaultAttemptState.Empty;
-                after.Write(ThrottlePath);
-                Volatile.Write(ref _attemptState, after);
+                attempt.Accept(secondary: decoy);
                 lock (_sync)
                 {
                     if (!MatchesUnlockSnapshot(snapshot))
                         return new() { Status = VaultUnlockStatus.Error, Message = "保险箱状态已改变，请重新解锁。" };
-                    var result = new VaultUnlockResult { Status = VaultUnlockStatus.Success, IsDecoy = decoy,
-                        Key = key, Owner = this, Epoch = snapshot.Epoch };
+                    var result = IssueUnlockProof(decoy, key);
                     key = null; // Ownership transfers to the single-use result.
                     return result;
                 }
@@ -165,40 +279,42 @@ public partial class VaultService
             finally
             {
                 if (key != null) CryptographicOperations.ZeroMemory(key);
-                if (acquired) owner!.ReleaseMutex();
-                owner?.Dispose();
             }
         }
     }
 
     private bool MatchesUnlockSnapshot(UnlockSnapshot snap) => !_corrupted && _config != null &&
-        _unlockEpoch == snap.Epoch && _config.RealSaltHex == snap.RealSalt &&
+        _unlockEpoch == snap.Epoch && ReferenceEquals(_config.Envelope, snap.Envelope) &&
+        _config.RealHashHex == snap.RealHash && _config.DecoyHashHex == snap.DecoyHash && _config.RealSaltHex == snap.RealSalt &&
         (_config.Envelope?.Slots[1].Salt ?? _config.DecoySaltHex) == snap.DecoySalt &&
-        _config.Iterations == snap.Iterations;
+        _config.Iterations == snap.Iterations && (_config.Envelope?.Slots[1].Iterations ?? _config.DecoyIterations) == snap.DecoyIterations;
 
     /// <summary>Applies a result once; a later lock or a changed key rejects the older result.</summary>
     public bool ApplyUnlock(VaultUnlockResult result, bool deferMediaUpgrade = false)
     {
-        byte[]? key = result?.TakeKey();
+        using var proof = result;
+        byte[]? key = null;
         bool applied = false;
         try
         {
-            if (result == null || result.Status != VaultUnlockStatus.Success || key == null) return false;
+            if (result == null || result.Status != VaultUnlockStatus.Success) return false;
             VaultConfig? opened = null;
             VaultCatalog? envelope;
             lock (_sync)
             {
-                if (!ReferenceEquals(result.Owner, this) || result.Epoch != _unlockEpoch || _corrupted || _config == null) return false;
+                if (_corrupted || _config == null) return false;
+                key = ConsumeUnlockProof(result);
+                if (key == null) return false;
                 envelope = _config.Envelope;
             }
             if (envelope != null)
             {
-                opened = envelope.Open(result.IsDecoy ? 1 : 0, Convert.ToHexString(CryptoService.HashKey(key)));
+                opened = envelope.OpenWithKey(result.IsDecoy ? 1 : 0, key);
                 SanitizeConfig(opened);
             }
             lock (_sync)
             {
-                if (!ReferenceEquals(envelope, _config?.Envelope) || !ReferenceEquals(result.Owner, this) || result.Epoch != _unlockEpoch || _corrupted || _config == null)
+                if (!ReferenceEquals(envelope, _config?.Envelope) || !ProofIsCurrent(result) || _corrupted || _config == null)
                     return false;
                 string expected = result.IsDecoy ? _config.DecoyHashHex : _config.RealHashHex;
                 if (opened != null) _config = opened;
@@ -212,7 +328,12 @@ public partial class VaultService
             }
             if (_mutationGate.Wait(0))
             {
-                try { RecoverPendingOperations(); }
+                try
+                {
+                    RecoverPendingOperations();
+                    UpgradeAuthenticatedCatalog();
+                }
+                catch (Exception ex) { AppLog.Warn("解锁后的目录恢复或升级未完成", ex); }
                 finally { _mutationGate.Release(); }
             }
             PublishVaultState(unlocked: true);

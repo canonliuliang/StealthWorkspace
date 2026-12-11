@@ -4,6 +4,38 @@ namespace StealthWorkspace.Services;
 
 internal static class VaultAttemptSelfTest
 {
+    // Advance the monotonic clock separately from delivering a queued timer callback.
+    private sealed class ProofClock : TimeProvider
+    {
+        private long _timestamp;
+        internal Action? Due { get; private set; }
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        internal TimeSpan AdvanceAfterRead { get; set; }
+        public override long GetTimestamp()
+        {
+            long now = _timestamp;
+            Advance(AdvanceAfterRead);
+            return now;
+        }
+        internal void Advance(TimeSpan duration) => _timestamp += duration.Ticks;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            if (dueTime != VaultService.UnlockProofLifetime || period != Timeout.InfiniteTimeSpan)
+                throw new InvalidOperationException("Expected a bounded single-use proof timer.");
+            Due = () => callback(state);
+            return new QueuedTimer();
+        }
+
+        // Disposing a system timer cannot recall a callback already enqueued.
+        private sealed class QueuedTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => throw new NotSupportedException();
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
     internal static async Task RunAsync(string root, Func<string, Func<Task>, Task> check, Action<bool, string, string> report)
     {
         string directory = Path.Combine(root, "attempt-policy");
@@ -96,6 +128,63 @@ internal static class VaultAttemptSelfTest
                 Require(denied && proof.Key == null);
             }
             vault.Lock();
+        });
+        await check("Unlock: replacement, explicit lock and queued callbacks erase only their own pending key", () =>
+        {
+            var clock = new ProofClock();
+            var timed = new VaultService(directory, null, clock);
+            using var first = timed.VerifyPassword(master);
+            var firstBytes = first.Key!;
+            var oldCallback = clock.Due!;
+            using var second = timed.VerifyPassword(secondary);
+            Require(first.Key == null && first.Owner == null && firstBytes.All(b => b == 0) && !timed.ApplyUnlock(first));
+            oldCallback();
+            Require(second.Key != null && timed.ApplyUnlock(second) && timed.IsDecoyMode && second.Owner == null);
+            using var pending = timed.VerifyPassword(master);
+            var pendingBytes = pending.Key!;
+            timed.Lock();
+            Require(!timed.IsUnlocked && pending.Key == null && pendingBytes.All(b => b == 0));
+            Require(!timed.ApplyUnlock(pending));
+            return Task.CompletedTask;
+        });
+        await check("Unlock: deadline denies late apply or mutation even while the timer callback is delayed", async () =>
+        {
+            var clock = new ProofClock();
+            var timed = new VaultService(directory, null, clock);
+            using var delayed = timed.VerifyPassword(master);
+            var delayedBytes = delayed.Key!;
+            clock.Advance(VaultService.UnlockProofLifetime);
+            Require(!timed.ApplyUnlock(delayed) && !timed.IsUnlocked && delayedBytes.All(b => b == 0));
+            using var whileOpening = timed.VerifyPassword(secondary);
+            var openingBytes = whileOpening.Key!;
+            // The first read authorizes consuming the proof. The second read precedes session publication.
+            clock.AdvanceAfterRead = VaultService.UnlockProofLifetime;
+            Require(!timed.ApplyUnlock(whileOpening) && !timed.IsUnlocked && openingBytes.All(b => b == 0));
+            clock.AdvanceAfterRead = TimeSpan.Zero;
+            using var inTime = timed.VerifyPassword(master);
+            clock.Advance(VaultService.UnlockProofLifetime - TimeSpan.FromTicks(1));
+            Require(timed.ApplyUnlock(inTime) && !timed.IsDecoyMode);
+            using var rotation = timed.VerifyPassword(master);
+            var rotationBytes = rotation.Key!;
+            clock.Advance(VaultService.UnlockProofLifetime);
+            bool rejected = false;
+            try { await timed.ChangeMasterPasswordAsync("Replacement fixture phrase", rotation); }
+            catch (UnauthorizedAccessException) { rejected = true; }
+            Require(rejected && rotationBytes.All(b => b == 0));
+            timed.Lock();
+        });
+        await check("Unlock: expiry callback zeroes an abandoned proof without caller disposal or a new request", () =>
+        {
+            var clock = new ProofClock();
+            var timed = new VaultService(directory, null, clock);
+            using var pending = timed.VerifyPassword(master);
+            var bytes = pending.Key!;
+            clock.Advance(VaultService.UnlockProofLifetime);
+            clock.Due!();
+            Require(pending.Key == null && bytes.All(b => b == 0) && !timed.ApplyUnlock(pending));
+            using var masked = new VaultUnlockResult { Status = VaultUnlockStatus.Success };
+            Require(!timed.ApplyUnlock(masked) && !timed.IsUnlocked);
+            return Task.CompletedTask;
         });
         await check("Unlock: old secondary password change observes the same cooldown as the lock page", async () =>
         {

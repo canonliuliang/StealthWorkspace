@@ -56,11 +56,17 @@ public static class NativeMethods
     public const int WM_CLOSE = 0x0010;
     public const int SIZE_MINIMIZED = 1;
     public const uint WM_WTSSESSION_CHANGE = 0x02B1;
+    public const int WTS_CONSOLE_CONNECT = 1;
+    public const int WTS_REMOTE_CONNECT = 3;
+    public const int WTS_SESSION_LOGOFF = 6;
     public const int WTS_SESSION_LOCK = 7;
+    public const int WTS_SESSION_UNLOCK = 8;
     public const int WTS_CONSOLE_DISCONNECT = 2;
     public const int WTS_REMOTE_DISCONNECT = 4;
     public const uint WM_POWERBROADCAST = 0x0218;
     public const int PBT_APMSUSPEND = 4;
+    public const int PBT_APMRESUMESUSPEND = 7;
+    public const int PBT_APMRESUMEAUTOMATIC = 18;
 
     [DllImport("wtsapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

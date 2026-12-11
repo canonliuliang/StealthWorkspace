@@ -36,7 +36,7 @@ public sealed partial class BrowserPage : Page
     internal UIElement NavigationChrome => _selectedTab?.NavigationChrome ?? TabSearchButton;
 
     private BookmarkManager? _bookmarkRail;
-    private BrowserLaunchRequest? _pendingLaunch;
+    private (BrowserLaunchRequest Request, SettingsService.BookmarkSession Session)? _pendingLaunch;
     internal BrowserWindow? DetachedHost { get; set; }
 
     public BrowserPage()
@@ -54,17 +54,20 @@ public sealed partial class BrowserPage : Page
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
-        if (e.Parameter is BrowserLaunchRequest launch)
+        _pendingLaunch = null;
+        if (e.Parameter is BrowserLaunchRequest launch && SettingsService.Instance.ActiveBookmarkSession is { } session)
         {
-            _pendingLaunch = launch;
+            _pendingLaunch = (launch, session);
             if (_isPageLoaded) ApplyPendingLaunch();
         }
     }
 
     private void ApplyPendingLaunch()
     {
-        if (_pendingLaunch is not { } launch || !_isPageLoaded || _isUnloading || _isBurningAll || !VaultService.Instance.IsUnlocked) return;
+        if (_pendingLaunch is not { } pending || !CanOpenBrowserWindow) return;
         _pendingLaunch = null;
+        if (!BrowserDownloadPath.IsCurrentWorkspace(pending.Session)) return;
+        var launch = pending.Request;
         if (!string.IsNullOrWhiteSpace(launch.TabGroupId))
         {
             _ = DispatchGroupActionAsync(launch.TabGroupId, edit: false);
@@ -119,6 +122,7 @@ public sealed partial class BrowserPage : Page
 
     private void BrowserVaultLocked()
     {
+        _pendingLaunch = null;
         if (DetachedHost == null) _ = ClearLockedSessionAsync();
     }
 
@@ -169,7 +173,11 @@ public sealed partial class BrowserPage : Page
             // If the page was re-loaded while the old tabs were still being released,
             // Loaded could not create a replacement tab (the unload guard was active).
             // Make sure the TabView is never left empty after disposal finishes.
-            EnsureTabExists();
+            if (CanOpenBrowserWindow)
+            {
+                EnsureTabExists();
+                ApplyPendingLaunch();
+            }
         }
     }
 
@@ -202,7 +210,7 @@ public sealed partial class BrowserPage : Page
     private TabViewItem? CreateNewTab(string? initialUrl = null, [System.Runtime.CompilerServices.CallerMemberName] string origin = "", bool select = true,
         int? position = null, BookmarkItem? savedTab = null)
     {
-        if (!_isPageLoaded || _isUnloading || _isBurningAll || !VaultService.Instance.IsUnlocked) return null;
+        if (!CanOpenBrowserWindow) return null;
         if (SmokeTest.Enabled) SmokeTest.Report($"tab-create: origin={origin}; existing={BrowserTabView.TabItems.Count}; live={BrowserTabControl.LiveTabCount}");
 
         var tabItem = new TabViewItem
@@ -276,14 +284,15 @@ public sealed partial class BrowserPage : Page
             });
         };
 
-        tabControl.WindowRequested = url => BrowserWindow.OpenAsync(this, url);
+        tabControl.WindowRequested = url => BrowserTabView.TabItems.Contains(tabItem)
+            ? BrowserWindow.OpenAsync(this, url) : Task.FromResult<BrowserTabControl?>(null);
         tabControl.PopupRequested = async target =>
         {
             if (!BrowserTabView.TabItems.Contains(tabItem)) return null;
             if (target == BrowserTarget.Window)
             {
                 var detached = await BrowserWindow.OpenAsync(this, null);
-                if (detached != null && await detached.PreparePopupAsync()) return detached;
+                if (detached != null && await detached.PreparePopupAsync() && CanOpenBrowserWindow && BrowserTabView.TabItems.Contains(tabItem)) return detached;
                 detached?.RequestTabClose();
                 return null;
             }
@@ -292,7 +301,7 @@ public sealed partial class BrowserPage : Page
             _tabOpeners[childItem] = tabItem;
             try
             {
-                if (await child.PreparePopupAsync() && BrowserTabView.TabItems.Contains(tabItem) &&
+                if (await child.PreparePopupAsync() && CanOpenBrowserWindow && BrowserTabView.TabItems.Contains(tabItem) &&
                     BrowserTabView.TabItems.Contains(childItem)) return child;
             }
             catch (Exception ex) { AppLog.Warn("Popup initialization failed: " + ex.GetType().Name); }
@@ -315,7 +324,7 @@ public sealed partial class BrowserPage : Page
         if (initialUrl != null) DispatcherQueue.TryEnqueue(() =>
         {
             tabControl.ReservedInitialUrl = null;
-            if (BrowserTabView.TabItems.Contains(tabItem) && !_isUnloading && !_isBurningAll && VaultService.Instance.IsUnlocked)
+            if (BrowserTabView.TabItems.Contains(tabItem) && CanOpenBrowserWindow)
                 tabControl.NavigateToText(initialUrl);
         });
     }
@@ -425,22 +434,12 @@ public sealed partial class BrowserPage : Page
         bool coverRestored = !first.IsAudioMuted && !second.IsAudioMuted && await first.VerifySmokeResumeAsync();
         SmokeTest.Report($"browser: privacy cover muted and suspended every tab={covered}; restored selected document={coverRestored}");
         if (!covered || !coverRestored) return false;
-        if (MainWindow.Current?.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter)
-        {
-            try
-            {
-                presenter.Minimize();
-                for (int i = 0; i < 250 && !first.IsSmokeSuspended; i++) await Task.Delay(100);
-                bool minimized = first.IsSmokeSuspended;
-                SmokeTest.Report($"browser: selected tab suspends when window minimized={minimized}; presenter={presenter.State}; nativeMinimized={BossKeyService.Instance.IsWindowMinimized}");
-                if (!minimized) return false;
-            }
-            finally { presenter.Restore(); }
-            await Task.Delay(250);
-            bool restored = await first.VerifySmokeResumeAsync();
-            SmokeTest.Report("browser: restoring window resumes selected tab and retains DOM=" + restored);
-            if (!restored) return false;
-        }
+        BrowserTabView.SelectedItem = secondItem;
+        bool secondActive = second.IsSmokeBrowserAwake && await second.HasSmokeCookieAsync();
+        BrowserTabView.SelectedItem = firstItem;
+        bool retained = secondActive && CanOpenBrowserWindow && await first.VerifySmokeResumeAsync();
+        SmokeTest.Report("browser: ordinary tab switching retains the authenticated session and unsaved DOM=" + retained);
+        if (!retained) return false;
         bool recovered = await first.CheckSmokeCrashRecoveryAsync();
         SmokeTest.Report("browser: renderer crash reloads without replacing the download controller=" + recovered);
         if (!recovered) return false;
@@ -489,9 +488,17 @@ public sealed partial class BrowserPage : Page
         BrowserTabControl? fresh = (BrowserTabView.SelectedItem as TabViewItem)?.Content as BrowserTabControl;
         if (!cleared || fresh == null || fresh.HasBrowserControl || !await fresh.RunSmokeNavigationAsync()) return false;
 
-        bool correctScope = BrowserProfileManager.ActiveSessionDirectory is { } current &&
-            string.Equals(current, oldProfile, StringComparison.OrdinalIgnoreCase) == personal && await fresh.HasSmokeCookieAsync() == personal;
-        SmokeTest.Report("browser: fresh tabs and expected persistent test cookie scope=" + correctScope);
+        bool correctProfile = BrowserProfileManager.ActiveSessionDirectory is { } current &&
+            string.Equals(current, oldProfile, StringComparison.OrdinalIgnoreCase) == personal;
+        bool cookiePresent = await fresh.HasSmokeCookieAsync();
+        // A newly created native cookie manager can finish loading persistent cookies after navigation completes.
+        for (int attempt = 0; personal && !cookiePresent && attempt < 20; attempt++)
+        {
+            await Task.Delay(100);
+            cookiePresent = await fresh.HasSmokeCookieAsync();
+        }
+        bool correctScope = correctProfile && cookiePresent == personal;
+        SmokeTest.Report($"browser: fresh tabs and expected persistent test cookie scope={correctScope}; profileMatched={correctProfile}; syntheticCookiePresent={cookiePresent}");
         return correctScope && await CheckTabManagementSmokeAsync();
     }
 
@@ -724,7 +731,7 @@ public sealed partial class BrowserPage : Page
     {
         var item = BrowserTabView.SelectedItem as TabViewItem;
         if (item != null && BrowserTabView.IsLoaded) BrowserTabHeader.RevealSelection(BrowserTabView, item);
-        if (item?.Tag is BookmarkItem pending && !_isUnloading && !_isBurningAll && _isPageLoaded && VaultService.Instance.IsUnlocked)
+        if (item?.Tag is BookmarkItem pending && CanOpenBrowserWindow)
         {
             item.Tag = null;
             AttachBrowser(item, pending.Url);
@@ -753,8 +760,7 @@ public sealed partial class BrowserPage : Page
     {
         if (_confirmingEnd || _confirmingCloseOthers || _isBurningAll || _isUnloading) return;
         var session = SettingsService.Instance.ActiveBookmarkSession;
-        bool IsCurrent() => _isPageLoaded && !_isBurningAll && !_isUnloading && ReferenceEquals(Frame?.Content, this) &&
-            MainWindow.Current?.IsPrivacyCoverVisible == false && BrowserDownloadPath.IsCurrentWorkspace(session);
+        bool IsCurrent() => CanOpenBrowserWindow && BrowserDownloadPath.IsCurrentWorkspace(session);
         if (!IsCurrent()) return;
         int pending = BrowserDownloads.PendingCount;
         if (BrowserProfileManager.ActiveSessionDirectory != null || pending > 0 ||

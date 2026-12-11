@@ -14,6 +14,8 @@ namespace StealthWorkspace.Services;
 
 public class VaultConfig
 {
+    internal bool RealUsesKeyCredential { get; set; }
+    internal bool DecoyUsesKeyCredential { get; set; }
     internal VaultCatalog? Envelope { get; set; }
     internal bool NeedsMediaUpgrade { get; set; }
     internal bool PeerNeedsMediaUpgrade { get; set; }
@@ -86,8 +88,9 @@ public partial class VaultService
     }
 
     /// <summary>Explicit legacy source used only by isolated migration fixtures.</summary>
-    internal VaultService(string? dataRootOverride, string? legacyStore)
+    internal VaultService(string? dataRootOverride, string? legacyStore, TimeProvider? proofTime = null)
     {
+        _proofTime = proofTime ?? TimeProvider.System;
         _vaultRoot = string.IsNullOrWhiteSpace(dataRootOverride) ? AppPaths.EnsureDataRoot() : WorkspaceFileName.FullPath(dataRootOverride);
         _mediaFolder = Path.Combine(_vaultRoot, "MediaVault");
         _configPath = string.IsNullOrWhiteSpace(dataRootOverride) ? AppPaths.VaultConfigPath : Path.Combine(_vaultRoot, "system_catalog.dat");
@@ -231,14 +234,16 @@ public partial class VaultService
                     WebsiteAccountIdentity = Guid.NewGuid().ToString("N"),
                     Version = 2,
                     RealSaltHex = Convert.ToHexString(realSalt),
-                    RealHashHex = Convert.ToHexString(CryptoService.HashKey(realKey)),
+                    RealHashHex = VaultCatalog.Credential(realKey, true),
+                    RealUsesKeyCredential = true,
+                    DecoyUsesKeyCredential = true,
                     Iterations = CryptoService.DefaultIterations,
                     Items = new List<VaultItem>()
                 };
                 if (decoySalt != null && decoyKey != null)
                 {
                     candidate.DecoySaltHex = Convert.ToHexString(decoySalt);
-                    candidate.DecoyHashHex = Convert.ToHexString(CryptoService.HashKey(decoyKey));
+                    candidate.DecoyHashHex = VaultCatalog.Credential(decoyKey, true);
                     candidate.DecoyIterations = CryptoService.DefaultIterations;
                 }
                 // Publish only after the catalog write succeeds. A failed first
@@ -280,12 +285,12 @@ public partial class VaultService
         EnsureUnlocked(requireReal: true);
         var items = SnapshotCurrentItems(out VaultConfig config, decoy: false);
         byte[] newSalt = CryptoService.GenerateRandomBytes(CryptoService.SaltSize);
-        byte[] oldKey = ConsumeRotationKey(proof, decoy: false);
+        byte[] oldKey = ConsumeVerifiedKey(proof, decoy: false);
         byte[]? newKey = null;
         try
         {
             await RejectOtherSpacePasswordAsync(newPassword, config.DecoySaltHex, config.DecoyHashHex,
-                config.DecoyIterations, cancellationToken);
+                config.DecoyIterations, config.DecoyUsesKeyCredential, cancellationToken);
             progress?.Report(0.02);
             newKey = await Task.Run(() => CryptoService.DeriveKey(newPassword, newSalt, CryptoService.DefaultIterations), cancellationToken);
             await RotateAsync(config, items, decoy: false, oldKey, newKey, newSalt,
@@ -342,10 +347,10 @@ public partial class VaultService
                 if (verification.Status != VaultUnlockStatus.Success || !verification.IsDecoy)
                     throw new UnauthorizedAccessException(verification.Status == VaultUnlockStatus.LockedOut
                         ? verification.Message : "当前诱饵密码验证失败。");
-                oldDecoyKey = ConsumeRotationKey(verification, decoy: true);
+                oldDecoyKey = ConsumeVerifiedKey(verification, decoy: true);
             }
             await RejectOtherSpacePasswordAsync(decoyPassword, config.RealSaltHex, config.RealHashHex,
-                config.Iterations, cancellationToken);
+                config.Iterations, config.RealUsesKeyCredential, cancellationToken);
             newKey = await Task.Run(() => CryptoService.DeriveKey(decoyPassword, newSalt, CryptoService.DefaultIterations), cancellationToken);
             await RotateAsync(config, decoyItems, decoy: true, oldDecoyKey ?? Array.Empty<byte>(), newKey,
                 newSalt, CryptoService.DefaultIterations, progress, cancellationToken);
@@ -359,7 +364,7 @@ public partial class VaultService
         }
     }
 
-    private byte[] ConsumeRotationKey(VaultUnlockResult proof, bool decoy)
+    private byte[] ConsumeVerifiedKey(VaultUnlockResult proof, bool decoy)
     {
         lock (_sync)
         {
@@ -367,7 +372,7 @@ public partial class VaultService
             if (!ReferenceEquals(proof.Owner, this) || proof.Epoch != _unlockEpoch ||
                 proof.Status != VaultUnlockStatus.Success || proof.IsDecoy != decoy)
                 throw new UnauthorizedAccessException("身份验证已失效，请重新验证当前密码。");
-            return proof.TakeKey() ?? throw new UnauthorizedAccessException("身份验证已使用，请重新验证当前密码。");
+            return ConsumeUnlockProof(proof) ?? throw new UnauthorizedAccessException("身份验证已使用或过期，请重新验证当前密码。");
         }
     }
 
@@ -381,11 +386,32 @@ public partial class VaultService
         await ExecuteRemovalAsync(BeginRemoval("clear-decoy", files));
     }
 
-    public async Task ResetVaultAsync()
+    public async Task ResetVaultAsync(string masterPassword)
     {
+        EnsureUnlocked(requireReal: true);
+        using var proof = await VerifyPasswordAsync(masterPassword);
+        if (proof.Status != VaultUnlockStatus.Success || proof.IsDecoy)
+            throw new UnauthorizedAccessException(proof.Status == VaultUnlockStatus.LockedOut ? proof.Message : "请验证当前主密码。");
         using var operation = await EnterMutationAsync(allowPendingRecovery: true, allowPendingRemoval: true);
+        VaultConfig owner;
+        byte[] key;
+        lock (_sync)
+        {
+            key = ConsumeVerifiedKey(proof, decoy: false);
+            owner = _config!;
+        }
+        RemovalJournal journal;
+        try { journal = await Task.Run(() => CreateResetIntent(key, owner)); }
+        finally { CryptographicOperations.ZeroMemory(key); }
+        lock (_sync)
+        {
+            if (!ReferenceEquals(_config, owner) || !ProofIsCurrent(proof))
+                throw new UnauthorizedAccessException("身份验证已失效，请重新验证主密码。");
+            WriteRemovalJournal(journal);
+        }
         Lock();
-        await ResetWithJournalAsync();
+        MarkResetIncomplete();
+        await FinishResetAsync(journal);
     }
 
     #endregion
@@ -844,7 +870,7 @@ public partial class VaultService
         {
             IsDecoy = decoy,
             NewSaltHex = Convert.ToHexString(newSalt),
-            NewHashHex = Convert.ToHexString(CryptoService.HashKey(newKey)),
+            NewHashHex = VaultCatalog.Credential(newKey, true),
             NewIterations = newIterations
         };
 
@@ -900,6 +926,7 @@ public partial class VaultService
                 candidate.DecoyItems = updated;
                 candidate.DecoySaltHex = journal.NewSaltHex;
                 candidate.DecoyHashHex = journal.NewHashHex;
+                candidate.DecoyUsesKeyCredential = true;
                 candidate.DecoyIterations = journal.NewIterations;
             }
             else
@@ -908,6 +935,7 @@ public partial class VaultService
                 candidate.WebsiteAccountIdentity = WebsiteIdentityFor(config);
                 candidate.RealSaltHex = journal.NewSaltHex;
                 candidate.RealHashHex = journal.NewHashHex;
+                candidate.RealUsesKeyCredential = true;
                 candidate.Iterations = journal.NewIterations;
             }
             var envelope = await Task.Run(() =>
@@ -1088,6 +1116,7 @@ public partial class VaultService
     // supersede a rotation; two ordinary journals do not establish an order.
     private void RecoverPendingOperations()
     {
+        CanResumeReset = false;
         try
         {
             // A sharing/access error can hide a newer, healthy primary. Retry the
@@ -1176,7 +1205,7 @@ public partial class VaultService
                 {
                     _config = new VaultConfig();
                     _corrupted = true;
-                    _loadError = "保险箱配置文件损坏或无法解密。原始文件已保留，可在设置中重置保险箱。";
+                    _loadError = "保险箱配置文件损坏或无法解密。请保留原始文件，检查文件占用或在空数据目录恢复备份。";
                     AppLog.Error("保险箱配置损坏", null);
                     return;
                 }
@@ -1288,6 +1317,9 @@ public partial class VaultService
             envelope.Validate();
             return envelope.LockedView();
         }
+        if (doc.RootElement.TryGetProperty("Slots", out _) || doc.RootElement.TryGetProperty("Inventory", out _) ||
+            (doc.RootElement.TryGetProperty("Version", out var historical) && historical.GetInt32() is not (1 or 2)))
+            throw new NotSupportedException("保险箱目录版本未知；请使用支持该版本的应用。");
         return doc.Deserialize<VaultConfig>();
     }
 
@@ -1335,6 +1367,54 @@ public partial class VaultService
             File.Replace(temp, _configPath, _configBackupPath, ignoreMetadataErrors: true);
         else File.Move(temp, _configPath, overwrite: true);
         _loadedFromBackup = false;
+    }
+
+    // Caller holds the mutation lease after authentication and journal recovery.
+    private void UpgradeAuthenticatedCatalog()
+    {
+        byte[] key;
+        VaultCatalog current;
+        long epoch;
+        lock (_sync)
+        {
+            if (!_isUnlocked || _isDecoyMode || _loadedFromBackup || _primaryReadDeferred || _corrupted ||
+                _config?.Envelope is not { } envelope || envelope.Slots[0].UsesKeyCredential ||
+                !IsDefinitelyMissing(RemovalJournalPath) || !IsDefinitelyMissing(_rotationJournalPath)) return;
+            current = envelope;
+            epoch = _unlockEpoch;
+            key = CloneCurrentKey();
+        }
+        string staged = _configPath + ".credential.tmp";
+        string fallback = _configBackupPath + ".credential.tmp";
+        try
+        {
+            // Refuse to replace an unreadable or unrelated fallback. An interruption
+            // after the first rename leaves an old primary and a readable new fallback.
+            var upgraded = current.UpgradePrimaryCredential(key);
+            bool hasFallback = !IsDefinitelyMissing(_configBackupPath);
+            if (hasFallback)
+            {
+                var previous = TryLoadConfigFile(_configBackupPath)?.Envelope;
+                if (previous == null || previous.Slots[0].Salt != current.Slots[0].Salt ||
+                    previous.Slots[0].Iterations != current.Slots[0].Iterations ||
+                    previous.WebsiteAccountIdentity != current.WebsiteAccountIdentity)
+                    throw new InvalidDataException("备用目录与当前凭据不一致，已保留两代目录。");
+                var upgradedPrevious = previous.UpgradePrimaryCredential(key);
+                WriteCatalogTemp(fallback, ProtectCatalog(upgradedPrevious));
+            }
+            WriteCatalogTemp(staged, ProtectCatalog(upgraded));
+            lock (_sync)
+            {
+                if (_unlockEpoch != epoch || !ReferenceEquals(current, _config?.Envelope)) return;
+                if (hasFallback) File.Move(fallback, _configBackupPath, overwrite: true);
+                File.Move(staged, _configPath, overwrite: true);
+                _config.RealHashHex = VaultCatalog.Credential(key, true);
+                _config.RealUsesKeyCredential = true;
+                _config.Envelope = upgraded;
+            }
+        }
+        catch (Exception ex) { AppLog.Warn("主目录凭据升级延后，将在下次主空间解锁时重试", ex); }
+        finally { CryptographicOperations.ZeroMemory(key); TryDelete(staged); TryDelete(fallback); }
     }
 
     private void UpgradeLegacyCatalog()
@@ -1407,9 +1487,11 @@ public partial class VaultService
             if (Directory.EnumerateFileSystemEntries(_mediaFolder).Any())
                 throw new IOException("目标媒体目录非空，不能合并旧保险箱。");
             if (!SafeFileSystem.IsPlainWorkspacePath(oldConfig)) throw new IOException("旧版索引路径不安全。");
-            using var catalogInput = new FileStream(oldConfig, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var migrated = JsonSerializer.Deserialize<VaultConfig>(catalogInput)
-                ?? throw new InvalidDataException("旧版索引无效。");
+            byte[] historical = ReadCatalogFile(oldConfig);
+            VaultConfig migrated;
+            try { migrated = ReadCatalog(historical) ?? throw new InvalidDataException("旧版索引无效。"); }
+            finally { CryptographicOperations.ZeroMemory(historical); }
+            if (migrated.Envelope != null) throw new InvalidDataException("该保险箱不是可直接导入的旧索引。");
             if (!IsHexHash(migrated.RealHashHex) || !IsHexSalt(migrated.RealSaltHex) ||
                 migrated.Items == null || migrated.DecoyItems == null)
                 throw new InvalidDataException("旧版索引缺少有效的密码校验信息。");
@@ -1484,7 +1566,9 @@ public partial class VaultService
 
     private void EnsureNewVaultTarget()
     {
-        if (HasVaultCore) throw new InvalidOperationException("保险箱已存在，不能重复初始化。");
+        if (HasVaultCore || !IsDefinitelyMissing(_configPath) || !IsDefinitelyMissing(_configBackupPath) ||
+            !IsDefinitelyMissing(RemovalJournalPath) || !IsDefinitelyMissing(_rotationJournalPath))
+            throw new InvalidOperationException("保险箱或恢复记录已存在，不能重复初始化。");
         EnsureMediaDirectory();
         if (Directory.EnumerateFileSystemEntries(_mediaFolder).Any())
             throw new InvalidOperationException("现有媒体目录含有待恢复的文件，未创建新保险箱。请先恢复匹配的备份或保留原件后检查目录。");

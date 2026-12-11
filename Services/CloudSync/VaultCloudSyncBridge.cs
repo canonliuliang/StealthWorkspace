@@ -17,8 +17,6 @@ public partial class VaultService
     {
         internal required long Epoch { get; init; }
         internal required VaultCatalog Catalog { get; init; }
-        internal required string RealSaltHex { get; init; }
-        internal required string RealHashHex { get; init; }
         internal required int BookmarkCount { get; init; }
         internal required int MediaCount { get; init; }
         internal required List<CloudSyncBlobEntry> Blobs { get; init; }
@@ -31,8 +29,6 @@ public partial class VaultService
     {
         long epoch = CaptureUnlockEpoch();
         VaultCatalog catalog;
-        string realSalt;
-        string realHash;
         int bookmarkCount;
         List<VaultItem> allItems;
 
@@ -44,8 +40,6 @@ public partial class VaultService
                 RequireUnlockEpoch(epoch);
                 VaultConfig cfg = _config ?? throw new InvalidOperationException("保险箱未加载。");
                 catalog = cfg.Envelope ?? VaultCatalog.Pack(cfg, WebsiteIdentityFor(cfg));
-                realSalt = cfg.RealSaltHex;
-                realHash = cfg.RealHashHex;
                 bookmarkCount = cfg.Bookmarks.Count;
                 allItems = cfg.Items.Concat(cfg.DecoyItems).ToList();
             }
@@ -80,8 +74,6 @@ public partial class VaultService
         {
             Epoch = epoch,
             Catalog = catalog,
-            RealSaltHex = realSalt,
-            RealHashHex = realHash,
             BookmarkCount = bookmarkCount,
             MediaCount = allItems.Count,
             Blobs = blobs,
@@ -93,11 +85,31 @@ public partial class VaultService
 
     internal bool IsCloudSyncSessionValid(long epoch) => IsCurrentUnlockSession(epoch, decoy: false);
 
+    internal string? CloudProfileIdentityForSession(long epoch)
+    {
+        lock (_sync) return IsCloudSyncSessionValid(epoch) ? WebsiteIdentityFor(_config!) : null;
+    }
+
     internal string GetMediaFolderPath() => _mediaFolder;
 
     internal string GetVaultRootPath() => _vaultRoot;
 
-    internal (byte[] MasterKeyCopy, string RealSaltHex, int Iterations) CopyUnlockedCloudKeyMaterial()
+    internal IDisposable PinCloudProfileOwner(string localIdentity)
+    {
+        // Keep the primary catalog unreplaceable until this short profile mutation commits.
+        // Reset deletes this catalog before deleting either generation of the cloud profile.
+        var lease = new FileStream(_configPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try
+        {
+            if (!IsDefinitelyMissing(RemovalJournalPath) || TryLoadConfigFile(_configPath) is not { } disk ||
+                WebsiteIdentityFor(disk) != localIdentity)
+                throw new OperationCanceledException("云同步操作所属的本机保险箱已改变。");
+            return lease;
+        }
+        catch { lease.Dispose(); throw; }
+    }
+
+    internal (byte[] MasterKeyCopy, string RealSaltHex, int Iterations, string LocalIdentity) CopyUnlockedCloudKeyMaterial()
     {
         lock (_sync)
         {
@@ -106,7 +118,7 @@ public partial class VaultService
                 throw new InvalidOperationException("主保险箱密钥未就绪，请重新解锁后重试。");
             byte[] copy = new byte[_currentKey.Length];
             Buffer.BlockCopy(_currentKey, 0, copy, 0, _currentKey.Length);
-            return (copy, _config.RealSaltHex, _config.Iterations);
+            return (copy, _config.RealSaltHex, _config.Iterations, WebsiteIdentityFor(_config));
         }
     }
 
@@ -123,7 +135,7 @@ public partial class VaultService
                 error = "请先解锁主保险箱后再执行云端同步。";
                 return false;
             }
-            realHash = _config.RealHashHex;
+            realHash = remoteCatalog.CredentialForKey(0, _currentKey!);
             localSalt = _config.RealSaltHex;
         }
 
@@ -209,6 +221,7 @@ public partial class VaultService
                             {
                                 next.DecoySaltHex = remoteOpened.DecoySaltHex;
                                 next.DecoyHashHex = remoteOpened.DecoyHashHex;
+                                next.DecoyUsesKeyCredential = remoteOpened.DecoyUsesKeyCredential;
                                 next.DecoyIterations = remoteOpened.DecoyIterations;
                                 next.DecoyItems = FilterAvailableMedia(remoteOpened.DecoyItems);
                                 next.DecoyMediaDirectory = remoteOpened.DecoyMediaDirectory;
@@ -229,6 +242,7 @@ public partial class VaultService
                             {
                                 next.DecoySaltHex = remoteOpened.DecoySaltHex;
                                 next.DecoyHashHex = remoteOpened.DecoyHashHex;
+                                next.DecoyUsesKeyCredential = remoteOpened.DecoyUsesKeyCredential;
                                 next.DecoyIterations = remoteOpened.DecoyIterations;
                                 next.DecoyItems = MergeVaultItems(local.DecoyItems, FilterAvailableMedia(remoteOpened.DecoyItems));
                                 next.DecoyMediaDirectory = MergeMediaDirectories(local.DecoyMediaDirectory, remoteOpened.DecoyMediaDirectory);
@@ -258,7 +272,7 @@ public partial class VaultService
         }
     }
 
-    internal async Task<int> RestoreFromCloudSyncAsync(
+    internal async Task<(int Count, string LocalIdentity)> RestoreFromCloudSyncAsync(
         VaultCatalog remoteCatalog,
         string stagedMediaDir,
         IReadOnlyList<CloudSyncBlobEntry> downloadedBlobs,
@@ -295,9 +309,8 @@ public partial class VaultService
             blob => new BackupEntry(blob.Name, blob.Length, blob.Sha256), StringComparer.OrdinalIgnoreCase), ct);
 
         // Fresh local browser account identity so restored machine gets its own WebView2 profile.
-        VaultCatalog localCatalog = remoteCatalog with
+        VaultCatalog localCatalog = remoteCatalog.WithFreshBrowserProfile() with
         {
-            WebsiteAccountIdentity = Guid.NewGuid().ToString("N"),
             LegacyMedia = legacy.Count > 0 ? legacy.ToArray() : remoteCatalog.LegacyMedia
         };
 
@@ -326,7 +339,7 @@ public partial class VaultService
                 LoadConfig();
                 UpgradeLegacyCatalog();
             }
-            return verifiedNames.Count;
+            return (verifiedNames.Count, localCatalog.LocalWebsiteIdentity);
         }
         finally
         {

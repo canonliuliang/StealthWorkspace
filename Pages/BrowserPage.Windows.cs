@@ -8,9 +8,9 @@ public sealed partial class BrowserPage
 {
     private long _windowSessionGeneration;
     internal long WindowSessionGeneration => (DetachedHost?.Primary ?? this)._windowSessionGeneration;
-    internal bool CanOpenBrowserWindow => _isPageLoaded && !_isUnloading && !_isBurningAll &&
+    internal bool CanOpenBrowserWindow => _isPageLoaded && !_isUnloading && !_isBurningAll && ReferenceEquals(Frame?.Content, this) &&
         (DetachedHost == null || (DetachedHost.AcceptsNavigation && !DetachedHost.Primary._isUnloading && !DetachedHost.Primary._isBurningAll)) &&
-        MainWindow.Current?.CanOpenBrowserWindow == true && VaultService.Instance.IsUnlocked;
+        MainWindow.Current?.CanAccessWorkspace == true;
 
     internal Task<BrowserTabControl?> OpenKeyboardWindowAsync() => BrowserWindow.OpenAsync(this, null);
 

@@ -45,7 +45,7 @@
             </Button>
         </Grid>
 
-        <Frame x:Name="NavFrame" Grid.Row="1" IsEnabled="False" Navigated="NavFrame_Navigated" />
+        <Frame x:Name="NavFrame" Grid.Row="1" IsEnabled="False" Navigating="NavFrame_Navigating" Navigated="NavFrame_Navigated" />
       </Grid>
 
         <!-- Camouflage Windows Update Screen (BossKeyAction == 2) -->

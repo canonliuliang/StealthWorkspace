@@ -103,7 +103,7 @@ public sealed partial class BrowserTabControl
 
     private void OpenAddress_Click(object sender, RoutedEventArgs args)
     {
-        if (_isDisposed || !IsForegroundTab || MainWindow.Current?.CanOpenBrowserWindow != true) return;
+        if (_isDisposed || !IsForegroundTab) return;
         // A UIA Value write can reach the template editor before AutoSuggestBox.Text.
         string text = FindAddressEditor(UrlTextBox)?.Text ?? UrlTextBox.Text;
         if (string.IsNullOrWhiteSpace(text)) return;

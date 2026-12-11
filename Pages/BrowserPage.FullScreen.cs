@@ -7,7 +7,7 @@ public sealed partial class BrowserPage
 {
     private void RefreshPageFullScreen()
     {
-        bool fullScreen = _isPageLoaded && !_isUnloading && !_isBurningAll &&
+        bool fullScreen = CanOpenBrowserWindow &&
             _selectedTab?.IsPageFullScreen == true;
         if (_browserFullScreen == fullScreen) return;
         _browserFullScreen = fullScreen;

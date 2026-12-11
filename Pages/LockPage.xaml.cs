@@ -30,6 +30,7 @@ public sealed partial class LockPage : Page
         _cooldownCts?.Cancel();
         _restoreCts?.Cancel();
         UnlockPasswordBox.Password = string.Empty;
+        if (CorruptPanel != null) ResumeResetPassword.Password = string.Empty;
         if (SetupPanel != null)
         {
             SetupMasterPwd.Password = SetupConfirmPwd.Password = string.Empty;
@@ -60,7 +61,7 @@ public sealed partial class LockPage : Page
                 : vault.LoadError;
         }
 
-        ForgotButton.Visibility = unlock ? Visibility.Visible : Visibility.Collapsed;
+        if (CorruptPanel != null) ResumeResetPanel.Visibility = corrupted && vault.CanResumeReset ? Visibility.Visible : Visibility.Collapsed;
         UiMotion.SetVisible(UnlockPanel, unlock);
         bool setup = !corrupted && !unlock;
         if (setup && SetupPanel == null) FindName(nameof(SetupPanel));
@@ -70,7 +71,7 @@ public sealed partial class LockPage : Page
         if (unlock && vault.UnlockRetryAfterSeconds is > 0 and var seconds)
         {
             _ = CoolDownAsync(seconds);
-            FocusField(ForgotButton, reportLockReady: true);
+            FocusField(LockAboutButton, reportLockReady: true);
         }
         else FocusField(corrupted ? RetryButton : unlock ? UnlockPasswordBox : SetupMasterPwd, reportLockReady: true);
     }
@@ -149,7 +150,9 @@ public sealed partial class LockPage : Page
                     {
                         var vault = VaultService.Instance;
                         if (!vault.ApplyUnlock(result, deferMediaUpgrade: true)) return false;
-                        SettingsService.Instance.SetBookmarkWorkspace(result.IsDecoy);
+                        // Only the personal library needs background I/O. A temporary
+                        // workspace is created on the UI thread after the final lock check.
+                        if (!result.IsDecoy) SettingsService.Instance.SetBookmarkWorkspace(false);
                         vault.StartMediaUpgrade();
                         return vault.IsUnlocked;
                     });
@@ -330,56 +333,25 @@ public sealed partial class LockPage : Page
         CheckVaultState();
     }
 
-    private async void ResetVaultBtn_Click(object sender, RoutedEventArgs e)
+    private async void ResumeReset_Click(object sender, RoutedEventArgs e)
     {
-        if (_busy) return;
-
-        if (XamlRoot == null)
+        if (_busy || !VaultService.Instance.CanResumeReset) return;
+        string password = ResumeResetPassword.Password;
+        ResumeResetPassword.Password = string.Empty;
+        if (password.Length == 0)
         {
-            ShowMessage("界面尚未就绪，请稍后重试。", InfoBarSeverity.Warning);
+            ShowMessage("请输入原主密码。", InfoBarSeverity.Warning, ResumeResetPassword);
             return;
         }
-
-        var dialog = new ContentDialog
-        {
-            XamlRoot = XamlRoot,
-            Title = "重置保险箱？",
-            Content = "此操作会删除当前保险箱内的全部加密媒体与配置，无法通过应用撤销。\n\n旧版迁移副本、导出文件和外部备份不会一并删除。\n\n只有在确认密码遗失或配置损坏时才应继续。",
-            PrimaryButtonText = "删除并重置",
-            CloseButtonText = "取消",
-            DefaultButton = ContentDialogButton.Close
-        };
-
-        ContentDialogResult result;
+        SetBusy(true, "正在验证并继续上次重置…");
         try
         {
-            result = await WorkspaceDialogs.ShowAsync(dialog);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("显示重置确认框失败", ex);
-            return;
-        }
-
-        if (result != ContentDialogResult.Primary) return;
-
-        _cooldownCts?.Cancel();
-        SetBusy(true, "正在销毁保险箱…");
-        try
-        {
-            await VaultService.Instance.ResetVaultAsync();
+            await VaultService.Instance.ResumeResetAsync(password);
             CheckVaultState();
-            ShowMessage("保险箱已重置，请重新设置访问密码。", InfoBarSeverity.Success);
+            ShowMessage("已完成上次重置。", InfoBarSeverity.Success);
         }
-        catch (Exception ex)
-        {
-            AppLog.Error("重置保险箱失败", ex);
-            ShowMessage("重置失败：" + ex.Message, InfoBarSeverity.Error);
-        }
-        finally
-        {
-            SetBusy(false, string.Empty);
-        }
+        catch (Exception ex) { ShowMessage(ex.Message, InfoBarSeverity.Error); }
+        finally { SetBusy(false, string.Empty); }
     }
 
     private void SetBusy(bool busy, string text)
@@ -476,10 +448,10 @@ public sealed partial class LockPage : Page
             var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(MainWindow.CurrentHandle));
             picker.FileTypeFilter.Add(".swbackup");
             picker.FileTypeFilter.Add(TransferEnvelope.Extension);
-            var source = await WorkspaceNativeDialogs.PickAsync(picker.PickSingleFileAsync);
+            var source = await WorkspaceNativeDialogs.PickAsync(picker.PickSingleFileAsync, allowOnLockPage: true);
             if (source == null || !IsLoaded) return;
             bool transfer = TransferEnvelope.IsPackage(source.Path);
-            string? password = transfer ? await TransferPasswordDialog.AskAsync(XamlRoot, create: false) : null;
+            string? password = transfer ? await TransferPasswordDialog.AskAsync(XamlRoot, create: false, allowOnLockPage: true) : null;
             if (transfer && password == null) return;
             BusyText.Text = "正在校验并恢复备份…";
             int count = transfer ? await VaultService.Instance.RestoreTransferPackageAsync(source.Path, password!, restore.Token)
@@ -509,13 +481,6 @@ public sealed partial class LockPage : Page
             var result = await Services.CloudSync.CloudSyncService.Instance.LoginAndRestoreNewDeviceAsync(
                 input.Email, input.MasterPassword, input.ServerUrl, progress, restore.Token);
             if (!IsLoaded) return;
-            BusyText.Text = "正在自动解锁恢复的保险箱…";
-            using var verify = await VaultService.Instance.VerifyPasswordAsync(input.MasterPassword);
-            if (verify.Status == VaultUnlockStatus.Success && VaultService.Instance.ApplyUnlock(verify))
-            {
-                MainWindow.Current?.OnUnlocked();
-                return;
-            }
             CheckVaultState();
             ShowMessage(result.Summary + " 请使用原保险箱主密码解锁。", InfoBarSeverity.Success);
         }
@@ -523,6 +488,9 @@ public sealed partial class LockPage : Page
         catch (Exception ex) { ShowMessage("云端恢复失败：" + ex.Message, InfoBarSeverity.Error); }
         finally { _restoreCts = null; SetBusy(false, string.Empty); }
     }
+
+    internal void ReportSystemLockUnavailable() =>
+        ShowMessage("暂时无法接收 Windows 会话锁定通知。请稍后重新解锁。", InfoBarSeverity.Warning);
 
     private void ShowMessage(string message, InfoBarSeverity severity, Control? focusTarget = null)
     {

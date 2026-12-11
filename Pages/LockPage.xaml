@@ -44,14 +44,6 @@
 
                     <TextBlock x:Name="CooldownText" Visibility="Collapsed" HorizontalAlignment="Center" AutomationProperties.LiveSetting="Off" Style="{StaticResource StealthCaptionStyle}" />
 
-                    <Button x:Name="ForgotButton"
-                            Content="无法解锁？重置保险箱…"
-                            HorizontalAlignment="Center"
-                            FontSize="12"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{ThemeResource SubtleButtonStyle}"
-                            Visibility="Collapsed"
-                            Click="ResetVaultBtn_Click" />
                 </StackPanel>
 
                 <!-- State B: First-time Workspace Setup -->
@@ -80,7 +72,7 @@
                     <TextBlock Text="已有保险箱" Style="{ThemeResource BodyStrongTextBlockStyle}" />
                     <Button x:Name="RestoreBackupButton" Content="从备份或换机迁移包恢复" Click="RestoreBackup_Click" HorizontalAlignment="Stretch" />
                     <Button x:Name="RestoreCloudButton" Content="登录云端同步恢复" Click="RestoreCloud_Click" HorizontalAlignment="Stretch" />
-                    <TextBlock Text="云端恢复只需输入旧电脑邮箱与原主密码；本机备份需要原 Windows 账户。" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}" />
+                    <TextBlock Text="云端恢复需要原邮箱和主密码，本机备份需要原 Windows 账户。恢复完成后，请在锁屏输入原密码。" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}" />
                 </StackPanel>
 
                 <!-- State C: Config corrupted / unreadable -->
@@ -91,10 +83,11 @@
                                FontSize="12" TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <Button x:Name="RetryButton" Content="重试读取" Style="{ThemeResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="RetryBtn_Click" />
-                    <Button Content="重置保险箱（销毁全部加密数据）"
-                            HorizontalAlignment="Stretch"
-                            Style="{StaticResource DestructiveButtonStyle}"
-                            Click="ResetVaultBtn_Click" />
+                    <StackPanel x:Name="ResumeResetPanel" Visibility="Collapsed" Spacing="8">
+                        <PasswordBox x:Name="ResumeResetPassword" Header="原主密码" PasswordRevealMode="Hidden" />
+                        <Button Content="验证并继续上次已确认的销毁" HorizontalAlignment="Stretch"
+                                Style="{StaticResource DestructiveButtonStyle}" Click="ResumeReset_Click" />
+                    </StackPanel>
                 </StackPanel>
 
                 <StackPanel x:Name="BusyPanel" x:Load="False" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">

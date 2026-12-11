@@ -252,7 +252,7 @@ public partial class VaultService
         }
     }
 
-    private void EnsureRestoreTargetHasNoCatalog()
+    internal void EnsureRestoreTargetHasNoCatalog()
     {
         lock (_sync)
         {
@@ -353,7 +353,7 @@ public partial class VaultService
                     {
                         var portable = config?.Envelope ?? throw new InvalidDataException("迁移包索引版本无效。");
                         // The new installation starts with its own browser account directory.
-                        var local = portable with { WebsiteAccountIdentity = Guid.NewGuid().ToString("N") };
+                        var local = portable.WithFreshBrowserProfile();
                         config = local.LockedView();
                         if (target != null) encrypted = ProtectCatalog(local);
                     }

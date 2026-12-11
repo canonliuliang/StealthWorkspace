@@ -50,10 +50,6 @@ public sealed partial class BrowserPage
         var child = BrowserWindow.All.Single();
         AuditRequire(child.AppWindow.Id != MainWindow.Current!.AppWindow.Id && child.BrowserVisible && ReferenceEquals(BrowserTabView.SelectedItem, origin),
             "independent HWND has its own navigation and source tab stays open");
-        MainWindow.Current.ShowCamouflage();
-        AuditRequire(!child.AppWindow.IsVisible, "privacy cover hides secondary window");
-        MainWindow.Current.HideCamouflage();
-        AuditRequire(child.AppWindow.IsVisible, "leaving privacy cover restores secondary window");
         settings.Data.EncryptBrowserDownloads = false;
         var attachment = await child.Page.SmokeSelectedTab!.BeginDownloadAuditAsync(fixture.Address + "/download-slow");
         await WaitAuditAsync(() => attachment.BytesReceived > 0);
@@ -74,8 +70,12 @@ public sealed partial class BrowserPage
         var windowTab = BrowserWindow.All.Single().Page.SmokeSelectedTab!;
         AuditRequire(await windowTab.EvaluateAuditAsync("!!window.opener && sessionStorage.getItem('popup-context')==='kept'") == "true",
             "standalone named window preserves opener and copied sessionStorage");
-        MainWindow.Current.LockWorkspace();
+        var beforeCover = BrowserWindow.All.Single();
+        MainWindow.Current.ShowCamouflage();
         await WaitAuditAsync(() => !BrowserWindow.All.Any() && !VaultService.Instance.IsUnlocked);
-        AuditRequire(!BrowserWindow.All.Any() && !VaultService.Instance.IsUnlocked, "locking removes standalone browser windows");
+        AuditRequire(!beforeCover.AcceptsNavigation && !beforeCover.BrowserVisible, "emergency cover revokes and retires standalone windows");
+        MainWindow.Current.HideCamouflage();
+        AuditRequire(MainWindow.Current.CurrentPage is LockPage && !VaultService.Instance.IsUnlocked && !BrowserWindow.All.Any(),
+            "dismissing emergency cover exposes only the lock page");
     }
 }

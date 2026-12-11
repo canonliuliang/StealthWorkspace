@@ -35,7 +35,8 @@ public static class SelfTest
         return settings;
     }
 
-    internal static VaultConfig LegacyFixtureCatalog(byte[] protectedCatalog, string password)
+    internal static VaultConfig LegacyFixtureCatalog(byte[] protectedCatalog, string password, string? decoyPassword = null,
+        bool preserveLiveCredentials = false)
     {
         byte[] plain = ProtectedData.Unprotect(protectedCatalog, null, DataProtectionScope.CurrentUser);
         try
@@ -48,9 +49,22 @@ public static class SelfTest
             byte[] key = CryptoService.DeriveKey(password, Convert.FromHexString(slot.Salt), slot.Iterations);
             try
             {
-                var config = envelope.Open(0, Convert.ToHexString(CryptoService.HashKey(key)));
+                var config = envelope.OpenWithKey(0, key);
                 config.Version = 2;
                 config.Envelope = null;
+                if (!preserveLiveCredentials)
+                {
+                    config.RealHashHex = VaultCatalog.Credential(key, false);
+                    config.RealUsesKeyCredential = false;
+                    if (config.DecoyUsesKeyCredential && config.DecoyHashHex.Length != 0)
+                    {
+                        if (decoyPassword == null) throw new InvalidDataException("Synthetic historical fixture needs its secondary credential.");
+                        byte[] peer = CryptoService.DeriveKey(decoyPassword, Convert.FromHexString(config.DecoySaltHex), config.DecoyIterations);
+                        try { config.DecoyHashHex = VaultCatalog.Credential(peer, false); }
+                        finally { CryptographicOperations.ZeroMemory(peer); }
+                    }
+                    config.DecoyUsesKeyCredential = false;
+                }
                 return config;
             }
             finally { CryptographicOperations.ZeroMemory(key); }
@@ -619,7 +633,7 @@ public static class SelfTest
                 await vault.DeleteItemAsync(vault.VisibleItems[0]);
                 Report(vault.VisibleItems.Count == 0, "Delete item");
 
-                await vault.ResetVaultAsync();
+                await vault.ResetVaultAsync("NewMaster#123456");
                 Report(!vault.HasVault && !vault.IsCorrupted, "Reset vault");
 
                 // Corruption must be detected as corruption (not offered as first-run setup).

@@ -38,15 +38,13 @@ public class AppSettingsData
     // Security & Vault
     public bool DisplayAffinityProtected { get; set; } = true;
     public bool TaskbarPeekExcluded { get; set; } = true;
-    public int AutoLockMinutes { get; set; } = 15;
-    public bool LockOnMinimize { get; set; } = false;
-    public bool LockOnSystemSessionEnd { get; set; }
+    public int AutoLockMinutes { get; set; } = 5;
     public int ShredPasses { get; set; } = 3;
     public bool ClearClipboardOnLock { get; set; } = true;
 
     // Boss Key
     public bool BossKeyEnabled { get; set; } = true;
-    public int BossKeyAction { get; set; } = 0; // 0: Minimize & Mute, 1: Lock & Minimize, 2: Camouflage Update Screen
+    public int BossKeyAction { get; set; } = 0; // 0 and historical 1 minimize after lock; 2 shows the cover after lock.
     public bool MuteOnBossKey { get; set; } = true;
 
     // Browser Privacy
@@ -178,6 +176,9 @@ public partial class SettingsService
         // importing many rows or flushing a large encrypted catalog.
         lock (_workspaceGate)
         {
+            // A completed personal unlock may reach this worker after a lock or
+            // a newer temporary unlock. Leave that newer workspace intact.
+            if (decoy == false && (!_vault.IsUnlocked || _vault.IsDecoyMode)) return;
             if (_bookmarkSession?.Temporary == decoy) return;
             if (_bookmarkSession is { } previous) { previous.Items = []; previous.Folders = []; }
             Data.Bookmarks = []; Data.BookmarkFolders = [];
@@ -193,7 +194,6 @@ public partial class SettingsService
                 Data.WebDarkExcludedHosts = [];
             }
             if (decoy != false) return;
-            if (!_vault.IsUnlocked || _vault.IsDecoyMode) { _bookmarkSession = null; return; }
         }
         lock (_saveGate)
             if (ReferenceEquals(session, _bookmarkSession)) LoadPrivateLibrary(session!);
@@ -535,7 +535,7 @@ public partial class SettingsService
         d.AutoLockMinutes = d.AutoLockMinutes switch
         {
             0 or 5 or 15 or 30 => d.AutoLockMinutes,
-            _ => 15
+            _ => 5
         };
 
         d.ShredPasses = d.ShredPasses switch
@@ -544,7 +544,7 @@ public partial class SettingsService
             _ => 3
         };
 
-        d.BossKeyAction = Math.Clamp(d.BossKeyAction, 0, 2);
+        d.BossKeyAction = d.BossKeyAction == 2 ? 2 : 0;
         d.CamouflageIndex = Math.Clamp(d.CamouflageIndex, 0, 3);
 
         // Normalize Vault Slideshow, Force Dark Mode & Reader Mode settings

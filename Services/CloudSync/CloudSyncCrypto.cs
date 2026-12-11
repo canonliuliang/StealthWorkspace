@@ -165,26 +165,26 @@ internal static class CloudSyncCrypto
 internal sealed class CloudSyncProfileStore
 {
     private static readonly byte[] Entropy = "StealthWorkspace.CloudSync.Profile.v2"u8.ToArray();
+    internal const string FileName = "cloud_sync.dat";
+    private readonly VaultService _vault;
     private readonly string _path;
     private readonly string _backupPath;
     private readonly object _gate = new();
 
-    internal CloudSyncProfileStore(string? dataRootOverride = null)
+    internal CloudSyncProfileStore(VaultService vault, string root)
     {
-        string root = string.IsNullOrWhiteSpace(dataRootOverride)
-            ? AppPaths.EnsureDataRoot()
-            : WorkspaceFileName.FullPath(dataRootOverride);
-        _path = Path.Combine(root, "cloud_sync.dat");
+        _vault = vault;
+        _path = Path.Combine(WorkspaceFileName.FullPath(root), FileName);
         _backupPath = _path + ".bak";
     }
 
-    internal CloudSyncPersistedProfile Load()
+    internal CloudSyncPersistedProfile Load(string localIdentity)
     {
         lock (_gate)
         {
             var profile = TryRead(_path) ?? TryRead(_backupPath);
-            if (profile == null || profile.SchemaVersion != 2)
-                return new CloudSyncPersistedProfile();
+            if (profile?.SchemaVersion != 3 || profile.LocalVaultIdentity != localIdentity)
+                return new CloudSyncPersistedProfile { LocalVaultIdentity = localIdentity };
             return profile;
         }
     }
@@ -192,9 +192,9 @@ internal sealed class CloudSyncProfileStore
     internal void Save(CloudSyncPersistedProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        profile.SchemaVersion = 2;
         lock (_gate)
         {
+            using var owner = _vault.PinCloudProfileOwner(profile.LocalVaultIdentity);
             string? dir = Path.GetDirectoryName(_path);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
@@ -225,10 +225,11 @@ internal sealed class CloudSyncProfileStore
         }
     }
 
-    internal void Clear()
+    internal void Clear(string localIdentity)
     {
         lock (_gate)
         {
+            using var owner = _vault.PinCloudProfileOwner(localIdentity);
             foreach (string path in new[] { _path, _backupPath })
             {
                 if (!File.Exists(path)) continue;

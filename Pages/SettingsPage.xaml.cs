@@ -63,8 +63,6 @@ public sealed partial class SettingsPage : Page
             30 => 2,
             _ => 3
         };
-        LockOnMinimizeToggle.IsOn = cfg.LockOnMinimize;
-        LockOnSystemToggle.IsOn = cfg.LockOnSystemSessionEnd;
         StartPageCombo.SelectedIndex = cfg.DefaultStartPage switch { "vault" => 1, "player" => 2, "cleaner" => 3, _ => 0 };
         BookmarkDestinationCombo.SelectedIndex = cfg.BookmarkDestination switch { "current" => 1, "window" => 2, _ => 0 };
         NewTabFocusCombo.SelectedIndex = cfg.ActivateNewBrowserTabs ? 1 : 0;
@@ -81,7 +79,7 @@ public sealed partial class SettingsPage : Page
         DownloadSiteToggle.IsOn = cfg.RememberDownloadSite;
 
         BossKeyToggle.IsOn = BossKeyService.Instance.IsBossKeyEnabled;
-        BossKeyActionCombo.SelectedIndex = Math.Clamp(cfg.BossKeyAction, 0, 2);
+        BossKeyActionCombo.SelectedIndex = cfg.BossKeyAction == 2 ? 1 : 0;
         BossKeyMuteToggle.IsOn = cfg.MuteOnBossKey;
 
         SearchEngineCombo.SelectedIndex = cfg.SearchEngine switch
@@ -211,13 +209,6 @@ public sealed partial class SettingsPage : Page
         SavePreferences();
     }
 
-    private void LockOnMinimizeToggle_Toggled(object sender, RoutedEventArgs e)
-    {
-        if (!_isLoaded) return;
-        SettingsService.Instance.Data.LockOnMinimize = LockOnMinimizeToggle.IsOn;
-        SavePreferences();
-    }
-
     private void ShredPassesCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_isLoaded) return;
@@ -229,29 +220,6 @@ public sealed partial class SettingsPage : Page
             _ => 3
         };
         SavePreferences();
-    }
-
-    private async void LockOnSystemToggle_Toggled(object sender, RoutedEventArgs e)
-    {
-        if (!_isLoaded) return;
-        var settings = SettingsService.Instance;
-        bool previous = settings.Data.LockOnSystemSessionEnd;
-        settings.Data.LockOnSystemSessionEnd = LockOnSystemToggle.IsOn;
-        if (!await settings.QueuePreferences())
-        {
-            settings.Data.LockOnSystemSessionEnd = previous;
-            _isLoaded = false;
-            LockOnSystemToggle.IsOn = previous;
-            _isLoaded = true;
-            ShowInfo("系统锁定偏好未能保存。", InfoBarSeverity.Error);
-            return;
-        }
-        if (LockOnSystemToggle.IsOn)
-        {
-            BossKeyService.Instance.RegisterSessionNotifications();
-            if (!BossKeyService.Instance.SessionNotificationsRegistered)
-                ShowInfo("Windows 锁屏通知暂不可用，重新打开应用后重试。", InfoBarSeverity.Warning);
-        }
     }
 
     private void ClearClipboardToggle_Toggled(object sender, RoutedEventArgs e)
@@ -289,7 +257,7 @@ public sealed partial class SettingsPage : Page
     private void BossKeyActionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_isLoaded) return;
-        SettingsService.Instance.Data.BossKeyAction = Math.Clamp(BossKeyActionCombo.SelectedIndex, 0, 2);
+        SettingsService.Instance.Data.BossKeyAction = BossKeyActionCombo.SelectedIndex == 1 ? 2 : 0;
         SavePreferences();
     }
 
@@ -571,15 +539,26 @@ public sealed partial class SettingsPage : Page
     {
         if (VaultWork.IsBusy) return;
 
-        if (!await ShowDialogAsync("重置保险箱",
-                "此操作会永久销毁真实保险箱与诱饵空间的全部加密媒体和配置，无法恢复。建议先导出重要资料。",
-                "永久销毁")) return;
+        var current = CreatePasswordBox("当前主密码", "再次输入主密码以确认销毁");
+        var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(new TextBlock { Text = "将永久销毁此保险箱中主空间和诱饵空间的全部媒体与配置。",
+            TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(current);
+        bool confirmed = await ShowDialogAsync("重置保险箱", panel, "验证主密码并永久销毁");
+        string password = confirmed ? current.Password : string.Empty;
+        current.Password = string.Empty;
+        if (!confirmed || !IsLoaded) return;
+        if (password.Length == 0)
+        {
+            ShowInfo("请输入当前主密码。", InfoBarSeverity.Warning);
+            return;
+        }
 
         if (!BeginWork("重置保险箱")) return;
         try
         {
             ShowActivity("正在重置保险箱…");
-            await VaultService.Instance.ResetVaultAsync();
+            await VaultService.Instance.ResetVaultAsync(password);
             ShowInfo("保险箱已重置。", InfoBarSeverity.Success);
             MainWindow.Current?.LockWorkspace();
         }

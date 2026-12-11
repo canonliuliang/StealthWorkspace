@@ -52,7 +52,7 @@ internal static class BrowserProfileSafetyTests
             "Switching the original catalog back at the same location reattaches only its own profile", "");
         string backup = Path.Combine(testRoot,"test-account-vault.swbackup");
         await vault.CreateBackupAsync(backup);
-        await vault.ResetVaultAsync();
+        await vault.ResetVaultAsync("AccountTest#123");
         report(!Directory.Exists(account) && File.ReadAllText(Path.Combine(foreign,"fixture"))=="keep" && File.ReadAllText(peerFixture)=="peer",
             "Confirmed reset removes only its catalog's accounts and preserves other catalogs at both the same and different locations", "");
         using (BrowserAccountDirectory.Acquire(root,account,identity)) File.WriteAllText(Path.Combine(account,"old-login-fixture"),"stale");
@@ -61,13 +61,11 @@ internal static class BrowserProfileSafetyTests
             "Restoring a vault removes its old login and retains a different catalog's website data at the same location", "");
         File.WriteAllBytes(catalog, new byte[] { 1, 2, 3 });
         var unreadable = new VaultService(root);
-        await unreadable.ResetVaultAsync();
-        await unreadable.InitializeVaultAsync("NewAfterFailure#123");
-        string freshIdentity = unreadable.GetWebsiteAccountIdentity();
-        report(freshIdentity != changedIdentity && freshIdentity != identity && File.ReadAllText(peerFixture) == "peer" &&
-            !Directory.Exists(BrowserAccountDirectory.ForVault(root,freshIdentity)),
-            "Reinitializing after an unreadable catalog neither adopts nor erases unidentifiable website accounts", "");
-        unreadable.Lock();
+        bool resetDenied = false;
+        try { await unreadable.ResetVaultAsync("DifferentVault#123"); }
+        catch (InvalidOperationException) { resetDenied = true; }
+        report(resetDenied && unreadable.HasVault && File.Exists(catalog) && File.ReadAllText(peerFixture) == "peer",
+            "Unreadable locked catalogs cannot be reset and preserve unrelated website accounts", "");
         string safe = Path.Combine(testRoot,"unrelated-account-vault");
         string unknown = BrowserAccountDirectory.GroupForVault(safe);
         Directory.CreateDirectory(unknown);
@@ -142,30 +140,45 @@ internal static class BrowserProfileSafetyTests
         await vault.InitializeVaultAsync("LegacyAccount#123","LegacyDecoy#123");
         vault.Lock();
         string catalog = Path.Combine(root,"system_catalog.dat");
-        byte[] plaintext = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(SelfTest.LegacyFixtureCatalog(File.ReadAllBytes(catalog), "LegacyAccount#123"));
+        byte[] plaintext = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(SelfTest.LegacyFixtureCatalog(File.ReadAllBytes(catalog), "LegacyAccount#123", "LegacyDecoy#123"));
         var json = System.Text.Json.Nodes.JsonNode.Parse(plaintext)!.AsObject();
         json.Remove(nameof(VaultConfig.WebsiteAccountIdentity));
         byte[] legacy = System.Security.Cryptography.ProtectedData.Protect(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(json),null,System.Security.Cryptography.DataProtectionScope.CurrentUser);
         System.Security.Cryptography.CryptographicOperations.ZeroMemory(plaintext);
         File.WriteAllBytes(catalog,legacy);
         vault = new VaultService(root);
-        byte[] upgraded = File.ReadAllBytes(catalog);
+        byte[] lockedGeneration = File.ReadAllBytes(catalog);
         bool guarded = false;
         try { _ = vault.GetWebsiteAccountIdentity(); } catch (InvalidOperationException) { guarded = true; }
         if (!vault.ApplyUnlock(vault.VerifyPassword("LegacyDecoy#123"))) throw new InvalidOperationException("Synthetic decoy unlock failed");
         bool guardedDecoy = false;
         try { _ = vault.GetWebsiteAccountIdentity(); } catch (InvalidOperationException) { guardedDecoy = true; }
+        bool secondaryPreservedPrimary = lockedGeneration.SequenceEqual(File.ReadAllBytes(catalog));
         vault.Lock();
         if (!vault.ApplyUnlock(vault.VerifyPassword("LegacyAccount#123"))) throw new InvalidOperationException("Synthetic legacy unlock failed");
+        byte[] upgraded = File.ReadAllBytes(catalog);
         string identity = vault.GetWebsiteAccountIdentity();
         bool readOnly = upgraded.SequenceEqual(File.ReadAllBytes(catalog));
         await vault.ChangeMasterPasswordAsync("ChangedAccount#456", vault.VerifyPassword("LegacyAccount#123"));
         vault.Lock();
         vault = new VaultService(root);
         bool rotated = vault.ApplyUnlock(vault.VerifyPassword("ChangedAccount#456"));
-        report(guarded && guardedDecoy && rotated && readOnly && identity == vault.GetWebsiteAccountIdentity(),
+        report(guarded && guardedDecoy && secondaryPreservedPrimary && rotated && readOnly && identity == vault.GetWebsiteAccountIdentity(),
             "Legacy account identity needs no browsing-time catalog write, rejects locked/decoy access and survives master-key rotation and restart", "");
         vault.Lock();
+        // An opaque backup may allocate a new browser profile without modifying a password slot.
+        // An arbitrary replacement of the sealed slot's original identity must never mount.
+        byte[] plain = System.Security.Cryptography.ProtectedData.Unprotect(File.ReadAllBytes(catalog), null, System.Security.Cryptography.DataProtectionScope.CurrentUser);
+        var envelope = System.Text.Json.JsonSerializer.Deserialize<VaultCatalog>(plain)!;
+        System.Security.Cryptography.CryptographicOperations.ZeroMemory(plain);
+        var substituted = envelope with { WebsiteAccountIdentity = Guid.NewGuid().ToString("N") };
+        File.WriteAllBytes(catalog, System.Security.Cryptography.ProtectedData.Protect(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(substituted),
+            null, System.Security.Cryptography.DataProtectionScope.CurrentUser));
+        var changed = new VaultService(root);
+        using var proof = changed.VerifyPassword("ChangedAccount#456");
+        bool opened = changed.ApplyUnlock(proof);
+        report(!opened && !changed.IsUnlocked && changed.VisibleItems.Count == 0,
+            "An outer browser identity differing from the authenticated primary slot cannot open a workspace", "");
     }
 
     // Windows PowerShell 5 enforces the legacy directory limit when creating a junction.

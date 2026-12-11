@@ -142,6 +142,9 @@ try {
     $null = Await { $window.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($title, $tabType)) } 'native tab title after HTTP response'
     Check 'native collection remains readable alongside the loaded WebView' ((Run @{action='inventory'}).total -eq 3)
     $null = Run @{action='lock'}
+    $null = Await { Element 'UnlockPasswordBox' } 'native lock screen after the browser session'
+    Check 'lock removes the private tab, sidebar and bookmark row from the native accessibility tree' (
+        !$window.FindFirst([Windows.Automation.TreeScope]::Descendants, $title) -and !(Element 'Nav.cleaner') -and !(Element $moved.id))
     Run @{action='edit';id=$moved.id;name='stale'} 'locked'
     $null = Run @{action='unlock';password=$decoy}
     Check 'decoy cannot list primary bookmarks' ((Run @{action='inventory'}).emptyReason -ceq 'empty_library')

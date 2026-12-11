@@ -15,6 +15,64 @@ namespace StealthWorkspace.Services.CloudSync;
 
 internal static class CloudSyncSelfTest
 {
+    private static async Task CheckResetCloudProfileAsync(string root, Action<bool, string, string> report)
+    {
+        const string password = "SyntheticReset#2026";
+        string primary = Path.Combine(root, CloudSyncProfileStore.FileName);
+        var vault = new VaultService(root);
+        await vault.InitializeVaultAsync(password);
+        string oldIdentity = vault.GetWebsiteAccountIdentity();
+        var store = new CloudSyncProfileStore(vault, root);
+        var service = new CloudSyncService(vault, null, root);
+        var original = new CloudSyncPersistedProfile
+        {
+            LocalVaultIdentity = oldIdentity,
+            Config = new() { ServerUrl = "http://127.0.0.1:1", Email = "original@example.invalid", AccessToken = "synthetic-session" }
+        };
+        byte[] historical = JsonSerializer.SerializeToUtf8Bytes(new { SchemaVersion = 2, original.Config });
+        byte[] sealedHistorical = ProtectedData.Protect(historical, "StealthWorkspace.CloudSync.Profile.v2"u8.ToArray(),
+            DataProtectionScope.CurrentUser);
+        CryptographicOperations.ZeroMemory(historical);
+        await File.WriteAllBytesAsync(primary, sealedHistorical);
+        var unbound = service.LoadProfile();
+        report(!unbound.Config.IsSignedIn && unbound.Config.Email.Length == 0,
+            "CloudSync: historical local logins without an owner binding require fresh account authentication", "");
+        store.Save(original);
+        store.Save(original);
+        byte[] saved = await File.ReadAllBytesAsync(primary);
+        bool hadBoth = File.Exists(primary + ".bak") && service.LoadProfile().Config.IsSignedIn;
+        await vault.ResetVaultAsync(password);
+        report(hadBoth && !File.Exists(primary) && !File.Exists(primary + ".bak"),
+            "CloudSync: authorized reset erases both local generations of the signed-in cloud profile", "");
+
+        var replacement = new VaultService(root);
+        await replacement.InitializeVaultAsync("ReplacementVault#2026");
+        var next = new CloudSyncService(replacement, null, root);
+        await File.WriteAllBytesAsync(primary, saved);
+        var hidden = next.LoadProfile();
+        bool denied = false;
+        if (!hidden.Config.IsSignedIn)
+        {
+            try { _ = await next.GetOverviewAsync(); }
+            catch (InvalidOperationException) { denied = true; }
+        }
+        report(!hidden.Config.IsSignedIn && hidden.Config.Email == "" && denied,
+            "CloudSync: a replacement vault ignores a retained profile from the previous owner", "");
+
+        var replacementStore = new CloudSyncProfileStore(replacement, root);
+        var newProfile = new CloudSyncPersistedProfile
+        {
+            LocalVaultIdentity = replacement.GetWebsiteAccountIdentity(),
+            Config = new() { Email = "replacement@example.invalid", AccessToken = "replacement-session" }
+        };
+        replacementStore.Save(newProfile);
+        bool lateWriteRejected = false, lateClearRejected = false;
+        try { store.Save(original); } catch (OperationCanceledException) { lateWriteRejected = true; }
+        try { store.Clear(oldIdentity); } catch (OperationCanceledException) { lateClearRejected = true; }
+        report(lateWriteRejected && lateClearRejected && next.LoadProfile().Config.Email == newProfile.Config.Email,
+            "CloudSync: late callbacks from the old vault cannot replace or clear the new cloud login", "");
+    }
+
     internal static async Task RunAsync(string root, Action<bool, string, string> report)
     {
         void Check(bool ok, string name, string detail = "")
@@ -25,6 +83,7 @@ internal static class CloudSyncSelfTest
 
         string syncRoot = Path.Combine(root, "stealth-cloud-sync");
         Directory.CreateDirectory(syncRoot);
+        await CheckResetCloudProfileAsync(Path.Combine(syncRoot, "reset-profile"), report);
 
         // 1. Zero-knowledge dual derivation & AEAD frame integrity
         byte[] testMaster = CryptoService.GenerateRandomBytes(CryptoService.KeySize);
@@ -89,6 +148,7 @@ internal static class CloudSyncSelfTest
         // Device A initializes local vault, adds bookmark + media, registers with ONLY email
         var vaultA = new VaultService(dirA);
         await vaultA.InitializeVaultAsync(masterPwd);
+        string identityA = vaultA.GetWebsiteAccountIdentity();
         var settingsA = new SettingsService(dirA, null, vaultA);
         settingsA.SetBookmarkWorkspace(false);
         Check(settingsA.AddBookmark("Private Alpha", "https://alpha.stealth.example/secret"), "device A bookmark added");
@@ -123,8 +183,17 @@ internal static class CloudSyncSelfTest
         var restoreB = await syncB.LoginAndRestoreNewDeviceAsync(email, masterPwd, cloudServer.BaseUrl);
         Check(restoreB.Revision == 1 && restoreB.DownloadedBlobs == 1, "fresh device B restored revision #1 with email + master password");
 
+        Check(vaultB.HasVault && !vaultB.IsUnlocked && vaultB.VisibleItems.Count == 0,
+            "cloud restore commits ciphertext and leaves the workspace locked until a fresh password verification");
+        var hidden = syncB.LoadProfile();
+        bool denied = false;
+        try { _ = await syncB.GetOverviewAsync(); } catch (InvalidOperationException) { denied = true; }
+        Check(denied && !hidden.Config.IsSignedIn && hidden.Config.Email.Length == 0 && hidden.State.History.Count == 0,
+            "restored locked workspace with a live cloud bearer exposes no account data or device overview");
         using (var verifyB = await vaultB.VerifyPasswordAsync(masterPwd))
             Check(vaultB.ApplyUnlock(verifyB), "device B unlocked restored vault with original master password");
+        string identityB = vaultB.GetWebsiteAccountIdentity();
+        Check(identityB != identityA, "cloud recovery assigns a distinct local browser profile");
         settingsB.SetBookmarkWorkspace(false);
         Check(settingsB.CurrentBookmarks.Any(b => b.Url.Contains("alpha.stealth.example", StringComparison.OrdinalIgnoreCase)),
             "device B received encrypted bookmarks");
@@ -149,6 +218,7 @@ internal static class CloudSyncSelfTest
             "device B two-way merge pulled A's new blob and pushed B's new blob as revision #3");
         Check(settingsB.CurrentBookmarks.Count == 3 && vaultB.VisibleItems.Count == 3,
             "device B retains all 3 bookmarks and 3 media items after two-way merge");
+        Check(vaultB.GetWebsiteAccountIdentity() == identityB, "cloud merge retains the receiving device's browser identity");
 
         var pullA3 = await syncA.SyncAsync(CloudSyncMode.SmartMerge);
         Check(pullA3.Direction == "download" && pullA3.Revision == 3 && pullA3.DownloadedBlobs == 1 && pullA3.UploadedBlobs == 0,
@@ -211,6 +281,7 @@ internal static class CloudSyncSelfTest
         {
             await vaultA.ChangeMasterPasswordAsync(rotatedPwd, vaultA.VerifyPassword(masterPwd));
             await syncA.RotateCloudPasswordAsync(oldMasterKey);
+            Check(vaultA.GetWebsiteAccountIdentity() == identityA, "cloud-linked password rotation retains the original browser profile");
         }
         finally
         {
@@ -272,7 +343,7 @@ internal static class CloudSyncSelfTest
         Check(conflict && !restoring.HasVault && await File.ReadAllTextAsync(existing) == "preserve existing synthetic media",
             "same-name restore conflict preserves the original and refuses catalog publication");
         File.Copy(snap.BlobPaths[first.Name], existing, overwrite: true);
-        int resumed = await restoring.RestoreFromCloudSyncAsync(snap.Catalog, staging, snap.Blobs, default);
+        var (resumed, _) = await restoring.RestoreFromCloudSyncAsync(snap.Catalog, staging, snap.Blobs, default);
         Check(resumed == snap.Blobs.Count && restoring.HasVault, "restore resumes only when existing ciphertext matches the manifest");
 
         syncA.UpdatePreferences(false, false);

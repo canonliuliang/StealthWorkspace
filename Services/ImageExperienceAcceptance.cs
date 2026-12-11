@@ -144,6 +144,7 @@ internal static class ImageExperienceAcceptance
         Require(!page.IsImageReady && page.CurrentMediaId == null, "lock during image load clears private content");
         using var unlock = await VaultService.Instance.VerifyPasswordAsync("Fixture-SmokeTest#123");
         Require(VaultService.Instance.ApplyUnlock(unlock), "isolated vault unlocked again");
+        MainWindow.Current!.OnUnlocked();
         openFromSidebar();
         Require(current() is { CurrentMediaId: null, IsImageReady: false, HasPlaybackElement: false }, "a new unlock session opens an empty player without a native playback control");
         current()!.ReturnToGallery();

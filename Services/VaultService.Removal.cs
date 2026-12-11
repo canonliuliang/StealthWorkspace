@@ -7,6 +7,7 @@ namespace StealthWorkspace.Services;
 public partial class VaultService
 {
     private string RemovalJournalPath => Path.Combine(_vaultRoot, "remove.dat");
+    internal bool CanResumeReset { get; private set; }
 
     // Durable user intent is written before changing any payload. Failed removals remain
     // indexed; a crash after removal but before saving the index can be completed safely.
@@ -17,6 +18,11 @@ public partial class VaultService
         public string RealHashHex { get; set; } = "";
         public string DecoyHashHex { get; set; } = "";
         public List<string> Files { get; set; } = new();
+        public string? ResetSalt { get; set; }
+        public int ResetIterations { get; set; }
+        public string? CatalogDigest { get; set; }
+        public string? BackupDigest { get; set; }
+        public string? ResetTag { get; set; }
     }
 
     private static readonly byte[] JournalMagic = "SWJ3"u8.ToArray();
@@ -68,7 +74,9 @@ public partial class VaultService
         try
         {
             var journal = JsonSerializer.Deserialize<RemovalJournal>(plain);
-            if (journal == null || journal.Version is not (1 or 2) || journal.Operation is not ("real-item" or "decoy-item" or "clear-decoy" or "reset")
+            if (journal == null || journal.Version is not (1 or 2 or 3) || journal.Operation is not ("real-item" or "decoy-item" or "clear-decoy" or "reset")
+                || (journal.Version == 3 && (journal.Operation != "reset" || !IsHexSalt(journal.ResetSalt)
+                    || journal.ResetIterations is < 10_000 or > 10_000_000 || !IsHexHash(journal.ResetTag)))
                 || journal.Files == null || journal.Files.Any(name => !IsSafeFileName(name))
                 || journal.Files.Distinct(StringComparer.OrdinalIgnoreCase).Count() != journal.Files.Count)
                 throw new InvalidDataException("删除恢复记录无效，现有文件已保留。");
@@ -252,7 +260,7 @@ public partial class VaultService
                 if (!HasVaultCore)
                 {
                     _corrupted = true;
-                    _loadError = "删除或重置记录尚未恢复，不能初始化覆盖。现有文件已保留，可检查后再次重置。";
+                    _loadError = "删除或重置记录尚未恢复，现有文件已保留。请检查文件占用后重试读取。";
                 }
             }
         }
@@ -263,7 +271,8 @@ public partial class VaultService
         lock (_sync)
         {
             _corrupted = true;
-            _loadError = "上次重置尚未完成。请关闭占用文件的程序后再次重置；完成前不能初始化或恢复备份。";
+            CanResumeReset = true;
+            _loadError = "上次重置尚未完成。请关闭占用文件的程序，输入原主密码后可继续已确认的重置。";
         }
     }
 
@@ -281,16 +290,88 @@ public partial class VaultService
         stream.Flush(true);
     }
 
-    private async Task ResetWithJournalAsync()
+    private string[] ResetMediaEntries()
     {
-        // Reset is explicit authorization to remove all files in this vault's media root,
-        // including preserved orphan ciphertext. Never recurse into unexpected directories.
         if (!SafeFileSystem.IsPlainWorkspacePath(_mediaFolder)) throw new IOException("媒体目录不可安全访问，重置未执行。");
         string[] entries = Directory.GetFileSystemEntries(_mediaFolder);
         if (entries.Any(path => !SafeFileSystem.IsPlainWorkspacePath(path) || (File.GetAttributes(path) & FileAttributes.Directory) != 0))
             throw new IOException("媒体目录包含链接或子目录，重置未执行。请先检查目录。");
-        WriteRemovalJournal(new RemovalJournal { Operation = "reset", Files = entries.Select(Path.GetFileName).Select(name => name!).ToList() });
-        MarkResetIncomplete();
+        return entries;
+    }
+
+    private static string? DigestResetCatalog(string path)
+    {
+        if (IsDefinitelyMissing(path)) return null;
+        using var input = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(input));
+    }
+
+    private RemovalJournal CreateResetIntent(byte[] key, VaultConfig owner)
+    {
+        // A portable vault may have been replaced outside this instance since unlock.
+        // Pin the exact primary used to authorize the new intent while taking its digest.
+        using var primary = File.OpenRead(_configPath);
+        var disk = TryLoadConfigFile(_configPath);
+        if (disk == null || disk.RealSaltHex != owner.RealSaltHex ||
+            disk.Envelope?.LocalWebsiteIdentity != owner.Envelope?.LocalWebsiteIdentity ||
+            !(disk.Envelope?.MatchesKey(0, key) ?? CryptoService.VerifyKeyHash(key, disk.RealHashHex)))
+            throw new UnauthorizedAccessException("磁盘保险箱与当前会话不一致。请重新打开并验证主密码。");
+        var journal = new RemovalJournal
+        {
+            Version = 3, Operation = "reset",
+            ResetSalt = owner.RealSaltHex, ResetIterations = owner.Iterations,
+            CatalogDigest = Convert.ToHexString(SHA256.HashData(primary)), BackupDigest = DigestResetCatalog(_configBackupPath),
+            Files = ResetMediaEntries().Select(path => Path.GetFileName(path)!).ToList()
+        };
+        journal.ResetTag = Convert.ToHexString(ComputeResetTag(key, journal));
+        return journal;
+    }
+
+    private static byte[] ComputeResetTag(byte[] key, RemovalJournal journal)
+    {
+        // Use a distinct purpose and authenticate the original scope. This tag cannot unlock a catalog.
+        byte[] scope = JsonSerializer.SerializeToUtf8Bytes(new { Purpose = "StealthWorkspace/reset/v3",
+            journal.ResetSalt, journal.ResetIterations, journal.CatalogDigest, journal.BackupDigest, journal.Files });
+        try { return HMACSHA256.HashData(key, scope); }
+        finally { CryptographicOperations.ZeroMemory(scope); }
+    }
+
+    internal async Task ResumeResetAsync(string masterPassword)
+    {
+        long epoch = CaptureUnlockEpoch();
+        using var operation = await EnterMutationAsync(allowPendingRecovery: true, allowPendingRemoval: true);
+        var journal = ReadRemovalJournal();
+        if (!IsCorrupted || journal.Operation != "reset")
+            throw new InvalidOperationException("没有可继续的重置记录。");
+        // Old reset records have no separate proof. Only a surviving primary-space catalog can authorize them.
+        var original = journal.Version < 3 ? _config : null;
+        string? salt = original?.RealSaltHex ?? journal.ResetSalt;
+        int iterations = original?.Iterations ?? journal.ResetIterations;
+        if (!IsHexSalt(salt)) throw new InvalidDataException("原目录已不可验证，请保留现有文件，在空目录恢复备份。");
+        bool Verify()
+        {
+            byte[] key = CryptoService.DeriveKey(masterPassword, Convert.FromHexString(salt!), iterations);
+            try
+            {
+                return original != null
+                    ? original.Envelope?.MatchesKey(0, key) ?? CryptoService.VerifyKeyHash(key, original.RealHashHex)
+                    : CryptographicOperations.FixedTimeEquals(ComputeResetTag(key, journal), Convert.FromHexString(journal.ResetTag!));
+            }
+            finally { CryptographicOperations.ZeroMemory(key); }
+        }
+        await Task.Run(() => VerifyResetRecoveryCredential(() => masterPassword is { Length: > 0 and <= 1024 } && Verify()));
+        if (epoch != CaptureUnlockEpoch()) throw new UnauthorizedAccessException("会话已变更，请重新验证原主密码。");
+        await FinishResetAsync(journal);
+    }
+
+    private async Task FinishResetAsync(RemovalJournal journal)
+    {
+        string[] entries = ResetMediaEntries();
+        var authorized = journal.Files.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (entries.Any(path => !authorized.Contains(Path.GetFileName(path))) ||
+            journal.Version == 3 && (DigestResetCatalog(_configPath) is { } primary && primary != journal.CatalogDigest ||
+                                    DigestResetCatalog(_configBackupPath) is { } backup && backup != journal.BackupDigest))
+            throw new IOException("保险箱文件自确认重置后有变动。现有文件已保留。");
         try
         {
             if (WebsiteIdentityForReset() is { } identity)
@@ -303,7 +384,8 @@ public partial class VaultService
                         throw new IOException("重置未完成：媒体文件仍被占用或无法移除。关闭占用程序后可再次重置。");
                 if (Directory.EnumerateFileSystemEntries(_mediaFolder).Any())
                     throw new IOException("重置未完成：媒体目录仍非空。");
-                foreach (string path in new[] { _configBackupPath, _configPath, _rotationJournalPath,
+                string cloudProfile = Path.Combine(_vaultRoot, CloudSync.CloudSyncProfileStore.FileName);
+                foreach (string path in new[] { _configBackupPath, _configPath, cloudProfile + ".bak", cloudProfile, _rotationJournalPath,
                     ThrottlePath, ThrottlePath + ".tmp", _configBackupPath + ".tmp", _configPath + ".tmp", _rotationJournalPath + ".tmp", RemovalJournalPath + ".tmp" })
                     if (!IsDefinitelyMissing(path) && !CryptoService.ShredWorkspaceFile(path, 1))
                         throw new IOException("重置未完成：保险箱配置仍被占用或无法移除。请稍后重试。");
@@ -313,6 +395,7 @@ public partial class VaultService
             {
                 Volatile.Write(ref _attemptState, VaultAttemptState.Empty);
                 _config = new VaultConfig();
+                CanResumeReset = false;
                 _corrupted = _loadedFromBackup = _primaryReadDeferred = false;
                 _loadError = "";
             }

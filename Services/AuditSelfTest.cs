@@ -157,7 +157,7 @@ internal static class AuditSelfTest
         });
         await Check("Audit: legacy self-referencing rotation journal cannot delete source", () =>
         {
-            var catalog = SelfTest.LegacyFixtureCatalog(File.ReadAllBytes(Path.Combine(vaultRoot, "system_catalog.dat")), "Fixture-Main-3#123");
+            var catalog = SelfTest.LegacyFixtureCatalog(File.ReadAllBytes(Path.Combine(vaultRoot, "system_catalog.dat")), "Fixture-Main-3#123", preserveLiveCredentials: true);
             string name = catalog.Items[0].StoredFileName;
             byte[] journal = JsonSerializer.SerializeToUtf8Bytes(new { IsDecoy = false, NewSaltHex = catalog.RealSaltHex,
                 NewHashHex = catalog.RealHashHex, NewIterations = catalog.Iterations,
@@ -185,7 +185,7 @@ internal static class AuditSelfTest
         {
             await Check("Audit: interrupted rotation recovers " + (committed ? "committed" : "uncommitted") + " generation", () =>
             {
-                var catalog = SelfTest.LegacyFixtureCatalog(File.ReadAllBytes(Path.Combine(vaultRoot, "system_catalog.dat")), "Fixture-Main-3#123");
+                var catalog = SelfTest.LegacyFixtureCatalog(File.ReadAllBytes(Path.Combine(vaultRoot, "system_catalog.dat")), "Fixture-Main-3#123", preserveLiveCredentials: true);
                 string current = catalog.Items[0].StoredFileName, staged = Guid.NewGuid().ToString("N") + ".svault";
                 string stagedPath = Path.Combine(vaultRoot, "MediaVault", staged);
                 File.Copy(Path.Combine(vaultRoot, "MediaVault", current), stagedPath);
@@ -214,7 +214,7 @@ internal static class AuditSelfTest
                 string primary = Path.Combine(vaultRoot, "system_catalog.dat");
                 byte[] saved = File.ReadAllBytes(primary);
                 File.WriteAllBytes(primary + ".bak", saved);
-                var catalog = SelfTest.LegacyFixtureCatalog(saved, "Fixture-Main-3#123");
+                var catalog = SelfTest.LegacyFixtureCatalog(saved, "Fixture-Main-3#123", preserveLiveCredentials: true);
                 string current = catalog.Items.Single().StoredFileName;
                 string alternate = Guid.NewGuid().ToString("N") + ".svault";
                 string alternatePath = Path.Combine(vaultRoot, "MediaVault", alternate);

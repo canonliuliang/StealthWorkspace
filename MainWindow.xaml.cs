@@ -27,13 +27,19 @@ public sealed partial class MainWindow : Window
     private bool _rootLoaded;
     private bool _isLocked;
     private bool _locking;
+    private long _lockGeneration;
+    private bool _windowLockPending;
     private bool _suppressNavSelection;
     private bool _pageNavigationBlocked;
     private bool _camouflageVisible;
     internal object? CurrentPage => NavFrame.Content;
     internal bool IsPrivacyCoverVisible => _camouflageVisible;
-    internal bool CanOpenBrowserWindow => !_locking && !_isLocked && !_shutdownStarted && !_windowClosed && !_camouflageVisible && !_bossKeyMinimized;
-    private WeakReference<UIElement>? _focusBeforeCamouflage;
+    private SettingsService.BookmarkSession? _workspaceSession;
+    internal bool CanAccessWorkspace => !_locking && !_windowLockPending && !_isLocked && !_shutdownStarted && !_windowClosed &&
+        !_camouflageVisible && !_bossKeyMinimized && BrowserDownloadPath.IsCurrentWorkspace(_workspaceSession);
+    internal bool CanPresentDialog(bool allowOnLockPage) => CanAccessWorkspace ||
+        (allowOnLockPage && _isLocked && !_locking && !_shutdownStarted && !_windowClosed && !_camouflageVisible &&
+        !_bossKeyMinimized && NavFrame.Content is LockPage && !VaultService.Instance.IsUnlocked);
     private bool _bossKeyMuted;
     private bool _bossKeyMinimized;
     private bool _restoreAppAudioAfterCover;
@@ -170,13 +176,13 @@ public sealed partial class MainWindow : Window
             if (_shutdownStarted || _windowClosed) return;
             VaultService.Instance.BindToUiContext(SynchronizationContext.Current
                 ?? new Microsoft.UI.Dispatching.DispatcherQueueSynchronizationContext(DispatcherQueue));
+            VaultService.Instance.Locked += OnVaultLocked;
             UpdateTitle(GetCamouflageTitle(SettingsService.Instance.Data.CamouflageIndex));
             var bossKey = BossKeyService.Instance;
             bossKey.Initialize(CurrentHandle);
             bossKey.BossKeyPressed += OnBossKeyPressed;
             bossKey.WindowMinimized += OnWindowMinimized;
-            bossKey.SystemSessionLeaving += OnSystemSessionLeaving;
-            bossKey.SystemResumed += RefreshIdleDeadline;
+            bossKey.SystemSessionBoundary += OnSystemSessionBoundary;
             bossKey.WindowVisibilityChanged += OnWindowVisibilityChanged;
             SetupIdleDetection();
             NavFrame.IsEnabled = true;
@@ -554,6 +560,23 @@ public sealed partial class MainWindow : Window
             await EnterSettingQueryAsync("");
             if (backupCard.Visibility != Visibility.Visible) throw new InvalidOperationException("Clearing search did not restore backup settings");
             SmokeTest.Report("settings: backup search, empty results and clearing the filter passed");
+            var security = (Expander)settingsPage.FindName("VaultSecuritySection");
+            security.IsExpanded = true;
+            MediaAcceptance.Invoke((Button)settingsPage.FindName("ResetVaultBtn"));
+            ContentDialog? reset = null;
+            await WaitAboutAsync(() => (reset = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(RootGrid.XamlRoot)
+                .Select(p => FindAboutPart<ContentDialog>(p.Child)).FirstOrDefault(d => Equals(d?.Title, "重置保险箱"))) != null,
+                "primary password confirmation for reset");
+            var confirmPassword = FindAboutPart<PasswordBox>(reset);
+            if (reset!.DefaultButton != ContentDialogButton.Close || confirmPassword?.PasswordRevealMode != PasswordRevealMode.Hidden)
+                throw new InvalidOperationException("Reset must default to cancellation and mask the current password.");
+            confirmPassword.Password = "Synthetic incorrect reset phrase";
+            MediaAcceptance.Invoke(FindAboutPart<Button>(reset, "PrimaryButton")!);
+            await WaitAboutAsync(() => confirmPassword.Password.Length == 0 && !VaultWork.IsBusy, "rejected reset");
+            if (!VaultService.Instance.IsUnlocked || !VaultService.Instance.HasVault || VaultService.Instance.IsCorrupted)
+                throw new InvalidOperationException("Rejected reset modified the active vault.");
+            security.IsExpanded = false;
+            SmokeTest.Report("settings: wrong primary password in the reset dialog preserved the active vault and cleared the input");
             var titles = rows.SelectMany(row => row.Controls.OfType<ComboBox>()).Single(combo => combo.Name == "CamouflageCombo");
             int originalTitleIndex = titles.SelectedIndex;
             titles.SelectedIndex = 2;
@@ -577,7 +600,14 @@ public sealed partial class MainWindow : Window
                 !ReferenceEquals(FocusManager.GetFocusedElement(RootGrid.XamlRoot), CamouflageOverlay))
                 throw new InvalidOperationException("Privacy cover retained an open flyout or underlying focus");
             HideCamouflage();
-            SmokeTest.Report("motion: camouflage closed the flyout and removed workspace controls from focus");
+            if (VaultService.Instance.IsUnlocked || NavFrame.Content is not LockPage)
+                throw new InvalidOperationException("Dismissing the emergency cover restored a private session.");
+            SmokeTest.Report("motion: emergency cover dismissed the flyout, revoked keys and restored only the lock page");
+            using (var fresh = await VaultService.Instance.VerifyPasswordAsync("Fixture-SmokeTest#123"))
+            {
+                if (!VaultService.Instance.ApplyUnlock(fresh)) throw new InvalidOperationException("Fresh authentication after cover failed.");
+                OnUnlocked();
+            }
 
             // The popup layer sits above page transitions. Lock while a real modal
             // is open and ensure its awaiting action receives cancellation.
@@ -626,42 +656,45 @@ public sealed partial class MainWindow : Window
                 SmokeTest.Report("ui-smoke: repeated window lock revokes pending credentials=" + revoked);
                 if (!revoked) throw new InvalidOperationException("Repeated window lock did not revoke pending credentials");
             }
-            bool originalMinimizeSetting = SettingsService.Instance.Data.LockOnMinimize;
-            try
+            using (var pending = await VaultService.Instance.VerifyPasswordAsync("Fixture-SmokeTest#123"))
             {
-                SettingsService.Instance.Data.LockOnMinimize = true;
-                using var pending = await VaultService.Instance.VerifyPasswordAsync("Fixture-SmokeTest#123");
                 if (pending.Status != VaultUnlockStatus.Success) throw new InvalidOperationException("Minimize-lock fixture failed");
                 OnWindowMinimized();
                 bool revoked = !VaultService.Instance.ApplyUnlock(pending) && !VaultService.Instance.IsUnlocked && _isLocked;
-                SmokeTest.Report("ui-smoke: minimize while locked revokes pending credentials=" + revoked);
+                SmokeTest.Report("ui-smoke: minimizing a locked window revokes pending credentials=" + revoked);
                 if (!revoked) throw new InvalidOperationException("Minimize did not revoke pending credentials");
             }
-            finally { SettingsService.Instance.Data.LockOnMinimize = originalMinimizeSetting; }
 
             // Deliver notifications to this isolated window without locking the desktop.
-            var cfg = SettingsService.Instance.Data;
-            var previousSystemLock = cfg.LockOnSystemSessionEnd;
-            try
+            foreach (var (message, reason) in new[]
+            {
+                (NativeMethods.WM_WTSSESSION_CHANGE, NativeMethods.WTS_SESSION_LOCK),
+                (NativeMethods.WM_WTSSESSION_CHANGE, NativeMethods.WTS_CONSOLE_DISCONNECT),
+                (NativeMethods.WM_WTSSESSION_CHANGE, NativeMethods.WTS_REMOTE_DISCONNECT),
+                (NativeMethods.WM_POWERBROADCAST, NativeMethods.PBT_APMSUSPEND)
+            })
+            {
+                using var current = await VaultService.Instance.VerifyPasswordAsync("Fixture-SmokeTest#123");
+                if (!VaultService.Instance.ApplyUnlock(current)) throw new InvalidOperationException("Session-boundary fixture could not open.");
+                OnUnlocked();
+                NativeMethods.SendMessage(CurrentHandle, message, reason, 0);
+                if (VaultService.Instance.IsUnlocked || CanAccessWorkspace || NavFrame.Content is not LockPage)
+                    throw new InvalidOperationException($"Windows event {message}/{reason} retained a private session.");
+            }
+            foreach (var (message, reason) in new[]
+            {
+                (NativeMethods.WM_WTSSESSION_CHANGE, NativeMethods.WTS_SESSION_UNLOCK),
+                (NativeMethods.WM_WTSSESSION_CHANGE, NativeMethods.WTS_CONSOLE_CONNECT),
+                (NativeMethods.WM_WTSSESSION_CHANGE, NativeMethods.WTS_REMOTE_CONNECT),
+                (NativeMethods.WM_POWERBROADCAST, NativeMethods.PBT_APMRESUMEAUTOMATIC)
+            })
             {
                 using var pending = await VaultService.Instance.VerifyPasswordAsync("Fixture-SmokeTest#123");
-                if (!VaultService.Instance.ApplyUnlock(pending)) throw new InvalidOperationException("System lock setup failed");
-                OnUnlocked();
-                cfg.LockOnSystemSessionEnd = false;
-                NativeMethods.SendMessage(CurrentHandle, NativeMethods.WM_WTSSESSION_CHANGE, NativeMethods.WTS_SESSION_LOCK, 0);
-                if (!VaultService.Instance.IsUnlocked) throw new InvalidOperationException("Disabled Windows lock changed the session");
-                cfg.LockOnSystemSessionEnd = true;
-                NativeMethods.SendMessage(CurrentHandle, NativeMethods.WM_WTSSESSION_CHANGE, 8, 0); // WTS_SESSION_UNLOCK
-                if (!VaultService.Instance.IsUnlocked) throw new InvalidOperationException("Unlock notification ended the session");
-                NativeMethods.SendMessage(CurrentHandle, NativeMethods.WM_WTSSESSION_CHANGE, NativeMethods.WTS_SESSION_LOCK, 0);
-                if (VaultService.Instance.IsUnlocked || NavFrame.Content is not LockPage)
-                    throw new InvalidOperationException("Windows lock did not close the workspace");
-                using var verifying = await VaultService.Instance.VerifyPasswordAsync("Fixture-SmokeTest#123");
-                NativeMethods.SendMessage(CurrentHandle, NativeMethods.WM_POWERBROADCAST, NativeMethods.PBT_APMSUSPEND, 0);
-                if (VaultService.Instance.ApplyUnlock(verifying)) throw new InvalidOperationException("Suspend did not revoke pending verification");
-                SmokeTest.Report("privacy: native session lock, disabled option, unlock notification and suspend revocation passed; WTS registration=" + BossKeyService.Instance.SessionNotificationsRegistered);
+                NativeMethods.SendMessage(CurrentHandle, message, reason, 0);
+                if (VaultService.Instance.ApplyUnlock(pending) || NavFrame.Content is not LockPage)
+                    throw new InvalidOperationException($"Windows return event {message}/{reason} retained a pending credential.");
             }
-            finally { cfg.LockOnSystemSessionEnd = previousSystemLock; }
+            SmokeTest.Report("privacy: Windows lock, console/remote disconnect and suspend revoke the session; reconnect, unlock and resume revoke pending credentials; WTS registered=" + BossKeyService.Instance.SessionNotificationsRegistered);
 
             using var unlock = await VaultService.Instance.VerifyPasswordAsync("Fixture-SmokeTest#123");
             SmokeTest.Report("ui-smoke: password re-verified");
@@ -881,13 +914,29 @@ public sealed partial class MainWindow : Window
     {
         // LockWorkspace marshals to the UI thread and also revokes in-flight setup
         // or verification while the lock page is already visible.
-        if (SettingsService.Instance.Data.LockOnMinimize) LockWorkspace(preserveCamouflage: true);
+        LockWorkspace(preserveCamouflage: true);
     }
 
-    private void OnSystemSessionLeaving()
+    internal void QueueLockFromSecondaryMinimize()
     {
-        if (SettingsService.Instance.Data.LockOnSystemSessionEnd) LockWorkspace(preserveCamouflage: true);
+        if (_locking || _windowLockPending || _isLocked || _shutdownStarted || _windowClosed) return;
+        // AppWindow.Changed prohibits re-entering native window operations. Deny new work in this callback,
+        // then revoke the keys and tear down all windows as soon as the presenter notification returns.
+        _windowLockPending = true;
+        long generation = Volatile.Read(ref _lockGeneration);
+        if (!DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, () =>
+        {
+            if (_windowLockPending && generation == Volatile.Read(ref _lockGeneration)) LockWorkspace(preserveCamouflage: true);
+        })) VaultService.Instance.Lock();
     }
+
+    private void OnVaultLocked()
+    {
+        // Restore, reset and update paths may revoke the keys without going through the window.
+        if (!_locking && !_windowLockPending && !_isLocked && !VaultService.Instance.IsUnlocked) LockWorkspace(preserveCamouflage: true);
+    }
+
+    private void OnSystemSessionBoundary() => LockWorkspace(preserveCamouflage: true);
 
     private void OnWindowVisibilityChanged(bool visible) => DispatcherQueue.TryEnqueue(() =>
     {
@@ -901,7 +950,8 @@ public sealed partial class MainWindow : Window
 
     private void OnBossKeyPressed()
     {
-        DispatcherQueue.TryEnqueue(HandleBossKey);
+        if (DispatcherQueue.HasThreadAccess) HandleBossKey();
+        else DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, HandleBossKey);
     }
 
     private void HandleBossKey()
@@ -913,6 +963,7 @@ public sealed partial class MainWindow : Window
 
             if (_camouflageVisible)
             {
+                LockWorkspace(preserveCamouflage: true);
                 if (minimized)
                 {
                     BossKeyService.Instance.RestoreWindow();
@@ -923,35 +974,27 @@ public sealed partial class MainWindow : Window
 
             if (minimized)
             {
+                LockWorkspace(preserveCamouflage: true);
                 RestoreFromBossKey();
                 return;
             }
 
             var cfg = SettingsService.Instance.Data;
-            if (cfg.MuteOnBossKey)
+            bool mute = cfg.MuteOnBossKey;
+            bool camouflage = cfg.BossKeyAction == 2;
+            if (camouflage) ShowCamouflage();
+            else
+            {
+                _bossKeyMinimized = true;
+                LockWorkspace(preserveCamouflage: true);
+                WorkspaceContent.Visibility = Visibility.Collapsed;
+            }
+            if (mute)
             {
                 PrivacyMediaGuard.MuteForBossKey();
                 _bossKeyMuted = true;
             }
-
-            _bossKeyMinimized = cfg.BossKeyAction != 2;
-            BrowserWindow.SetCovered(true);
-            switch (cfg.BossKeyAction)
-            {
-                case 1: // lock + minimise (no tray icon: taskbar restore is the recovery path)
-                    LockWorkspace();
-                    BossKeyService.Instance.MinimizeWindow();
-                    break;
-
-                case 2:
-                    ShowCamouflage();
-                    break;
-
-                default:
-                    PrepareWorkspaceForPrivacy();
-                    BossKeyService.Instance.MinimizeWindow();
-                    break;
-            }
+            if (!camouflage) BossKeyService.Instance.MinimizeWindow();
         }
         catch (Exception ex)
         {
@@ -962,12 +1005,7 @@ public sealed partial class MainWindow : Window
     private void RestoreFromBossKey()
     {
         BossKeyService.Instance.RestoreWindow();
-
-        if (_bossKeyMuted)
-        {
-            _bossKeyMuted = false;
-            PrivacyMediaGuard.RestoreAfterBossKey();
-        }
+        RestoreBossKeyMuteIfSettled();
     }
 
     /// <summary>
@@ -981,8 +1019,13 @@ public sealed partial class MainWindow : Window
         if (BossKeyService.Instance.IsWindowMinimized) return;
         if (CurrentHandle != IntPtr.Zero && !NativeMethods.IsWindowVisible(CurrentHandle)) return;
 
+        bool wasHidden = _bossKeyMinimized;
         _bossKeyMinimized = false;
-        BrowserWindow.SetCovered(false);
+        if (wasHidden && _isLocked && NavFrame.Content is LockPage lockPage)
+        {
+            WorkspaceContent.Visibility = Visibility.Visible;
+            lockPage.ClearSensitiveInputs();
+        }
         if (!_bossKeyMuted) return;
         _bossKeyMuted = false;
         PrivacyMediaGuard.RestoreAfterBossKey();
@@ -1016,17 +1059,14 @@ public sealed partial class MainWindow : Window
 
     public void ShowCamouflage()
     {
+        LockWorkspace(preserveCamouflage: true);
+        WorkspaceContent.Visibility = Visibility.Collapsed;
         if (_camouflageVisible) return;
-        BrowserWindow.SetCovered(true);
-        if (FocusManager.GetFocusedElement(RootGrid.XamlRoot) is UIElement focused)
-            _focusBeforeCamouflage = new WeakReference<UIElement>(focused);
+        _camouflageVisible = true;
         CamouflageOverlay.Visibility = Visibility.Visible;
         CamouflageProgress.IsActive = true;
-        _camouflageVisible = true;
         _restoreAppAudioAfterCover = !PrivacyMediaGuard.IsAppAudioMuted;
         if (_restoreAppAudioAfterCover) PrivacyMediaGuard.SetAppAudioMuted(true);
-        PrepareWorkspaceForPrivacy();
-        WorkspaceContent.Visibility = Visibility.Collapsed;
         Controls.BrowserTabControl.SetPrivacyCoverActive(true);
         ApplyFullScreenPresenter();
         CamouflageOverlay.Focus(FocusState.Programmatic);
@@ -1041,12 +1081,7 @@ public sealed partial class MainWindow : Window
         try
         {
             WorkspaceDialogs.DismissForPrivacy();
-            if (RootGrid.XamlRoot is not { } root) return;
-            foreach (var popup in Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(root))
-            {
-                if (popup.Child is ToolTip tip) tip.IsOpen = false;
-                else if (popup.IsLightDismissEnabled) popup.IsOpen = false;
-            }
+            WorkspaceDialogs.CloseTransientPopups(RootGrid.XamlRoot);
         }
         catch (Exception ex) { AppLog.Warn("关闭临时面板失败: " + ex.GetType().Name); }
     }
@@ -1054,17 +1089,19 @@ public sealed partial class MainWindow : Window
     public void HideCamouflage()
     {
         bool wasVisible = _camouflageVisible;
-        if (wasVisible && !_bossKeyMinimized) BrowserWindow.SetCovered(false);
         CamouflageOverlay.Visibility = Visibility.Collapsed;
         CamouflageProgress.IsActive = false;
-        WorkspaceContent.Visibility = Visibility.Visible;
         _camouflageVisible = false;
-        if (wasVisible) ApplyFullScreenPresenter();
-        if (wasVisible) Controls.BrowserTabControl.SetPrivacyCoverActive(false);
-        if (wasVisible && !_isLocked && !_shutdownStarted &&
-            _focusBeforeCamouflage?.TryGetTarget(out var previous) == true && previous.XamlRoot == RootGrid.XamlRoot)
-            previous.Focus(FocusState.Programmatic);
-        _focusBeforeCamouflage = null;
+        if (wasVisible && (!_isLocked || VaultService.Instance.IsUnlocked || NavFrame.Content is not LockPage))
+            LockWorkspace(preserveCamouflage: true);
+        bool canShow = !_bossKeyMinimized && (!wasVisible || (_isLocked && NavFrame.Content is LockPage));
+        WorkspaceContent.Visibility = canShow ? Visibility.Visible : Visibility.Collapsed;
+        if (wasVisible)
+        {
+            ApplyFullScreenPresenter();
+            Controls.BrowserTabControl.SetPrivacyCoverActive(false);
+            if (!_bossKeyMinimized && NavFrame.Content is LockPage lockPage) lockPage.ClearSensitiveInputs();
+        }
         if (wasVisible && _restoreAppAudioAfterCover)
         {
             _restoreAppAudioAfterCover = false;
@@ -1110,17 +1147,27 @@ public sealed partial class MainWindow : Window
         }
 
         if (_locking || _shutdownStarted || _windowClosed) return;
+        Interlocked.Increment(ref _lockGeneration);
         _locking = true;
+        _windowLockPending = false;
         try
         {
             bool firstLock = !_isLocked;
-            Task closingWindows = BrowserWindow.CloseAllAsync();
+            _isLocked = true;
+            _workspaceSession = null;
             var session = SettingsService.Instance.ActiveBookmarkSession;
             bool clearClipboard = (session != null || VaultService.Instance.IsUnlocked) && SettingsService.Instance.Data.ClearClipboardOnLock;
-            _isLocked = true;
-            _idleTimer.Stop();
-            VaultService.Instance.Lock();
+            // Key revocation comes before any XAML operation. An exception in a UI subscriber must not prevent window teardown.
+            try { VaultService.Instance.Lock(); }
+            catch (Exception ex) { AppLog.Error("锁定通知失败", ex); }
+            Task closingWindows = BrowserWindow.CloseAllAsync();
+            if (_navigation != null)
+            {
+                _navigation.Visibility = Visibility.Collapsed;
+                _navigation.IsEnabled = false;
+            }
             SettingsService.Instance.SetBookmarkWorkspace(null);
+            _idleTimer.Stop();
 
             // Every explicit lock must revoke pending verification/setup, including
             // another lock request while the lock page is already visible.
@@ -1209,12 +1256,28 @@ public sealed partial class MainWindow : Window
         if (_shutdownStarted || _windowClosed) return;
         if (!DispatcherQueue.HasThreadAccess)
         {
-            DispatcherQueue.TryEnqueue(OnUnlocked);
+            long generation = Volatile.Read(ref _lockGeneration);
+            DispatcherQueue.TryEnqueue(() => { if (generation == Volatile.Read(ref _lockGeneration)) OnUnlocked(); });
             return;
         }
 
-        if (!VaultService.Instance.IsUnlocked) return;
+        if (_locking || _windowLockPending || !VaultService.Instance.IsUnlocked) return;
+        BossKeyService.Instance.RegisterSessionNotifications();
+        if (!BossKeyService.Instance.SessionNotificationsRegistered)
+        {
+            LockWorkspace(preserveCamouflage: true);
+            (NavFrame.Content as LockPage)?.ReportSystemLockUnavailable();
+            return;
+        }
+        if (_camouflageVisible || _bossKeyMinimized || BossKeyService.Instance.IsWindowMinimized ||
+            (CurrentHandle != IntPtr.Zero && NativeMethods.IsIconic(CurrentHandle)))
+        {
+            LockWorkspace(preserveCamouflage: true);
+            return;
+        }
         SettingsService.Instance.SetBookmarkWorkspace(VaultService.Instance.IsDecoyMode);
+        _workspaceSession = SettingsService.Instance.ActiveBookmarkSession;
+        if (!BrowserDownloadPath.IsCurrentWorkspace(_workspaceSession)) return;
         PrepareWorkspaceChrome();
         var navigation = _navigation!;
         if (!ReferenceEquals(navigation.Content, NavFrame))
@@ -1347,14 +1410,7 @@ public sealed partial class MainWindow : Window
 
     private void NavigateToPage(Type pageType, object? parameter, string? tag, bool force = false)
     {
-        if (_shutdownStarted || _windowClosed) return;
-        if (_isLocked && pageType != typeof(LockPage))
-        {
-            LockWorkspace();
-            return;
-        }
-
-        if (_pageNavigationBlocked) return;
+        if (!CanAccessWorkspace || _pageNavigationBlocked) return;
 
         try
         {
@@ -1386,7 +1442,7 @@ public sealed partial class MainWindow : Window
 
     public void NavigateToPlayer(VaultItem item, bool startSlideshow)
     {
-        if (item == null) return;
+        if (!CanAccessWorkspace || item == null || !VaultService.Instance.VisibleItems.Contains(item)) return;
         var gallery = NavFrame.Content as VaultPage;
         gallery?.FlushPendingSearch();
         var items = (gallery?.DisplayedItems ?? VaultService.Instance.VisibleItems)
@@ -1402,32 +1458,32 @@ public sealed partial class MainWindow : Window
 
     internal void NavigateToBookmarks(string? initialFolderId = null)
     {
-        if (_isLocked || IsPrivacyCoverVisible) return;
+        if (!CanAccessWorkspace) return;
         NavigateToPage(typeof(BookmarksPage), initialFolderId, "bookmarks", force: true);
     }
 
     internal void OpenBookmarksInBrowser(IReadOnlyList<string> urls)
     {
-        if (_isLocked || IsPrivacyCoverVisible || urls == null || urls.Count == 0) return;
+        if (!CanAccessWorkspace || urls == null || urls.Count == 0) return;
         NavigateToPage(typeof(BrowserPage), new BrowserLaunchRequest(urls, null), "browser", force: true);
     }
 
     internal void OpenTabGroupInBrowser(string groupId)
     {
-        if (_isLocked || IsPrivacyCoverVisible || string.IsNullOrWhiteSpace(groupId)) return;
+        if (!CanAccessWorkspace || string.IsNullOrWhiteSpace(groupId)) return;
         NavigateToPage(typeof(BrowserPage), new BrowserLaunchRequest(null, groupId), "browser", force: true);
     }
 
     internal void ReturnToVault(VaultViewState? state)
     {
-        if (_isLocked || IsPrivacyCoverVisible) return;
+        if (!CanAccessWorkspace) return;
         NavigateToPage(typeof(VaultPage), state, "vault", force: true);
         if (!BrowserZoomInput.IsOwnerForeground(CurrentHandle)) BringToForeground();
     }
 
     private void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
-        if (_suppressNavSelection || _isLocked) return;
+        if (_suppressNavSelection || !CanAccessWorkspace) return;
 
         if (args.IsSettingsSelected)
         {
@@ -1457,6 +1513,11 @@ public sealed partial class MainWindow : Window
                     break;
             }
         }
+    }
+
+    private void NavFrame_Navigating(object sender, NavigatingCancelEventArgs e)
+    {
+        if (e.SourcePageType != typeof(LockPage) && !CanAccessWorkspace) e.Cancel = true;
     }
 
     private void NavFrame_Navigated(object sender, NavigationEventArgs e)
@@ -1509,7 +1570,7 @@ public sealed partial class MainWindow : Window
 
     private void TitleBar_PaneToggleRequested(TitleBar sender, object args)
     {
-        if (!_isLocked && _navigation != null) _navigation.IsPaneOpen = !_navigation.IsPaneOpen;
+        if (CanAccessWorkspace && _navigation != null) _navigation.IsPaneOpen = !_navigation.IsPaneOpen;
     }
 
     private void TitleBar_BackRequested(TitleBar sender, object args)
@@ -1574,6 +1635,7 @@ public sealed partial class MainWindow : Window
 
     public void SetFullScreenMode(bool enable)
     {
+        if (enable && !CanAccessWorkspace) return;
         _contentFullScreen = enable;
         ApplyFullScreenPresenter();
     }
@@ -1680,6 +1742,7 @@ public sealed partial class MainWindow : Window
         try
         {
             try { _idleTimer.Stop(); } catch { }
+            VaultService.Instance.Locked -= OnVaultLocked;
             RootGrid.ActualThemeChanged -= RootGrid_ActualThemeChanged;
             if (_layoutRoot != null) _layoutRoot.Changed -= ShellRoot_Changed;
             if (_layoutWindow != null) _layoutWindow.Changed -= ShellWindow_Changed;

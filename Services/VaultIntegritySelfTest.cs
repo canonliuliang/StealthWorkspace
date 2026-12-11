@@ -31,6 +31,19 @@ internal static class VaultIntegritySelfTest
         }
 
         await VaultWebResourceSelfTest.RunAsync(root, Check);
+
+        await Check("Setup: stale empty instance preserves an established catalog even with no media", async () =>
+        {
+            string location = Path.Combine(root, "setup-stale");
+            var stale = new VaultService(location);
+            var established = new VaultService(location);
+            await established.InitializeVaultAsync("Existing-Synthetic#45");
+            established.Lock();
+            string path = Path.Combine(location, "system_catalog.dat");
+            byte[] before = File.ReadAllBytes(path);
+            await ExpectFailure(() => stale.InitializeVaultAsync("Another-Synthetic#46"));
+            Require(!stale.IsUnlocked && File.ReadAllBytes(path).SequenceEqual(before));
+        });
         await VaultAttemptSelfTest.RunAsync(root, Check, report);
 
         await Check("Vault: failed initial catalog write is retryable without restart", async () =>

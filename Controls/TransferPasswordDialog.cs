@@ -6,7 +6,7 @@ namespace StealthWorkspace.Controls;
 
 internal static class TransferPasswordDialog
 {
-    internal static async Task<string?> AskAsync(XamlRoot root, bool create)
+    internal static async Task<string?> AskAsync(XamlRoot root, bool create, bool allowOnLockPage = false)
     {
         var panel = new StackPanel { Spacing = 12 };
         panel.Children.Add(new TextBlock
@@ -30,7 +30,7 @@ internal static class TransferPasswordDialog
                 (!create || (VaultService.HasNewPasswordLength(password.Password) && password.Password == confirm.Password));
         password.PasswordChanged += Check;
         confirm.PasswordChanged += Check;
-        try { return await WorkspaceDialogs.ShowAsync(dialog) == ContentDialogResult.Primary ? password.Password : null; }
+        try { return await WorkspaceDialogs.ShowAsync(dialog, allowOnLockPage: allowOnLockPage) == ContentDialogResult.Primary ? password.Password : null; }
         finally { password.Password = confirm.Password = ""; }
     }
 }

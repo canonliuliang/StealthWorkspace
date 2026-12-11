@@ -12,7 +12,7 @@ public partial class VaultService
     }
 
     private MediaDirectory CurrentMediaDirectory => _isDecoyMode ? _config!.DecoyMediaDirectory : _config!.MediaDirectory;
-    internal bool UsesMediaFolderCatalog { get { lock (_sync) return _isUnlocked && _config?.Envelope?.Version == VaultCatalog.MediaFoldersVersion; } }
+    internal bool UsesMediaFolderCatalog { get { lock (_sync) return _isUnlocked && _config?.Envelope?.SupportsFolders == true; } }
 
     private void RequireMediaFolder(string? id, long epoch)
     {

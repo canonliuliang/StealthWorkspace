@@ -192,7 +192,7 @@
                     </Button>
                     <Border x:Name="BossKeyDivider" Width="1" Height="16" Margin="4,0" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Visibility="Collapsed" VerticalAlignment="Center" />
                     <!-- Instant Boss Key -->
-                    <Button AutomationProperties.Name="快速最小化 (Ctrl + Alt + B)" Click="PlayerBossKey_Click" Style="{ThemeResource SubtleButtonStyle}" Padding="8,4" ToolTipService.ToolTip="快速最小化 (Ctrl + Alt + B)" MinHeight="32" MinWidth="32">
+                    <Button AutomationProperties.Name="紧急锁定并隐藏 (Ctrl + Alt + B)" Click="PlayerBossKey_Click" Style="{ThemeResource SubtleButtonStyle}" Padding="8,4" ToolTipService.ToolTip="紧急锁定并隐藏 (Ctrl + Alt + B)" MinHeight="32" MinWidth="32">
                         <FontIcon Glyph="&#xED1A;" FontSize="{StaticResource ToolbarIconSize}" />
                     </Button>
                 </StackPanel>

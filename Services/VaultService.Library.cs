@@ -65,7 +65,7 @@ public partial class VaultService
                 token.ThrowIfCancellationRequested();
                 var packed = VaultCatalog.Pack(candidate, WebsiteIdentityFor(candidate));
                 WriteCatalogTemp(temp, ProtectCatalog(packed));
-                if (candidate.Envelope is { Version: VaultCatalog.InitialVersion } previous && packed.Version == VaultCatalog.MediaFoldersVersion)
+                if (candidate.Envelope is { SupportsFolders: false } previous && packed.SupportsFolders)
                 {
                     // Preserve the last committed slots byte for byte. Mark their envelope
                     // too, so an older client cannot use .bak while the primary is busy.

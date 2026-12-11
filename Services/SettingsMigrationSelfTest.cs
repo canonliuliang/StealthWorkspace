@@ -44,6 +44,23 @@ internal static class SettingsMigrationSelfTest
             var reopened = new SettingsService(data, null);
             Require(!reopened.LoadFailed && reopened.Data.AppTheme == "Light" && reopened.Data.BrowserFirstExperience);
         });
+        Check("fresh security defaults discard old minimize and system-lock exemptions, preserving idle and emergency choices", () =>
+        {
+            var fresh = new SettingsService(Path.Combine(root, "fresh-policy"), null).Data;
+            Require(fresh.AutoLockMinutes == 5 && fresh.BossKeyAction == 0);
+            foreach (int action in new[] { 0, 1, 2 })
+            {
+                var input = Fixture("legacy-hide-" + action, JsonSerializer.Serialize(new
+                {
+                    LockOnMinimize = false, LockOnSystemSessionEnd = false, AutoLockMinutes = 30, BossKeyAction = action
+                }));
+                var legacy = SelfTest.OpenFixtureSettings(input.Data, input.Legacy).Data;
+                Require(legacy.AutoLockMinutes == 30 && legacy.BossKeyAction == (action == 2 ? 2 : 0));
+                using var saved = JsonDocument.Parse(JsonSerializer.Serialize(legacy));
+                Require(!saved.RootElement.TryGetProperty("LockOnMinimize", out _) &&
+                    !saved.RootElement.TryGetProperty("LockOnSystemSessionEnd", out _));
+            }
+        });
         Check("legacy JSON without a first-experience flag keeps its settings and migrates its start page", () =>
         {
             var fixture = Fixture("pre-browser-default", """{"AppTheme":"Light","DefaultStartPage":"cleaner"}""");

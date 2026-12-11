@@ -48,7 +48,7 @@ internal static class WorkspacePathSelfTest
             bool restored = await File.ReadAllTextAsync(output) == await File.ReadAllTextAsync(source);
             await vault.DeleteItemAsync(first);
             bool removed = !File.Exists(ciphertext) && vault.VisibleItems.Single().Id == second.Id;
-            await vault.ResetVaultAsync();
+            await vault.ResetVaultAsync(password);
             bool reset = !new VaultService(vaultPath).HasVault && !Directory.EnumerateFileSystemEntries(media).Any()
                 && !File.Exists(Path.Combine(vaultPath, "remove.dat"));
             report(restored && bounded && removed && reset && File.Exists(source),

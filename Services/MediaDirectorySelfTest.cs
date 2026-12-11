@@ -26,7 +26,7 @@ internal static class MediaDirectorySelfTest
         {
             await vault.InitializeVaultAsync(main);
             await vault.SetDecoyPasswordAsync(decoy);
-            Check(!vault.UsesMediaFolderCatalog, "ordinary vault retains v3 until first folder");
+            Check(!vault.UsesMediaFolderCatalog, "ordinary vault retains its folder-free format until first folder");
             long epoch = vault.CollectionEpoch;
             string top = await vault.CreateMediaFolderAsync("", "Holiday-Private", epoch, default);
             int EnvelopeVersion(string name)
@@ -35,10 +35,11 @@ internal static class MediaDirectorySelfTest
                 try { using var json = System.Text.Json.JsonDocument.Parse(plain); return json.RootElement.GetProperty("Version").GetInt32(); }
                 finally { CryptographicOperations.ZeroMemory(plain); }
             }
-            Check(EnvelopeVersion("system_catalog.dat") == 4 && EnvelopeVersion("system_catalog.dat.bak") == 4,
+            Check(EnvelopeVersion("system_catalog.dat") == VaultCatalog.KeyCredentialFoldersVersion &&
+                EnvelopeVersion("system_catalog.dat.bak") == VaultCatalog.KeyCredentialFoldersVersion,
                 "both catalog generations carry the downgrade barrier on the first folder commit");
             string child = await vault.CreateMediaFolderAsync(top, "Art-Private", epoch, default);
-            Check(vault.UsesMediaFolderCatalog, "first folder promotes catalog to v4");
+            Check(vault.UsesMediaFolderCatalog, "first folder promotes to the folder-aware catalog format");
             Check(await Rejected(() => vault.CreateMediaFolderAsync(top, "art-private", epoch, default)) &&
                 await Rejected(() => vault.MoveMediaEntriesAsync(new HashSet<string> { top }, none, child, epoch, default)),
                 "duplicate sibling and recursive move rejected");

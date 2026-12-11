@@ -27,7 +27,10 @@ try {
         if ($lines -match 'lifetime failed:|interactive fixture failed:') { throw "Lifetime audit failed. See $log" }
         $ready = $lines | Select-String 'close-ready primary=(\d+) child=(\d+)' | Select-Object -Last 1
     } until ($ready -or $process.HasExited -or [DateTime]::UtcNow -ge $deadline)
-    if (!$ready) { throw "Fixture did not reach close test. See $log" }
+    if (!$ready) {
+        $reason = if ($process.HasExited) { "process exited with code $($process.ExitCode)" } else { 'deadline elapsed' }
+        throw "Fixture did not reach close test ($reason). See $log"
+    }
     $primary = [IntPtr][Int64]$ready.Matches[0].Groups[1].Value
     $child = [IntPtr][Int64]$ready.Matches[0].Groups[2].Value
     foreach ($handle in @($primary,$child)) {

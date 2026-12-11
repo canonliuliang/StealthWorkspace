@@ -17,10 +17,13 @@ internal static class WorkspaceNativeDialogs
     private static readonly List<Picker> Active = new();
     private static long _generation;
 
-    internal static async Task<T?> PickAsync<T>(Func<IAsyncOperation<T>> start, nint owner = 0) where T : class
+    internal static async Task<T?> PickAsync<T>(Func<IAsyncOperation<T>> start, nint owner = 0, bool allowOnLockPage = false) where T : class
     {
-        if (MainWindow.Current == null || MainWindow.Current.IsPrivacyCoverVisible) return null;
-        var picker = new Picker(owner == 0 ? MainWindow.CurrentHandle : owner);
+        if (MainWindow.Current is not { } shell) return null;
+        if (owner == 0) owner = MainWindow.CurrentHandle;
+        bool Authorized() => owner == MainWindow.CurrentHandle ? shell.CanPresentDialog(allowOnLockPage) : BrowserWindow.ForHandle(owner)?.AcceptsNavigation == true;
+        if (!Authorized()) return null;
+        var picker = new Picker(owner);
         ++_generation;
         Active.Add(picker);
         async Task<T?> WaitForNativePickerAsync()
@@ -31,7 +34,7 @@ internal static class WorkspaceNativeDialogs
                 picker.Operation = operation;
                 if (picker.Revoked.Task.IsCompleted) CancelOperation(picker);
                 var result = await operation;
-                return picker.Revoked.Task.IsCompleted ? null : result;
+                return picker.Revoked.Task.IsCompleted || !Authorized() ? null : result;
             }
             catch (Exception) when (picker.Revoked.Task.IsCompleted) { return null; }
         }
@@ -49,14 +52,14 @@ internal static class WorkspaceNativeDialogs
 
     internal static T? PickWin32<T>(Func<T> show) where T : class
     {
-        if (MainWindow.Current == null || MainWindow.Current.IsPrivacyCoverVisible) return null;
+        if (MainWindow.Current?.CanAccessWorkspace != true) return null;
         var picker = new Picker(MainWindow.CurrentHandle);
         ++_generation;
         Active.Add(picker);
         try
         {
             var result = show();
-            return picker.Revoked.Task.IsCompleted ? null : result;
+            return picker.Revoked.Task.IsCompleted || MainWindow.Current?.CanAccessWorkspace != true ? null : result;
         }
         finally { Active.Remove(picker); }
     }

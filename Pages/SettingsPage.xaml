@@ -185,9 +185,9 @@
               </Grid.ColumnDefinitions>
               <StackPanel Spacing="4">
                 <TextBlock Text="窗口最小化时立即自动锁屏" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
-                <TextBlock Text="窗口最小化后立即锁定工作台，关闭网页并停止媒体播放。" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                <TextBlock Text="主窗口或独立浏览器窗口最小化时锁定保险箱并关闭网页。从任务栏恢复后，请重新输入密码。" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
-              <ToggleSwitch x:Name="LockOnMinimizeToggle" Toggled="LockOnMinimizeToggle_Toggled" IsOn="False" OnContent="开启" OffContent="关闭" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="窗口最小化时立即自动锁屏" Grid.Column="1" />
+              <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="始终开启" Style="{StaticResource StealthCaptionStyle}" />
             </Grid>
           </Border>
           <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="4,14">
@@ -197,7 +197,7 @@
                 <TextBlock Text="跟随 Windows 锁定工作台" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                 <TextBlock Text="锁屏、切换用户、断开远程桌面或进入睡眠时，锁定保险箱并结束浏览会话。请先保存网页表单和正在编辑的内容。" Style="{StaticResource StealthCaptionStyle}" />
               </StackPanel>
-              <ToggleSwitch x:Name="LockOnSystemToggle" Grid.Column="1" Toggled="LockOnSystemToggle_Toggled" OnContent="开启" OffContent="关闭" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="跟随 Windows 锁定工作台" />
+              <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="始终开启" Style="{StaticResource StealthCaptionStyle}" />
             </Grid>
           </Border>
           <!-- Card 3: File Shredding Standard -->
@@ -284,7 +284,7 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Spacing="4">
                   <TextBlock Text="全局老板键快捷响应 (Ctrl + Alt + B)" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
-                  <TextBlock Text="使用 Ctrl + Alt + B 快速隐藏工作区。快捷键能否使用取决于系统注册状态。" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                  <TextBlock Text="使用 Ctrl + Alt + B 立即锁定并隐藏工作区。快捷键需要在系统中注册成功。" Style="{StaticResource StealthCaptionStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
                 <ToggleSwitch x:Name="BossKeyToggle" Toggled="BossKeyToggle_Toggled" IsOn="True" OnContent="开启" OffContent="关闭" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="全局老板键快捷响应 (Ctrl + Alt + B)" Grid.Column="1" />
               </Grid>
@@ -295,12 +295,11 @@
                 </Grid.RowDefinitions>
                 <StackPanel Spacing="4">
                   <TextBlock Text="紧急触发执行动作：" FontWeight="Medium" FontSize="13" TextWrapping="Wrap" />
-                  <TextBlock Text="显示系统更新画面时，网页标签将静音。按 Esc 或再次按老板键可恢复工作区。" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                  <TextBlock Text="两种动作都会锁定保险箱并关闭网页。恢复窗口或退出伪装后，需要重新输入保险箱密码。" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
                 <ComboBox x:Name="BossKeyActionCombo" HorizontalAlignment="Stretch" SelectionChanged="BossKeyActionCombo_SelectionChanged" Grid.Row="1" MinWidth="240" MaxWidth="480" AutomationProperties.Name="紧急触发执行动作：">
-                  <ComboBoxItem Content="瞬间静音并最小化窗口" />
                   <ComboBoxItem Content="锁定并最小化工作台" />
-                  <ComboBoxItem Content="桌面伪装 (显示系统更新提示)" />
+                  <ComboBoxItem Content="锁定并显示系统更新画面" />
                 </ComboBox>
               </Grid>
               <Grid ColumnSpacing="20">
@@ -310,7 +309,7 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Spacing="4">
                   <TextBlock Text="老板键联动媒体全局静音" FontWeight="Medium" FontSize="13" TextWrapping="Wrap" />
-                  <TextBlock Text="触发老板键时，同时静音应用中的媒体。" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                  <TextBlock Text="触发老板键时静音 Windows 当前音频输出设备，恢复窗口或退出伪装后还原先前的静音状态。" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
                 <ToggleSwitch x:Name="BossKeyMuteToggle" Toggled="BossKeyMuteToggle_Toggled" IsOn="True" OnContent="开启" OffContent="关闭" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="老板键联动媒体全局静音" Grid.Column="1" />
               </Grid>

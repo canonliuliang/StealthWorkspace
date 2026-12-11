@@ -57,6 +57,7 @@ internal static class PrivacyMigrationSelfTest
         }
         try
         {
+            VerifyCatalogCredentialUpgrade(testRoot, Check);
             var a = HistoricalSpace(password, "personal-fixture.png", false);
             var b = HistoricalSpace(secondPassword, "second-fixture.png", true);
             string singleRoot = Path.Combine(testRoot, "single-space-null-legacy-catalog");
@@ -105,12 +106,19 @@ internal static class PrivacyMigrationSelfTest
                 "both historical DPAPI catalogs become equal-sized password-protected slots before unlock");
             Open(vault, secondPassword);
             library.SetBookmarkWorkspace(true);
+            var temporarySession = library.ActiveBookmarkSession;
+            library.SetBookmarkWorkspace(false);
+            Check(temporarySession is { Temporary: true } && ReferenceEquals(temporarySession, library.ActiveBookmarkSession),
+                "late personal bookmark initialization preserves the current secondary workspace");
             Check(MatchesMedia(vault, b.Item) && library.CurrentBookmarks.Count == 0 && File.ReadAllBytes(settings).AsSpan().SequenceEqual(oldSettings),
                 "opening the secondary space first preserves unread personal bookmarks");
             vault.StartMediaUpgrade();
             await vault.MediaUpgrade;
             vault.Lock();
             library.SetBookmarkWorkspace(null);
+            library.SetBookmarkWorkspace(false);
+            Check(library.ActiveBookmarkSession == null && library.CurrentBookmarks.Count == 0,
+                "late personal bookmark initialization cannot publish into the lock screen");
             Open(vault, password);
             using (File.Open(catalog + ".bak", FileMode.Open, FileAccess.Read, FileShare.Read))
                 library.SetBookmarkWorkspace(false);
@@ -203,5 +211,58 @@ internal static class PrivacyMigrationSelfTest
             Check(locked.Status == VaultUnlockStatus.LockedOut && locked.RetryAfterSeconds > 0, "failed attempts and cooldown survive reopening the vault");
         }
         catch (Exception ex) { report(false, "Privacy migration fixture", ex.ToString()); }
+    }
+
+    private static void VerifyCatalogCredentialUpgrade(string testRoot, Action<bool, string> check)
+    {
+        string root = Directory.CreateDirectory(Path.Combine(testRoot, "credential-upgrade")).FullName;
+        string path = Path.Combine(root, "system_catalog.dat"), backup = path + ".bak";
+        const string secret = "Synthetic-Archive#2";
+        byte[] salt = RandomNumberGenerator.GetBytes(16);
+        byte[] key = CryptoService.DeriveKey(secret, salt, CryptoService.LegacyIterations);
+        void Save(string target, VaultCatalog envelope) => File.WriteAllBytes(target, ProtectedData.Protect(
+            JsonSerializer.SerializeToUtf8Bytes(envelope), null, DataProtectionScope.CurrentUser));
+        VaultCatalog Read(string target) => JsonSerializer.Deserialize<VaultCatalog>(ProtectedData.Unprotect(
+            File.ReadAllBytes(target), null, DataProtectionScope.CurrentUser))!;
+        try
+        {
+            string oldVerifier = VaultCatalog.Credential(key, false);
+            var old = new VaultConfig { RealSaltHex = Convert.ToHexString(salt), RealHashHex = oldVerifier,
+                Iterations = CryptoService.LegacyIterations, WebsiteAccountIdentity = Guid.NewGuid().ToString("N") };
+            VaultCatalog Generation(string title)
+            {
+                old.Bookmarks = [new BookmarkItem { Title = title, Url = "https://history.fixture.invalid/" }];
+                return VaultCatalog.Pack(old, old.WebsiteAccountIdentity);
+            }
+            var primary = Generation("primary");
+            var previous = Generation("previous");
+            Save(path, primary);
+            Save(backup, previous);
+            byte[] before = File.ReadAllBytes(path), fallbackBefore = File.ReadAllBytes(backup);
+            var service = new VaultService(root);
+            using (File.Open(backup, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var proof = service.VerifyPassword(secret))
+                check(service.ApplyUnlock(proof) && File.ReadAllBytes(path).SequenceEqual(before) &&
+                    File.ReadAllBytes(backup).SequenceEqual(fallbackBefore), "unavailable fallback defers credential upgrade without replacing either generation");
+            service.Lock();
+            // State left immediately after the backup-first commit, before the primary rename.
+            Save(backup, previous.UpgradePrimaryCredential(key));
+            service = new VaultService(root);
+            using (var proof = service.VerifyPassword(secret)) check(service.ApplyUnlock(proof), "mixed-generation upgrade resumes with the real primary password");
+            var latest = Read(path);
+            var fallback = Read(backup);
+            check(latest.Slots[0].UsesKeyCredential && fallback.Slots[0].UsesKeyCredential &&
+                !latest.Matches(0, oldVerifier) && !fallback.Matches(0, oldVerifier) &&
+                latest.OpenWithKey(0, key).Bookmarks.Single().Title == "primary" &&
+                fallback.OpenWithKey(0, key).Bookmarks.Single().Title == "previous",
+                "both generations reject the historical verifier and retain their independent bookmark contents");
+            service.Lock();
+            Save(path, latest with { Version = 999 });
+            var newer = new VaultService(root);
+            using var refused = newer.VerifyPassword(secret);
+            check(newer.IsCorrupted && !newer.IsUnlocked && newer.VisibleItems.Count == 0 && !newer.ApplyUnlock(refused),
+                "unrecognized catalog format stays locked without opening an older fallback");
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
     }
 }

@@ -249,7 +249,8 @@ public sealed partial class BrowserTabControl : UserControl
     }
 
     internal bool InSecondaryWindow { get; init; }
-    private bool IsForegroundTab => _isSelected && (_hostWindowVisible || InSecondaryWindow) && !_privacyCoverActive;
+    private bool IsForegroundTab => _isSelected && (_hostWindowVisible || InSecondaryWindow) && !_privacyCoverActive &&
+        MainWindow.Current?.CanAccessWorkspace == true && BrowserDownloadPath.IsCurrentWorkspace(_workspace);
 
     internal static void SetPrivacyCoverActive(bool active)
     {

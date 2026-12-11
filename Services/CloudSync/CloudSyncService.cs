@@ -28,19 +28,32 @@ public sealed class CloudSyncService
     {
         _vault = vault ?? throw new ArgumentNullException(nameof(vault));
         _settings = settings;
-        _store = new CloudSyncProfileStore(dataRootOverride ?? vault.GetVaultRootPath());
+        _store = new CloudSyncProfileStore(vault, dataRootOverride ?? vault.GetVaultRootPath());
         _vault.Locked += CancelAutoSync;
     }
 
-    public (CloudSyncConfig Config, CloudSyncState State) LoadProfile()
+    public (CloudAccountDisplay Config, CloudSyncState State) LoadProfile()
     {
-        var profile = _store.Load();
-        return (profile.Config.Clone(), profile.State.Clone());
+        long epoch = _vault.CollectionEpoch;
+        if (_vault.CloudProfileIdentityForSession(epoch) is { } identity)
+        {
+            var profile = _store.Load(identity);
+            if (_vault.IsCloudSyncSessionValid(epoch)) return (profile.Config.Display(), profile.State.Clone());
+        }
+        return (new(false, "", "", "", false), new());
+    }
+
+    private long RequireMainSession()
+    {
+        long epoch = _vault.CollectionEpoch;
+        if (!_vault.IsCloudSyncSessionValid(epoch)) throw new InvalidOperationException("请先解锁主保险箱。");
+        return epoch;
     }
 
     public void ClearHistory()
     {
-        var current = _store.Load();
+        RequireMainSession();
+        var current = _store.Load(_vault.GetWebsiteAccountIdentity());
         current.State.History.Clear();
         _store.Save(current);
         StateChanged?.Invoke();
@@ -48,9 +61,8 @@ public sealed class CloudSyncService
 
     public async Task<CloudSyncOverview> GetOverviewAsync(CancellationToken ct = default)
     {
-        if (_vault.IsDecoyMode)
-            throw new InvalidOperationException("诱饵空间不提供云端同步。");
-        var persisted = _store.Load();
+        long epoch = RequireMainSession();
+        var persisted = _store.Load(_vault.GetWebsiteAccountIdentity());
         if (!persisted.Config.IsSignedIn)
             throw new InvalidOperationException("尚未登录云端同步账号。");
 
@@ -58,6 +70,7 @@ public sealed class CloudSyncService
         try
         {
             CloudSyncOverview overview = await api.GetOverviewAsync(ct);
+            if (!_vault.IsCloudSyncSessionValid(epoch)) throw new OperationCanceledException("保险箱会话已改变。");
             if (persisted.State.SessionRevoked)
             {
                 persisted.State.SessionRevoked = false;
@@ -69,16 +82,15 @@ public sealed class CloudSyncService
         }
         catch (UnauthorizedAccessException ex)
         {
-            MarkSessionRevoked();
+            MarkSessionRevoked(persisted);
             throw new UnauthorizedAccessException("当前设备登录已失效或已在其他设备下线，请重新登录云端同步。", ex);
         }
     }
 
     public async Task<bool> RevokeDeviceSessionAsync(string sessionId, CancellationToken ct = default)
     {
-        if (_vault.IsDecoyMode)
-            throw new InvalidOperationException("诱饵空间不提供云端同步。");
-        var persisted = _store.Load();
+        RequireMainSession();
+        var persisted = _store.Load(_vault.GetWebsiteAccountIdentity());
         if (!persisted.Config.IsSignedIn)
             throw new InvalidOperationException("尚未登录云端同步账号。");
 
@@ -89,23 +101,22 @@ public sealed class CloudSyncService
             if (revokedCurrent)
             {
                 CancelAutoSync();
-                _store.Clear();
+                _store.Clear(persisted.LocalVaultIdentity);
                 StateChanged?.Invoke();
             }
             return revokedCurrent;
         }
         catch (UnauthorizedAccessException ex)
         {
-            MarkSessionRevoked();
+            MarkSessionRevoked(persisted);
             throw new UnauthorizedAccessException("当前设备登录已失效或已在其他设备下线，请重新登录云端同步。", ex);
         }
     }
 
     public async Task<int> RevokeOtherDeviceSessionsAsync(CancellationToken ct = default)
     {
-        if (_vault.IsDecoyMode)
-            throw new InvalidOperationException("诱饵空间不提供云端同步。");
-        var persisted = _store.Load();
+        RequireMainSession();
+        var persisted = _store.Load(_vault.GetWebsiteAccountIdentity());
         if (!persisted.Config.IsSignedIn)
             throw new InvalidOperationException("尚未登录云端同步账号。");
 
@@ -116,14 +127,15 @@ public sealed class CloudSyncService
         }
         catch (UnauthorizedAccessException ex)
         {
-            MarkSessionRevoked();
+            MarkSessionRevoked(persisted);
             throw new UnauthorizedAccessException("当前设备登录已失效或已在其他设备下线，请重新登录云端同步。", ex);
         }
     }
 
     public void UpdatePreferences(bool autoSync, bool syncMediaVault)
     {
-        var current = _store.Load();
+        RequireMainSession();
+        var current = _store.Load(_vault.GetWebsiteAccountIdentity());
         current.Config.AutoSync = autoSync;
         current.Config.SyncMediaVault = syncMediaVault;
         _store.Save(current);
@@ -192,12 +204,12 @@ public sealed class CloudSyncService
     {
         string normalizedEmail = ValidateEmail(email);
         string effectiveUrl = string.IsNullOrWhiteSpace(serverUrl) ? CloudSyncConfig.DefaultServerUrl : serverUrl.Trim();
-        var (masterKey, realSaltHex, iterations) = _vault.CopyUnlockedCloudKeyMaterial();
+        var (masterKey, realSaltHex, iterations, localIdentity) = _vault.CopyUnlockedCloudKeyMaterial();
         try
         {
             progress?.Report(new CloudSyncProgress("正在派生零知识云端鉴权密钥…", 0.05));
             string authHash = CloudSyncCrypto.DeriveAuthHashHex(masterKey, normalizedEmail);
-            var existingProfile = _store.Load();
+            var existingProfile = _store.Load(localIdentity);
             string deviceId = string.IsNullOrWhiteSpace(existingProfile.Config.DeviceId) ? Guid.NewGuid().ToString("N") : existingProfile.Config.DeviceId;
             string deviceName = string.IsNullOrWhiteSpace(existingProfile.Config.DeviceName) ? Environment.MachineName : existingProfile.Config.DeviceName;
 
@@ -207,6 +219,7 @@ public sealed class CloudSyncService
 
             var profile = new CloudSyncPersistedProfile
             {
+                LocalVaultIdentity = localIdentity,
                 Config = new CloudSyncConfig
                 {
                     ServerUrl = effectiveUrl,
@@ -245,7 +258,7 @@ public sealed class CloudSyncService
     {
         string normalizedEmail = ValidateEmail(email);
         string effectiveUrl = string.IsNullOrWhiteSpace(serverUrl) ? CloudSyncConfig.DefaultServerUrl : serverUrl.Trim();
-        var (masterKey, realSaltHex, _) = _vault.CopyUnlockedCloudKeyMaterial();
+        var (masterKey, realSaltHex, _, localIdentity) = _vault.CopyUnlockedCloudKeyMaterial();
         try
         {
             using var api = new StealthCloudApiClient(effectiveUrl);
@@ -258,7 +271,7 @@ public sealed class CloudSyncService
             }
 
             string authHash = CloudSyncCrypto.DeriveAuthHashHex(masterKey, normalizedEmail);
-            var existingProfile = _store.Load();
+            var existingProfile = _store.Load(localIdentity);
             string deviceId = string.IsNullOrWhiteSpace(existingProfile.Config.DeviceId) ? Guid.NewGuid().ToString("N") : existingProfile.Config.DeviceId;
             string deviceName = string.IsNullOrWhiteSpace(existingProfile.Config.DeviceName) ? Environment.MachineName : existingProfile.Config.DeviceName;
 
@@ -270,6 +283,7 @@ public sealed class CloudSyncService
             restoredState.LastError = string.Empty;
             var profile = new CloudSyncPersistedProfile
             {
+                LocalVaultIdentity = localIdentity,
                 Config = new CloudSyncConfig
                 {
                     ServerUrl = effectiveUrl,
@@ -308,6 +322,7 @@ public sealed class CloudSyncService
         IProgress<CloudSyncProgress>? progress = null,
         CancellationToken ct = default)
     {
+        _vault.EnsureRestoreTargetHasNoCatalog();
         string normalizedEmail = ValidateEmail(email);
         if (string.IsNullOrEmpty(masterPassword))
             throw new ArgumentException("请输入原保险箱主密码。");
@@ -350,8 +365,7 @@ public sealed class CloudSyncService
             if (catalogBytes.LongLength != manifest.CatalogLength || !string.Equals(actualCatSha, manifest.CatalogSha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("云端加密目录完整性校验失败。");
             VaultCatalog remoteCatalog = CloudSyncCrypto.OpenCatalog(catalogBytes, syncKey);
-            string credential = Convert.ToHexString(CryptoService.HashKey(masterKey));
-            var opened = remoteCatalog.Open(0, credential);
+            var opened = remoteCatalog.OpenWithKey(0, masterKey);
             if (!string.Equals(opened.RealSaltHex, kdf.KdfSaltHex, StringComparison.OrdinalIgnoreCase) || opened.Iterations != kdf.KdfIterations)
                 throw new InvalidDataException("云端目录的密码参数与登录资料不符。");
             if (!manifest.IncludesMedia)
@@ -386,7 +400,7 @@ public sealed class CloudSyncService
             }
 
             progress?.Report(new CloudSyncProgress("正在写入本地加密保险箱…", 0.94));
-            int restoredCount = await _vault.RestoreFromCloudSyncAsync(remoteCatalog, stageDir, manifest.Blobs, ct, expectedItems);
+            var (restoredCount, localIdentity) = await _vault.RestoreFromCloudSyncAsync(remoteCatalog, stageDir, manifest.Blobs, ct, expectedItems);
 
             string restoreSummary = $"已从云端恢复（版本 #{manifest.Revision}，恢复 {restoredCount} 个加密媒体）。";
             var restoreState = new CloudSyncState
@@ -412,6 +426,7 @@ public sealed class CloudSyncService
 
             var profile = new CloudSyncPersistedProfile
             {
+                LocalVaultIdentity = localIdentity,
                 Config = new CloudSyncConfig
                 {
                     ServerUrl = effectiveUrl,
@@ -454,7 +469,7 @@ public sealed class CloudSyncService
         if (!_vault.IsUnlocked || _vault.IsDecoyMode)
             throw new InvalidOperationException("请先解锁主保险箱后再执行云端同步。");
 
-        var persisted = _store.Load();
+        var persisted = _store.Load(_vault.GetWebsiteAccountIdentity());
         CloudSyncConfig config = persisted.Config;
         if (!config.IsSignedIn)
             throw new InvalidOperationException("尚未登录云端同步账号。");
@@ -467,7 +482,9 @@ public sealed class CloudSyncService
         byte[]? syncKey = null;
         try
         {
-            (masterKey, _, _) = _vault.CopyUnlockedCloudKeyMaterial();
+            var material = _vault.CopyUnlockedCloudKeyMaterial();
+            masterKey = material.MasterKeyCopy;
+            if (material.LocalIdentity != persisted.LocalVaultIdentity) throw new OperationCanceledException("本机保险箱已改变。");
             syncKey = CloudSyncCrypto.DeriveSyncKey(masterKey, config.Email);
 
             using var api = new StealthCloudApiClient(config.EffectiveServerUrl, config.AccessToken);
@@ -677,7 +694,7 @@ public sealed class CloudSyncService
             var uploadCatalog = finalCatalog;
             if (!config.SyncMediaVault)
             {
-                var local = finalCatalog.Open(0, localSnapshot.RealHashHex);
+                var local = finalCatalog.OpenWithKey(0, masterKey);
                 if (remoteManifest?.IncludesMedia == true && remoteOpened == null)
                 {
                     var prior = await api.GetCatalogAsync(ct) ?? throw new InvalidDataException("云端目录缺失。");
@@ -685,7 +702,7 @@ public sealed class CloudSyncService
                         !Convert.ToHexString(SHA256.HashData(prior)).Equals(remoteManifest.CatalogSha256, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("云端目录发生变化，请重试。");
                     var previous = CloudSyncCrypto.OpenCatalog(prior, syncKey);
-                    remoteOpened = previous.Open(0, localSnapshot.RealHashHex);
+                    remoteOpened = previous.OpenWithKey(0, masterKey);
                 }
                 if (remoteManifest?.IncludesMedia == true)
                 {
@@ -694,6 +711,11 @@ public sealed class CloudSyncService
                     remoteOpened!.Bookmarks = local.Bookmarks;
                     remoteOpened.BookmarkFolders = local.BookmarkFolders;
                     remoteOpened.BookmarksMigrated = local.BookmarksMigrated;
+                    if (local.RealUsesKeyCredential)
+                    {
+                        remoteOpened.RealUsesKeyCredential = true;
+                        remoteOpened.RealHashHex = local.RealHashHex;
+                    }
                     local = remoteOpened;
                 }
                 else
@@ -701,7 +723,7 @@ public sealed class CloudSyncService
                     local.Items = [];
                     local.DecoyItems = [];
                 }
-                uploadCatalog = VaultCatalog.Pack(local, finalCatalog.WebsiteAccountIdentity);
+                uploadCatalog = VaultCatalog.Pack(local, finalCatalog.LocalWebsiteIdentity);
             }
             byte[] sealedCatalog = CloudSyncCrypto.SealCatalog(uploadCatalog, syncKey);
             string sealedCatalogSha = Convert.ToHexString(SHA256.HashData(sealedCatalog));
@@ -787,12 +809,13 @@ public sealed class CloudSyncService
 
     public async Task RotateCloudPasswordAsync(byte[] previousMasterKey, CancellationToken ct = default)
     {
-        var persisted = _store.Load();
+        var persisted = _store.Load(_vault.GetWebsiteAccountIdentity());
         if (!persisted.Config.IsSignedIn) return;
 
-        var (newMasterKey, newSaltHex, newIterations) = _vault.CopyUnlockedCloudKeyMaterial();
+        var (newMasterKey, newSaltHex, newIterations, localIdentity) = _vault.CopyUnlockedCloudKeyMaterial();
         try
         {
+            if (localIdentity != persisted.LocalVaultIdentity) throw new OperationCanceledException("本机保险箱已改变。");
             string oldAuth = CloudSyncCrypto.DeriveAuthHashHex(previousMasterKey, persisted.Config.Email);
             string newAuth = CloudSyncCrypto.DeriveAuthHashHex(newMasterKey, persisted.Config.Email);
             using var api = new StealthCloudApiClient(persisted.Config.EffectiveServerUrl, persisted.Config.AccessToken);
@@ -809,8 +832,9 @@ public sealed class CloudSyncService
 
     public async Task LogoutAsync(CancellationToken ct = default)
     {
+        RequireMainSession();
         CancelAutoSync();
-        var persisted = _store.Load();
+        var persisted = _store.Load(_vault.GetWebsiteAccountIdentity());
         if (persisted.Config.IsSignedIn)
         {
             try
@@ -820,7 +844,7 @@ public sealed class CloudSyncService
             }
             catch { }
         }
-        _store.Clear();
+        _store.Clear(persisted.LocalVaultIdentity);
         StateChanged?.Invoke();
     }
 
@@ -880,9 +904,10 @@ public sealed class CloudSyncService
         StateChanged?.Invoke();
     }
 
-    private void MarkSessionRevoked()
+    private void MarkSessionRevoked(CloudSyncPersistedProfile original)
     {
-        var current = _store.Load();
+        var current = _store.Load(original.LocalVaultIdentity);
+        if (current.Config.SessionId != original.Config.SessionId) return;
         if (!current.Config.IsSignedIn) return;
         current.State.SessionRevoked = true;
         current.State.LastSummary = "当前设备登录已失效或已在其他设备下线，请重新登录云端同步。";

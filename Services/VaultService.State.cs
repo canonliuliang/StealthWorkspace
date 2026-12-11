@@ -42,7 +42,7 @@ public partial class VaultService
     }
 
     private static Task RejectOtherSpacePasswordAsync(string password, string saltHex, string hashHex,
-        int iterations, CancellationToken token) => Task.Run(() =>
+        int iterations, bool usesKeyCredential, CancellationToken token) => Task.Run(() =>
     {
         if (!IsHexHash(hashHex)) return;
         if (!IsHexSalt(saltHex)) throw new InvalidDataException("另一个保险箱空间的密码校验信息不可用。");
@@ -50,7 +50,7 @@ public partial class VaultService
             iterations > 0 ? iterations : CryptoService.DefaultIterations);
         try
         {
-            if (CryptoService.VerifyKeyHash(candidate, hashHex))
+            if (CryptographicOperations.FixedTimeEquals(Convert.FromHexString(VaultCatalog.Credential(candidate, usesKeyCredential)), Convert.FromHexString(hashHex)))
                 throw new ArgumentException("主密码与诱饵密码不能相同。");
         }
         finally { CryptographicOperations.ZeroMemory(candidate); }

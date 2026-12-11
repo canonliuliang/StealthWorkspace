@@ -194,7 +194,8 @@ internal static class LegacyVaultMigrationSelfTest
             string destination = Path.Combine(root, "reset-retained-current");
             var vault = new VaultService(destination, fixture.Legacy);
             Verify(vault);
-            await vault.ResetVaultAsync();
+            Require(vault.ApplyUnlock(vault.VerifyPassword("LegacyFixture#123")));
+            await vault.ResetVaultAsync("LegacyFixture#123");
             Require(!vault.HasVault && !vault.IsCorrupted && File.Exists(Path.Combine(destination, AppPaths.LegacyImportDisabledFileName)));
             vault.ReloadConfig();
             Require(!vault.HasVault && !vault.IsCorrupted);
@@ -217,6 +218,7 @@ internal static class LegacyVaultMigrationSelfTest
             string destination = Path.Combine(root, "blocked-reset-marker-current");
             var vault = new VaultService(destination, fixture.Legacy);
             Verify(vault);
+            Require(vault.ApplyUnlock(vault.VerifyPassword("LegacyFixture#123")));
             string catalogPath = Path.Combine(destination, "system_catalog.dat");
             byte[] catalog = File.ReadAllBytes(catalogPath);
             var media = fixture.MediaNames.ToDictionary(name => name,
@@ -226,7 +228,7 @@ internal static class LegacyVaultMigrationSelfTest
             try
             {
                 bool failed = false;
-                try { await vault.ResetVaultAsync(); }
+                try { await vault.ResetVaultAsync("LegacyFixture#123"); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failed = true; }
                 Require(failed && vault.HasVault && vault.IsCorrupted && File.Exists(Path.Combine(destination, "remove.dat")));
                 Require(File.ReadAllBytes(catalogPath).AsSpan().SequenceEqual(catalog));
@@ -237,7 +239,7 @@ internal static class LegacyVaultMigrationSelfTest
                 SourceIntact(fixture);
             }
             finally { Directory.Delete(marker, false); }
-            await vault.ResetVaultAsync();
+            await vault.ResumeResetAsync("LegacyFixture#123");
             Require(!vault.HasVault && !vault.IsCorrupted && File.Exists(marker));
             Require(!new VaultService(destination, fixture.Legacy).HasVault);
             SourceIntact(fixture);

@@ -573,7 +573,7 @@ public sealed partial class PlayerPage : Page
     private async void Previous_Click(object sender, RoutedEventArgs e) => await SelectMediaAsync(_index - 1, directionOverride: -1);
     private async void Next_Click(object sender, RoutedEventArgs e) => await SelectMediaAsync(_index + 1, directionOverride: 1);
 
-    private bool CanUseControls => !_cleanedUp && !_deleting && VaultService.Instance.IsUnlocked && MainWindow.Current?.IsPrivacyCoverVisible != true;
+    private bool CanUseControls => !_cleanedUp && !_deleting && ReferenceEquals(Frame?.Content, this) && MainWindow.Current?.CanAccessWorkspace == true;
 
     private async void Navigation_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
@@ -808,7 +808,7 @@ public sealed partial class PlayerPage : Page
 
     private void BackBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (_deleting) return;
+        if (_deleting || _cleanedUp || !ReferenceEquals(Frame?.Content, this) || MainWindow.Current?.CanAccessWorkspace != true) return;
         var state = _returnState is { } previous ? previous with { SelectedId = CurrentItem?.Id } : null;
         Cleanup();
         MainWindow.Current?.ReturnToVault(state);

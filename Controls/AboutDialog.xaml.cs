@@ -59,7 +59,7 @@ public sealed partial class AboutDialog : ContentDialog
     internal static async Task OpenAsync(FrameworkElement owner)
     {
         if (!owner.IsLoaded || owner.XamlRoot is not { } root) return;
-        try { await WorkspaceDialogs.ShowAsync(new AboutDialog(root), () => owner.IsLoaded && owner.XamlRoot == root); }
+        try { await WorkspaceDialogs.ShowAsync(new AboutDialog(root), () => owner.IsLoaded && owner.XamlRoot == root, allowOnLockPage: owner is Pages.LockPage); }
         catch (Exception ex) { AppLog.Warn("无法显示本机版本信息：" + ex.GetType().Name); }
     }
 

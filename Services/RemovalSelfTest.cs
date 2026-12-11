@@ -410,18 +410,54 @@ internal static class RemovalSelfTest
             vault.Lock(); vault = new VaultService(Path.Combine(root, "backup-failure")); Unlock(vault); Require(vault.VisibleItems.Count == 0);
             Require(!File.Exists(Path.Combine(root, "backup-failure", "remove.dat"))); vault.Lock();
         });
+        await Check("Removal: reset requires the active primary session and fresh primary password", async () =>
+        {
+            var vault = await NewVault("reset-authority", true);
+            await vault.ImportFileAsync(source, false);
+            await ExpectFailure(() => vault.ResetVaultAsync("RemovalDecoy#123"));
+            await ExpectFailure(() => vault.ResetVaultAsync("FixedWrong#12345"));
+            VerifyRemaining(vault);
+            Unlock(vault, decoy: true);
+            await ExpectFailure(() => vault.ResetVaultAsync("RemovalMain#123"));
+            vault.Lock();
+            await ExpectFailure(() => vault.ResetVaultAsync("RemovalMain#123"));
+            Require(!File.Exists(Path.Combine(root, "reset-authority", "remove.dat")));
+            Unlock(vault); VerifyRemaining(vault); vault.Lock();
+        });
         await Check("Removal: failed reset remains nonempty across restart and can restore after retry", async () =>
         {
             var vault = await NewVault("reset-busy"); var item = await vault.ImportFileAsync(source, false);
             string backup = Path.Combine(root, "reset-backup.svbackup"); await vault.CreateBackupAsync(backup);
             using (var held = new FileStream(MediaPath("reset-busy", item.StoredFileName), FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                await ExpectFailure(vault.ResetVaultAsync); Require(vault.HasVault && vault.IsCorrupted);
+                await ExpectFailure(() => vault.ResetVaultAsync("RemovalMain#123")); Require(vault.HasVault && vault.IsCorrupted);
                 vault = new VaultService(Path.Combine(root, "reset-busy")); Require(vault.HasVault && vault.IsCorrupted);
+                await ExpectFailure(() => vault.ResumeResetAsync("WrongReset#12345"));
+                string ledger = Path.Combine(root, "reset-busy", "unlock-state.dat");
+                var before = VaultAttemptState.Read(ledger);
+                Require(before.Failures == 1);
+                var cooldown = new VaultAttemptState(5, DateTime.UtcNow.AddSeconds(30), Environment.TickCount64, 30);
+                cooldown.Write(ledger);
+                try
+                {
+                    var restarted = new VaultService(Path.Combine(root, "reset-busy"));
+                    bool denied = false;
+                    try { await restarted.ResumeResetAsync("RemovalMain#123"); }
+                    catch (UnauthorizedAccessException) { denied = true; }
+                    Require(denied && !restarted.IsUnlocked && VaultAttemptState.Read(ledger) == cooldown &&
+                        File.Exists(MediaPath("reset-busy", item.StoredFileName)));
+                }
+                finally { before.Write(ledger); }
+                Require(File.Exists(MediaPath("reset-busy", item.StoredFileName)));
                 await ExpectFailure(() => vault.RestoreBackupAsync(backup));
                 await ExpectFailure(() => vault.InitializeVaultAsync("MustNotReplace#123"));
             }
-            await vault.ResetVaultAsync(); Require(!vault.HasVault && !vault.IsCorrupted);
+            string extra = MediaPath("reset-busy", "unrelated-after-confirmation.bin");
+            File.WriteAllText(extra, "preserve");
+            await ExpectFailure(() => vault.ResumeResetAsync("RemovalMain#123"));
+            Require(File.ReadAllText(extra) == "preserve" && File.Exists(MediaPath("reset-busy", item.StoredFileName)));
+            File.Move(extra, Path.Combine(root, "preserved-after-confirmation.bin"));
+            await vault.ResumeResetAsync("RemovalMain#123"); Require(!vault.HasVault && !vault.IsCorrupted);
             await vault.RestoreBackupAsync(backup); Unlock(vault); VerifyRemaining(vault); vault.Lock();
         });
         await Check("Removal: reset metadata failure cannot advertise an empty vault", async () =>
@@ -429,10 +465,23 @@ internal static class RemovalSelfTest
             var vault = await NewVault("reset-catalog"); await vault.ImportFileAsync(source, false);
             using (var held = new FileStream(Path.Combine(root, "reset-catalog", "system_catalog.dat"), FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                await ExpectFailure(vault.ResetVaultAsync); Require(vault.HasVault && vault.IsCorrupted);
+                await ExpectFailure(() => vault.ResetVaultAsync("RemovalMain#123")); Require(vault.HasVault && vault.IsCorrupted);
             }
             vault = new VaultService(Path.Combine(root, "reset-catalog")); Require(vault.HasVault && vault.IsCorrupted);
-            await vault.ResetVaultAsync(); Require(!vault.HasVault && !vault.IsCorrupted);
+            await vault.ResumeResetAsync("RemovalMain#123"); Require(!vault.HasVault && !vault.IsCorrupted);
+        });
+        await Check("Removal: an open portable session cannot reset a replacement vault", async () =>
+        {
+            var stale = await NewVault("stale-reset");
+            var replacement = await NewVault("replacement-reset");
+            replacement.Lock();
+            string catalog = Path.Combine(root, "stale-reset", "system_catalog.dat");
+            File.Copy(Path.Combine(root, "replacement-reset", "system_catalog.dat"), catalog, overwrite: true);
+            byte[] before = File.ReadAllBytes(catalog);
+            await ExpectFailure(() => stale.ResetVaultAsync("RemovalMain#123"));
+            Require(File.ReadAllBytes(catalog).AsSpan().SequenceEqual(before) &&
+                !File.Exists(Path.Combine(root, "stale-reset", "remove.dat")));
+            stale.Lock();
         });
         await Check("Removal: a journal-only legacy root remains the selected vault", () =>
         {

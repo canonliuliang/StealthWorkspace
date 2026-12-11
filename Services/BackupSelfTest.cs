@@ -145,6 +145,7 @@ internal static class BackupSelfTest
             transferred.ApplyUnlock(transferred.VerifyPassword("Fixture-Backup#123")) &&
             source.GetWebsiteAccountIdentity() != transferred.GetWebsiteAccountIdentity(),
             "Portable restore keeps the original vault password and starts a new website account profile");
+        string transferredIdentity = transferred.GetWebsiteAccountIdentity();
         var library = transferred.PrivateBookmarks();
         Check(library.Folders.Single() == group && library.Items.Single().Url == link.Url &&
             library.Items.Single().FolderId == group.Id, "Portable restore retains named tab groups and their URLs");
@@ -155,7 +156,17 @@ internal static class BackupSelfTest
             "Transferred secondary space retains its own password");
         using (var secondary = transferred.OpenDecryptedStream(transferred.VisibleItems.Single()))
             Check(SHA256.HashData(secondary).AsSpan().SequenceEqual(SHA256.HashData(data)), "Transferred secondary payload decrypts to source bytes");
+        await transferred.RenameItemAsync(transferred.VisibleItems.Single(), "secondary-copy.bin");
         transferred.Lock();
+        Check(transferred.ApplyUnlock(transferred.VerifyPassword("Fixture-Backup#123")) && transferred.GetWebsiteAccountIdentity() == transferredIdentity &&
+            transferred.SavePrivateBookmarks(library.Items, library.Folders, () => true),
+            "Portable identity survives secondary-only mutation and the first primary catalog commit");
+        transferred.Lock();
+        var reopenedTransfer = new VaultService(Path.Combine(root, "transfer-target"));
+        Check(reopenedTransfer.ApplyUnlock(reopenedTransfer.VerifyPassword("Fixture-Backup#123")) &&
+            reopenedTransfer.GetWebsiteAccountIdentity() == transferredIdentity,
+            "Fresh portable browser profile stays stable across a process-equivalent reopen");
+        reopenedTransfer.Lock();
         Check(await Rejected(() => transferred.RestoreTransferPackageAsync(transferPath, transferPassword)) &&
             transferred.HasVault, "Portable restore refuses an occupied destination");
         byte[] goodTransfer = File.ReadAllBytes(transferPath);
@@ -246,7 +257,7 @@ internal static class BackupSelfTest
             else
                 ChangeEntry(fixture, "system_catalog.dat", bytes =>
                 {
-                    var config = SelfTest.LegacyFixtureCatalog(bytes, "Fixture-Backup#123");
+                    var config = SelfTest.LegacyFixtureCatalog(bytes, "Fixture-Backup#123", "DecoyBackup#123");
                     if (fault == "invalid master salt") config.RealSaltHex = "";
                     else if (fault == "missing decoy credentials") config.DecoyHashHex = config.DecoySaltHex = "";
                     else if (fault == "incorrect catalog size") config.Items.Single().FileSizeBytes++;
@@ -292,7 +303,7 @@ internal static class BackupSelfTest
         source.VisibleItems.Single().FileSaltHex = null;
         var legacyLibrary = source.PrivateBookmarks();
         Check(source.SavePrivateBookmarks(legacyLibrary.Items, legacyLibrary.Folders, () => true), "Mixed backup fixture persists genuine pre-binding metadata");
-        var catalog = SelfTest.LegacyFixtureCatalog(File.ReadAllBytes(Path.Combine(dataRoot, "system_catalog.dat")), "Fixture-Backup#123");
+        var catalog = SelfTest.LegacyFixtureCatalog(File.ReadAllBytes(Path.Combine(dataRoot, "system_catalog.dat")), "Fixture-Backup#123", "DecoyBackup#123");
         byte[] master = CryptoService.DeriveKey("Fixture-Backup#123", Convert.FromHexString(catalog.RealSaltHex), catalog.Iterations);
         try { SelfTest.WriteLegacyV1File(media, data, master); }
         finally { CryptographicOperations.ZeroMemory(master); }

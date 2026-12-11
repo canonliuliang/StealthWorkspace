@@ -82,7 +82,8 @@ public sealed partial class BookmarksPage : Page
         SizeChanged += BookmarksPage_SizeChanged;
     }
 
-    private bool SessionActive => _isLoaded && _session != null && ReferenceEquals(_session, _settings.ActiveBookmarkSession);
+    private bool SessionActive => _isLoaded && ReferenceEquals(Frame?.Content, this) && MainWindow.Current?.CanAccessWorkspace == true &&
+        BrowserDownloadPath.IsCurrentWorkspace(_session);
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
@@ -418,7 +419,7 @@ public sealed partial class BookmarksPage : Page
 
     private void RowCopyUrl_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.Tag is not BookmarksPageRow { Value: BookmarkItem { ContainsLoginInfo: false } link }) return;
+        if (!SessionActive || (sender as FrameworkElement)?.Tag is not BookmarksPageRow { Value: BookmarkItem { ContainsLoginInfo: false } link }) return;
         bool ok = BrowserShareLink.TryWritePrivateClipboard(link.Url, Windows.ApplicationModel.DataTransfer.Clipboard.SetContentWithOptions);
         ShowInfo(ok ? "已复制链接到私密剪贴板（不记录历史）。" : "剪贴板暂不可用，请重试。",
             ok ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
@@ -478,6 +479,7 @@ public sealed partial class BookmarksPage : Page
 
     private void BatchOpen_Click(object sender, RoutedEventArgs e)
     {
+        if (!SessionActive) return;
         var urls = ItemsList.SelectedItems.OfType<BookmarksPageRow>()
             .Select(r => r.Value).OfType<BookmarkItem>()
             .Where(b => SettingsService.IsGroupAddress(b.Url))

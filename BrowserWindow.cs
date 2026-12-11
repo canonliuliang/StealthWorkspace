@@ -14,9 +14,9 @@ internal sealed class BrowserWindow : Window
     private static readonly Dictionary<Microsoft.UI.WindowId, BrowserWindow> WindowsById = new();
     private readonly TaskCompletionSource<BrowserTabControl?> _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Frame _frame = new();
+    private readonly SettingsService.BookmarkSession _workspace;
     private readonly nint _handle;
     private readonly Microsoft.UI.WindowId _id;
-    private bool _hiddenForCover;
     private bool _retiring;
     private bool _closing;
     private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -24,11 +24,13 @@ internal sealed class BrowserWindow : Window
     internal BrowserPage Primary { get; }
     internal string? InitialUrl { get; }
     internal BrowserPage Page => (BrowserPage)_frame.Content;
-    internal bool AcceptsNavigation => !_closing && !_retiring;
+    private bool HasCurrentWorkspace => MainWindow.Current?.CanAccessWorkspace == true && BrowserDownloadPath.IsCurrentWorkspace(_workspace);
+    internal bool AcceptsNavigation => !_closing && !_retiring && HasCurrentWorkspace;
     internal static IEnumerable<BrowserWindow> All => WindowsById.Values.Where(window => !window._retiring && !window._closing).ToArray();
 
-    private BrowserWindow(BrowserPage opener, string? url)
+    private BrowserWindow(BrowserPage opener, string? url, SettingsService.BookmarkSession workspace)
     {
+        _workspace = workspace;
         Primary = opener.DetachedHost?.Primary ?? opener;
         InitialUrl = url;
         Title = "Stealth · 浏览器";
@@ -56,6 +58,8 @@ internal sealed class BrowserWindow : Window
         AppWindow.Closing += OnClosing;
     }
 
+    internal static BrowserWindow? ForHandle(nint handle) => WindowsById.Values.FirstOrDefault(window => window._handle == handle);
+
     internal static BrowserWindow? ForRoot(XamlRoot? root) => root?.ContentIslandEnvironment is { } island &&
         WindowsById.TryGetValue(island.AppWindowId, out var window) ? window : null;
 
@@ -65,11 +69,11 @@ internal sealed class BrowserWindow : Window
         long generation = opener.WindowSessionGeneration;
         bool CanOpen() => opener.CanOpenBrowserWindow && opener.WindowSessionGeneration == generation &&
             BrowserDownloadPath.IsCurrentWorkspace(session);
-        if (!CanOpen()) return null;
+        if (session == null || !CanOpen()) return null;
         BrowserWindow? window = null;
         try
         {
-            window = new BrowserWindow(opener, url);
+            window = new BrowserWindow(opener, url, session);
             window.Activate();
             var tab = await window._ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
             if (CanOpen() && tab != null && window.AcceptsNavigation) return tab;
@@ -86,17 +90,37 @@ internal sealed class BrowserWindow : Window
         UpdateCaption();
         _ready.TrySetResult(tab);
     }
-    internal bool BrowserVisible => AppWindow.IsVisible && AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+    internal bool BrowserVisible => AcceptsNavigation && _frame.Visibility == Visibility.Visible && AppWindow.IsVisible && AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
 
     private void OnWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
     {
+        if (sender.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized })
+        {
+            if (AcceptsNavigation) MainWindow.Current?.QueueLockFromSecondaryMinimize();
+            return;
+        }
         if (args.DidPresenterChange || args.DidPositionChange || args.DidSizeChange) UpdateCaption();
         if (args.DidVisibilityChange || args.DidPresenterChange || args.DidSizeChange)
         {
+            if (!AcceptsNavigation)
+            {
+                ConcealContent();
+                if (sender.IsVisible) DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, () =>
+                {
+                    if (ReferenceEquals(WindowsById.GetValueOrDefault(_id), this) && !AcceptsNavigation && AppWindow.IsVisible) AppWindow.Hide();
+                });
+                return;
+            }
             Page.UpdateDetachedVisibility(BrowserVisible);
-            if (SettingsService.Instance.Data.LockOnMinimize && sender.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized })
-                MainWindow.Current?.LockWorkspace();
         }
+    }
+
+    private void ConcealContent()
+    {
+        _frame.Visibility = Visibility.Collapsed;
+        _frame.IsEnabled = false;
+        Page.UpdateDetachedVisibility(false);
+        WorkspaceDialogs.CloseTransientPopups(_root);
     }
 
     private void OnRootChanged(XamlRoot root, XamlRootChangedEventArgs args) => UpdateCaption();
@@ -126,7 +150,7 @@ internal sealed class BrowserWindow : Window
         if (_retiring) return true;
         if (!VaultService.Instance.IsUnlocked || !Page.HasDetachedDownloads) return false;
         _retiring = true;
-        _hiddenForCover = false;
+        ConcealContent();
         AppWindow.Hide();
         try { AppWindow.IsShownInSwitchers = false; }
         catch (NotImplementedException) { }
@@ -139,23 +163,6 @@ internal sealed class BrowserWindow : Window
     internal void FinishRetirement()
     {
         if (_retiring && !_closing && !Page.HasDetachedDownloads) _ = ReleaseAndCloseAsync();
-    }
-
-    internal static void SetCovered(bool hidden)
-    {
-        foreach (var window in All)
-        {
-            if (hidden && !window._hiddenForCover && window.AppWindow.IsVisible)
-            {
-                window._hiddenForCover = true;
-                window.AppWindow.Hide();
-            }
-            else if (!hidden && window._hiddenForCover && VaultService.Instance.IsUnlocked)
-            {
-                window._hiddenForCover = false;
-                window.AppWindow.Show(activateWindow: false);
-            }
-        }
     }
 
     private bool SetCaptureProtection(bool enabled) => NativeMethods.SetWindowDisplayAffinity(_handle,
@@ -211,6 +218,7 @@ internal sealed class BrowserWindow : Window
         if (_closing) { await _released.Task; return; }
         _closing = true;
         _ready.TrySetResult(null);
+        ConcealContent();
         AppWindow.Hide();
         try { AppWindow.IsShownInSwitchers = false; }
         catch (NotImplementedException) { }
@@ -225,7 +233,7 @@ internal sealed class BrowserWindow : Window
         finally
         {
             AppWindow.Closing -= OnClosing;
-            if (WindowsById.ContainsKey(_id)) Close();
+            if (ReferenceEquals(WindowsById.GetValueOrDefault(_id), this)) Close();
             _released.TrySetResult();
         }
     }

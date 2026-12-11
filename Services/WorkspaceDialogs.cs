@@ -23,12 +23,16 @@ internal static class WorkspaceDialogs
     private static readonly List<Presentation> Active = new();
     private static long _privacyGeneration;
 
-    internal static async Task<ContentDialogResult> ShowAsync(ContentDialog dialog, Func<bool>? canShowAfterClosing = null)
+    internal static async Task<ContentDialogResult> ShowAsync(ContentDialog dialog, Func<bool>? canShowAfterClosing = null, bool allowOnLockPage = false)
     {
         long generation = _privacyGeneration;
-        object? OwnerPage() => (object?)BrowserWindow.ForRoot(dialog.XamlRoot)?.Page ?? MainWindow.Current?.CurrentPage;
+        var shell = MainWindow.Current;
+        var child = BrowserWindow.ForRoot(dialog.XamlRoot);
+        if (shell == null || dialog.XamlRoot == null || (child == null && !ReferenceEquals(dialog.XamlRoot, shell.Content.XamlRoot)))
+            return ContentDialogResult.None;
+        object? OwnerPage() => (object?)child?.Page ?? shell.CurrentPage;
         var page = OwnerPage();
-        bool StillCurrent() => generation == _privacyGeneration && MainWindow.Current?.IsPrivacyCoverVisible != true &&
+        bool StillCurrent() => generation == _privacyGeneration && (child?.AcceptsNavigation ?? shell.CanPresentDialog(allowOnLockPage)) &&
             ReferenceEquals(page, OwnerPage()) && canShowAfterClosing?.Invoke() != false;
         while (Active.FirstOrDefault(p => !p.Dismissed) is { } previous)
         {
@@ -107,6 +111,20 @@ internal static class WorkspaceDialogs
         _privacyGeneration++;
         WorkspaceNativeDialogs.DismissForPrivacy(MainWindow.CurrentHandle);
         Dismiss(Active.ToArray());
+    }
+
+    internal static void CloseTransientPopups(XamlRoot? root)
+    {
+        if (root == null) return;
+        try
+        {
+            foreach (var popup in Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(root))
+            {
+                if (popup.Child is ToolTip tip) tip.IsOpen = false;
+                else if (popup.IsLightDismissEnabled) popup.IsOpen = false;
+            }
+        }
+        catch (Exception ex) { AppLog.Warn("关闭临时面板失败", ex); }
     }
 
     internal static void DismissRoot(XamlRoot? root)

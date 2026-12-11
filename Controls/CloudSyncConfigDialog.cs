@@ -154,7 +154,7 @@ internal static class CloudSyncConfigDialog
             confirmed = new CloudAccountDialogResult(isRegister, email, masterPwdBox.Password, serverUrl);
         };
 
-        try { return await WorkspaceDialogs.ShowAsync(dialog) == ContentDialogResult.Primary ? confirmed : null; }
+        try { return await WorkspaceDialogs.ShowAsync(dialog, allowOnLockPage: restoreMode) == ContentDialogResult.Primary ? confirmed : null; }
         finally { masterPwdBox.Password = ""; }
     }
 }

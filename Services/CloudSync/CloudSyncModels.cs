@@ -38,20 +38,10 @@ public sealed class CloudSyncConfig
     public string EffectiveServerUrl =>
         string.IsNullOrWhiteSpace(ServerUrl) ? DefaultServerUrl : ServerUrl.Trim().TrimEnd('/');
 
-    public CloudSyncConfig Clone() => new()
-    {
-        ServerUrl = EffectiveServerUrl,
-        Email = Email,
-        UserId = UserId,
-        SessionId = SessionId,
-        AccessToken = AccessToken,
-        TokenExpiresUtc = TokenExpiresUtc,
-        AutoSync = AutoSync,
-        SyncMediaVault = SyncMediaVault,
-        DeviceId = string.IsNullOrWhiteSpace(DeviceId) ? Guid.NewGuid().ToString("N") : DeviceId,
-        DeviceName = string.IsNullOrWhiteSpace(DeviceName) ? Environment.MachineName : DeviceName
-    };
+    internal CloudAccountDisplay Display() => new(IsSignedIn, Email, EffectiveServerUrl, DeviceName, AutoSync);
 }
+
+public sealed record CloudAccountDisplay(bool IsSignedIn, string Email, string EffectiveServerUrl, string DeviceName, bool AutoSync);
 
 public sealed class CloudSyncHistoryEntry
 {
@@ -173,7 +163,8 @@ public sealed record CloudSyncOverview(
 
 internal sealed class CloudSyncPersistedProfile
 {
-    public int SchemaVersion { get; set; } = 2;
+    public int SchemaVersion { get; set; } = 3;
+    public string LocalVaultIdentity { get; set; } = string.Empty;
     public CloudSyncConfig Config { get; set; } = new();
     public CloudSyncState State { get; set; } = new();
 }
