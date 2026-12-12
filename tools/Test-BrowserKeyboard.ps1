@@ -62,7 +62,7 @@ try {
     AwaitCheck 'group name receives focus' { (FocusNow).name -eq '组名' }
     $null = Ui @('set-value','组名','回归收藏组','--type','Edit')
     $null = Ui @('invoke','PrimaryButton')
-    AwaitCheck 'group saved' { (& winapp ui search '标签组已保存' -a $fixture.Id --json) -match 'Title' }
+    AwaitCheck 'group saved' { (& winapp ui search '网站组已保存' -a $fixture.Id --json) -match 'Title' }
     Keys 'ctrl+shift+d'
     AwaitCheck 'save again skips group picker' { (FocusNow).name -eq '组名' }
     $null = Ui @('invoke','取消','--type','Button')

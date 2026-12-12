@@ -15,7 +15,21 @@
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="WorkspaceChromeBrush" Color="#E8EEF0" />
-                    <SolidColorBrush x:Key="LockVeilBrush" Color="#09032022" />
+                    <LinearGradientBrush x:Key="LockBackdropBrush" StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#EBF1F7" Offset="0"/>
+                        <GradientStop Color="#F2F7F9" Offset="0.52"/>
+                        <GradientStop Color="#D9F1EC" Offset="1"/>
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="LockFoldBrush" StartPoint="0.1,1" EndPoint="0.9,0">
+                        <GradientStop Color="#DDE8F5" Offset="0"/>
+                        <GradientStop Color="#C1E6E4" Offset="0.48"/>
+                        <GradientStop Color="#88CFCB" Offset="1"/>
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="LockEdgeBrush" StartPoint="0.05,1" EndPoint="1,0.15">
+                        <GradientStop Color="#D4F0ED" Offset="0"/>
+                        <GradientStop Color="#EAF5F6" Offset="0.35"/>
+                        <GradientStop Color="#D6E7F0" Offset="1"/>
+                    </LinearGradientBrush>
                     <SolidColorBrush x:Key="LockPanelBrush" Color="#F7FFFFFF" />
                     <SolidColorBrush x:Key="WorkspaceMarkPlateBrush" Color="#152622" />
                     <SolidColorBrush x:Key="WorkspaceMarkInkBrush" Color="#91E5CD" />
@@ -40,8 +54,22 @@
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="WorkspaceChromeBrush" Color="#101417" />
-                    <SolidColorBrush x:Key="LockVeilBrush" Color="#780A141C" />
-                    <SolidColorBrush x:Key="LockPanelBrush" Color="#F51A2226" />
+                    <LinearGradientBrush x:Key="LockBackdropBrush" StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#121820" Offset="0"/>
+                        <GradientStop Color="#14212A" Offset="0.52"/>
+                        <GradientStop Color="#0D2225" Offset="1"/>
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="LockFoldBrush" StartPoint="0.1,1" EndPoint="0.9,0">
+                        <GradientStop Color="#1D3041" Offset="0"/>
+                        <GradientStop Color="#1E4145" Offset="0.48"/>
+                        <GradientStop Color="#245256" Offset="1"/>
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="LockEdgeBrush" StartPoint="0.05,1" EndPoint="1,0.15">
+                        <GradientStop Color="#173937" Offset="0"/>
+                        <GradientStop Color="#152E37" Offset="0.35"/>
+                        <GradientStop Color="#1A2636" Offset="1"/>
+                    </LinearGradientBrush>
+                    <SolidColorBrush x:Key="LockPanelBrush" Color="#FA20292E" />
                     <SolidColorBrush x:Key="WorkspaceMarkPlateBrush" Color="#91E5CD" />
                     <SolidColorBrush x:Key="WorkspaceMarkInkBrush" Color="#152622" />
                     <SolidColorBrush x:Key="StealthCanvasBrush" Color="#15191D" />
@@ -65,7 +93,9 @@
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
                     <SolidColorBrush x:Key="WorkspaceChromeBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="LockVeilBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="LockBackdropBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="LockFoldBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="LockEdgeBrush" Color="Transparent" />
                     <SolidColorBrush x:Key="LockPanelBrush" Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="WorkspaceMarkPlateBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                     <SolidColorBrush x:Key="WorkspaceMarkInkBrush" Color="{ThemeResource SystemColorWindowColor}" />

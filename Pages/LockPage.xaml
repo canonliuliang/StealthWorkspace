@@ -7,41 +7,23 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <Grid Background="{ThemeResource StealthCanvasBrush}">
-        <VisualStateManager.VisualStateGroups>
-            <VisualStateGroup>
-                <VisualState x:Name="Wide">
-                    <VisualState.StateTriggers>
-                        <AdaptiveTrigger MinWindowWidth="760"/>
-                    </VisualState.StateTriggers>
-                    <VisualState.Setters>
-                        <Setter Target="LockCard.HorizontalAlignment" Value="Right"/>
-                        <Setter Target="LockCard.Width" Value="416"/>
-                        <Setter Target="LockCard.Margin" Value="0,0,56,0"/>
-                    </VisualState.Setters>
-                </VisualState>
-                <VisualState x:Name="Compact">
-                    <VisualState.StateTriggers>
-                        <AdaptiveTrigger MinWindowWidth="0"/>
-                    </VisualState.StateTriggers>
-                </VisualState>
-            </VisualStateGroup>
-        </VisualStateManager.VisualStateGroups>
-
-        <Border IsHitTestVisible="False">
-            <Border.Background>
-                <ImageBrush ImageSource="ms-appx:///Assets/Lake.png" Stretch="UniformToFill" AlignmentX="Left"/>
-            </Border.Background>
-        </Border>
-        <Border Background="{ThemeResource LockVeilBrush}" IsHitTestVisible="False" />
+    <Grid Background="{ThemeResource LockBackdropBrush}">
+        <!-- Two scalable folds frame the form without loading a bitmap. -->
+        <Viewbox Stretch="UniformToFill" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+            <Grid Width="1440" Height="900">
+                <Path Fill="{ThemeResource LockFoldBrush}"
+                      Data="M0 506 C256 560 279 770 625 636 C998 492 1020 164 1440 114 L1440 900 H0 Z"/>
+                <Path Fill="{ThemeResource LockEdgeBrush}"
+                      Data="M0 540 C219 604 361 815 715 700 C1058 588 1163 300 1440 258 L1440 900 H0 Z"/>
+            </Grid>
+        </Viewbox>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="20">
-            <Grid MaxWidth="1360">
+            <Grid>
                 <Border x:Name="LockCard" VerticalAlignment="Center" HorizontalAlignment="Stretch" MaxWidth="416"
-                        Background="{ThemeResource LockPanelBrush}" Translation="0,0,24"
+                        Background="{ThemeResource LockPanelBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                         CornerRadius="{StaticResource OverlayCornerRadius}" Padding="28,28,28,16">
-                    <Border.Shadow><ThemeShadow/></Border.Shadow>
                     <StackPanel Spacing="22">
                         <Grid ColumnSpacing="14">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
