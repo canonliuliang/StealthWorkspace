@@ -538,16 +538,28 @@ public sealed partial class MainWindow : Window
                 }
                 finally { search.TextChanged -= OnChanged; }
             }
-            var groups = ((StackPanel)settingsPage.FindName("SettingsSections")).Children.OfType<Expander>();
-            var rows = (from section in groups
-                        from card in ((StackPanel)section.Content).Children.OfType<Border>()
-                        where card.Child is Grid
-                        select (Group: section, Card: card, Controls: ((Grid)card.Child).Children)).ToList();
+            var categories = (SelectorBar)settingsPage.FindName("SettingsCategories");
+            var privacy = categories.Items.Single(item => Equals(item.Tag, "privacy"));
+            var frequent = categories.Items.Single(item => Equals(item.Tag, "frequent"));
+            var clipboard = (ToggleSwitch)settingsPage.FindName("ClearClipboardToggle");
+            var idle = (ComboBox)settingsPage.FindName("AutoLockCombo");
+            if (categories.SelectedItem != frequent || !clipboard.IsLoaded || clipboard.ActualWidth <= 0 || idle.ActualWidth <= 0)
+                throw new InvalidOperationException("Common settings were not directly available.");
+            bool originalClipboard = clipboard.IsOn;
+            clipboard.IsOn = !originalClipboard;
+            categories.SelectedItem = privacy;
+            settingsPage.UpdateLayout();
+            if (clipboard.IsOn == originalClipboard || SettingsService.Instance.Data.ClearClipboardOnLock != clipboard.IsOn ||
+                clipboard.ActualWidth <= 0)
+                throw new InvalidOperationException("Clipboard setting was lost between categories.");
+            clipboard.IsOn = originalClipboard;
+            SmokeTest.Report("settings: common controls available immediately, clipboard preference shared with privacy");
             foreach (var (word, control) in new[] { ("自动存入", "EncryptDownloadsToggle"), ("来源网站", "DownloadSiteToggle") })
             {
                 await EnterSettingQueryAsync(word);
-                var row = rows.Single(row => row.Controls.OfType<ToggleSwitch>().Any(toggle => toggle.Name == control));
-                if (!row.Group.IsExpanded || row.Card.Visibility != Visibility.Visible ||
+                settingsPage.UpdateLayout();
+                var toggle = (ToggleSwitch)settingsPage.FindName(control);
+                if (toggle.ActualWidth <= 0 || toggle.ActualHeight <= 0 ||
                     ((TextBlock)settingsPage.FindName("SettingsMatches")).Text != "找到 1 项设置")
                     throw new InvalidOperationException($"Settings search failed for {word}");
             }
@@ -556,10 +568,15 @@ public sealed partial class MainWindow : Window
             await EnterSettingQueryAsync("nonexistent synthetic preference");
             if (backupCard.Visibility != Visibility.Collapsed) throw new InvalidOperationException("Settings search retained a non-match");
             await EnterSettingQueryAsync("");
-            if (backupCard.Visibility != Visibility.Visible) throw new InvalidOperationException("Clearing search did not restore backup settings");
+            if (backupCard.Visibility != Visibility.Collapsed || categories.SelectedItem != privacy)
+                throw new InvalidOperationException("Clearing search did not restore privacy settings");
+            categories.SelectedItem = categories.Items.Single(item => Equals(item.Tag, "data"));
+            if (backupCard.Visibility != Visibility.Visible) throw new InvalidOperationException("Backup is missing in data settings.");
             SmokeTest.Report("settings: backup search, empty results and clearing the filter passed");
-            var security = (Expander)settingsPage.FindName("VaultSecuritySection");
-            security.IsExpanded = true;
+            categories.SelectedItem = privacy;
+            settingsPage.UpdateLayout();
+            if (((Border)settingsPage.FindName("VaultSecuritySection")).Visibility != Visibility.Visible)
+                throw new InvalidOperationException("Password controls are missing in privacy settings.");
             MediaAcceptance.Invoke((Button)settingsPage.FindName("ResetVaultBtn"));
             ContentDialog? reset = null;
             await WaitAboutAsync(() => (reset = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(RootGrid.XamlRoot)
@@ -573,9 +590,9 @@ public sealed partial class MainWindow : Window
             await WaitAboutAsync(() => confirmPassword.Password.Length == 0 && !VaultWork.IsBusy, "rejected reset");
             if (!VaultService.Instance.IsUnlocked || !VaultService.Instance.HasVault || VaultService.Instance.IsCorrupted)
                 throw new InvalidOperationException("Rejected reset modified the active vault.");
-            security.IsExpanded = false;
             SmokeTest.Report("settings: wrong primary password in the reset dialog preserved the active vault and cleared the input");
-            var titles = rows.SelectMany(row => row.Controls.OfType<ComboBox>()).Single(combo => combo.Name == "CamouflageCombo");
+            categories.SelectedItem = categories.Items.Single(item => Equals(item.Tag, "appearance"));
+            var titles = (ComboBox)settingsPage.FindName("CamouflageCombo");
             int originalTitleIndex = titles.SelectedIndex;
             titles.SelectedIndex = 2;
             if (!string.IsNullOrEmpty(AppTitleBar.Subtitle) || AppTitleBar.Title != Title ||

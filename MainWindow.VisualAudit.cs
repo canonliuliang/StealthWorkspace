@@ -45,7 +45,7 @@ namespace StealthWorkspace
                 SmokeTest.Report(FormattableString.Invariant($"layout {name} shell={RootGrid.ActualWidth:F0}x{RootGrid.ActualHeight:F0} scale={RootGrid.XamlRoot.RasterizationScale:F2} highContrast={new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast}"));
             }
             await Capture("setup");
-            await vault.InitializeVaultAsync("Fixture-VisualTest#123");
+            await vault.InitializeVaultAsync("Fixture-VisualTest#123", "Fixture-VisualOther#456");
             OnUnlocked();
             await WaitAboutAsync(() => NavFrame.Content is BrowserPage { IsLoaded: true }, "browser ready");
             LockWorkspace();
@@ -97,6 +97,26 @@ namespace StealthWorkspace
             {
                 NavigateToPage(type, null, name, force: true);
                 await WaitAboutAsync(() => NavFrame.Content is Page p && p.GetType() == type && p.IsLoaded, name);
+                if (NavFrame.Content is SettingsPage themePage)
+                {
+                    // The audit overrides the initial theme without changing the saved preference.
+                    // Actually use the picker, including a return trip, before taking the screenshot.
+                    var theme = RootGrid.RequestedTheme;
+                    var light = (RadioButton)themePage.FindName("LightThemeOption");
+                    var dark = (RadioButton)themePage.FindName("DarkThemeOption");
+                    var system = (RadioButton)themePage.FindName("SystemThemeOption");
+                    foreach (var (choice, expected) in new[] { (system, ElementTheme.Default), (light, ElementTheme.Light),
+                        (dark, ElementTheme.Dark), (theme == ElementTheme.Light ? light : dark, theme) })
+                    {
+                        choice.IsChecked = true;
+                        if (RootGrid.RequestedTheme != expected || SettingsService.Instance.Data.AppTheme != expected.ToString() ||
+                            new[] { system, light, dark }.Count(option => option.IsChecked == true) != 1)
+                            throw new InvalidOperationException($"Theme selection did not apply {expected}.");
+                    }
+                    if (!await SettingsService.Instance.FlushPreferences() || SettingsService.Instance.LoadSettings().AppTheme != theme.ToString())
+                        throw new InvalidOperationException("Failed to persist the chosen theme.");
+                    SmokeTest.Report("settings: all three theme choices applied and the final choice was read back from isolated storage");
+                }
                 await Capture(name);
                 if (Math.Abs(NavFrame.ActualWidth - browserWidth) > 1)
                     throw new InvalidOperationException($"Pane change shifted {name} from {browserWidth} to {NavFrame.ActualWidth}.");
@@ -128,13 +148,27 @@ namespace StealthWorkspace
                     var categories = (SelectorBar)settings.FindName("SettingsCategories");
                     var search = (TextBox)settings.FindName("SettingsSearch");
                     var about = (Button)settings.FindName("SettingsAboutButton");
-                    categories.SelectedItem = categories.Items[1];
-                    await WaitAboutAsync(() => about.Visibility == Visibility.Collapsed, "filter settings by privacy");
+                    var scroll = (ScrollViewer)settings.FindName("SettingsScroll");
+                    foreach (var item in categories.Items.Skip(1))
+                    {
+                        categories.SelectedItem = item;
+                        await Capture("settings-" + item.Tag);
+                        if ((about.Visibility == Visibility.Visible) != Equals(item.Tag, "about"))
+                            throw new InvalidOperationException("Wrong section in " + item.Tag);
+                    }
+                    var privacy = categories.Items.Single(item => Equals(item.Tag, "privacy"));
+                    categories.SelectedItem = privacy;
+                    settings.UpdateLayout();
+                    var offset = Math.Min(144, scroll.ScrollableHeight);
+                    scroll.ChangeView(null, offset, null, true);
+                    await WaitAboutAsync(() => Math.Abs(scroll.VerticalOffset - offset) <= 1, "scroll privacy settings");
                     search.Text = "版权";
                     await WaitAboutAsync(() => about.Visibility == Visibility.Visible, "search across categories");
                     await Capture("settings-search");
                     search.Text = string.Empty;
-                    await WaitAboutAsync(() => about.Visibility == Visibility.Collapsed && categories.SelectedItem == categories.Items[1], "restore category after search");
+                    await WaitAboutAsync(() => about.Visibility == Visibility.Collapsed && categories.SelectedItem == privacy &&
+                        Math.Abs(scroll.VerticalOffset - offset) <= 1, "restore category and scroll offset after search");
+                    SmokeTest.Report($"settings: cross-category search returned to privacy offset={offset:F0}");
                 }
             }
             string file = Path.Combine(Path.GetDirectoryName(SmokeTest.OutputPath!)!, "synthetic-audit-image.png");
@@ -153,6 +187,22 @@ namespace StealthWorkspace
             NavigateToPlayer(image);
             await WaitAboutAsync(() => NavFrame.Content is PlayerPage { IsImageReady: true }, "sample image");
             await Capture("player-image");
+            LockWorkspace();
+            using var other = await vault.VerifyPasswordAsync("Fixture-VisualOther#456");
+            if (!vault.ApplyUnlock(other) || !vault.IsDecoyMode) throw new InvalidOperationException("Expected decoy session.");
+            OnUnlocked();
+            NavigateToPage(typeof(SettingsPage), null, null, force: true);
+            await WaitAboutAsync(() => NavFrame.Content is SettingsPage { IsLoaded: true }, "decoy preferences");
+            var decoy = (SettingsPage)NavFrame.Content;
+            foreach (string term in new[] { "诱饵", "重置保险箱", "备份", "云同步" })
+            {
+                ((TextBox)decoy.FindName("SettingsSearch")).Text = term;
+                if (((TextBlock)decoy.FindName("SettingsMatches")).Text != "找到 0 项设置" ||
+                    new[] { "VaultSecuritySection", "ResetSection", "BackupSection", "CloudSyncSection" }
+                        .Any(key => ((FrameworkElement)decoy.FindName(key)).Visibility != Visibility.Collapsed))
+                    throw new InvalidOperationException("Primary-space setting surfaced in the decoy session.");
+            }
+            SmokeTest.Report("settings: primary-space actions excluded from decoy search");
             LockWorkspace();
             SmokeTest.Report("visual audit complete");
         }

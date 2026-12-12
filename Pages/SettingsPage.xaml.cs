@@ -24,7 +24,7 @@ public sealed partial class SettingsPage : Page
     {
         InitializeComponent();
         SettingsAboutVersion.Text = AboutInfo.VersionSummary;
-        SettingsSearch.RegisterPropertyChangedCallback(TextBox.TextProperty, (_, _) => ApplySettingsFilter());
+        SettingsSearch.RegisterPropertyChangedCallback(TextBox.TextProperty, (_, _) => SearchChanged());
         var find = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.F, Modifiers = Windows.System.VirtualKeyModifiers.Control };
         find.Invoked += (_, e) =>
         {
@@ -49,7 +49,7 @@ public sealed partial class SettingsPage : Page
         _isLoaded = false;
         SettingsAboutVersion.Text = AboutInfo.VersionSummary;
         _pageSession = SettingsService.Instance.ActiveBookmarkSession;
-        RuntimeArchitectureText.Text = $"运行架构：{System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture} · .NET {Environment.Version.Major}";
+        RuntimeRow.Title = $"运行架构 · {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture} · .NET {Environment.Version.Major}";
         var cfg = SettingsService.Instance.Data;
 
         // Display protection: reflect the *actual* Win32 state, not just user intent.
@@ -79,6 +79,9 @@ public sealed partial class SettingsPage : Page
         DownloadSiteToggle.IsOn = cfg.RememberDownloadSite;
 
         BossKeyToggle.IsOn = BossKeyService.Instance.IsBossKeyEnabled;
+        BossKeyRow.Warning = !BossKeyToggle.IsOn && cfg.BossKeyEnabled
+            ? "Ctrl + Alt + B 注册失败，可能已被其他程序占用。"
+            : "";
         BossKeyActionCombo.SelectedIndex = cfg.BossKeyAction == 2 ? 1 : 0;
         BossKeyMuteToggle.IsOn = cfg.MuteOnBossKey;
 
@@ -94,27 +97,24 @@ public sealed partial class SettingsPage : Page
         AutoFlushDnsToggle.IsOn = cfg.AutoFlushDnsOnExit;
 
         CamouflageCombo.SelectedIndex = Math.Clamp(cfg.CamouflageIndex, 0, 3);
-        ThemeCombo.SelectedIndex = cfg.AppTheme switch
+        var theme = cfg.AppTheme switch
         {
-            "Dark" => 1,
-            "Light" => 2,
-            _ => 0
+            "Dark" => DarkThemeOption,
+            "Light" => LightThemeOption,
+            _ => SystemThemeOption
         };
+        theme.IsChecked = true;
 
-        RefreshVaultSecuritySection();
         LoadWebEnhancementSettings();
         SubscribeUpdateEvents();
         SubscribeCloudSyncEvents();
         RefreshAppUpdateUi();
+        SettingsSearch.Text = string.Empty;
 
         if (_pendingNotification is { } pending && ReferenceEquals(pending.Session, _pageSession))
         {
             _pendingNotification = null;
             ShowInfoCore(pending.Message, pending.Severity);
-        }
-        else if (!BossKeyService.Instance.IsBossKeyEnabled && cfg.BossKeyEnabled)
-        {
-            ShowInfoCore("全局老板键 Ctrl+Alt+B 未能注册，可能已被其他程序占用。", InfoBarSeverity.Warning);
         }
 
         _isLoaded = true;
@@ -129,14 +129,12 @@ public sealed partial class SettingsPage : Page
         // In the decoy space the password management UI is hidden: showing "诱饵已设置"
         // would immediately reveal the decoy to anyone who coerced the password.
         bool decoyMode = VaultService.Instance.IsDecoyMode;
-        BackupSection.Visibility = decoyMode ? Visibility.Collapsed : Visibility.Visible;
-        VaultSecuritySection.Visibility = decoyMode ? Visibility.Collapsed : Visibility.Visible;
         if (!decoyMode)
         {
             bool hasDecoy = VaultService.Instance.HasDecoyVault;
             VaultSecurityStatusText.Text = hasDecoy
-                ? "主密码已启用 · 诱饵密码已设置 · 媒体采用 AES-256-GCM 分块加密"
-                : "主密码已启用 · 尚未设置诱饵密码 · 媒体采用 AES-256-GCM 分块加密";
+                ? "已启用主密码和诱饵密码"
+                : "已启用主密码，尚未设置诱饵密码";
             DecoyPwdBtn.Content = hasDecoy ? "修改诱饵密码" : "设置诱饵密码";
             ClearDecoyBtn.IsEnabled = hasDecoy;
         }
@@ -244,11 +242,12 @@ public sealed partial class SettingsPage : Page
             _isLoaded = false;
             BossKeyToggle.IsOn = false;
             _isLoaded = true;
-            ShowInfo(BossKeyService.Instance.LastBossKeyError, InfoBarSeverity.Error);
+            BossKeyRow.Warning = BossKeyService.Instance.LastBossKeyError;
             MainWindow.Current?.RefreshWorkspaceStatus();
             return;
         }
 
+        BossKeyRow.Warning = "";
         SettingsService.Instance.Data.BossKeyEnabled = requested;
         SavePreferences();
         MainWindow.Current?.RefreshWorkspaceStatus();
@@ -313,23 +312,13 @@ public sealed partial class SettingsPage : Page
         MainWindow.Current.UpdateTitle(MainWindow.GetCamouflageTitle(CamouflageCombo.SelectedIndex));
     }
 
-    private void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void ThemeOption_Checked(object sender, RoutedEventArgs e)
     {
         if (!_isLoaded || MainWindow.Current == null) return;
 
-        var theme = ThemeCombo.SelectedIndex switch
-        {
-            1 => ElementTheme.Dark,
-            2 => ElementTheme.Light,
-            _ => ElementTheme.Default
-        };
-
-        SettingsService.Instance.Data.AppTheme = ThemeCombo.SelectedIndex switch
-        {
-            1 => "Dark",
-            2 => "Light",
-            _ => "Default"
-        };
+        var theme = ReferenceEquals(sender, DarkThemeOption) ? ElementTheme.Dark :
+            ReferenceEquals(sender, LightThemeOption) ? ElementTheme.Light : ElementTheme.Default;
+        SettingsService.Instance.Data.AppTheme = theme.ToString();
         SavePreferences();
 
         if (MainWindow.Current.Content is FrameworkElement fe)

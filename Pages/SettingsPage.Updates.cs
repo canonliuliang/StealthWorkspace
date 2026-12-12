@@ -59,7 +59,7 @@ public sealed partial class SettingsPage
 
         UpdateStatusText.Text = !string.IsNullOrWhiteSpace(svc.StatusMessage)
             ? svc.StatusMessage
-            : $"当前版本 {AppInfo.DisplayVersion}（{AppUpdateService.ResolveCurrentRuntimeIdentifier()}）。点一下下方按钮即可自动检查、下载校验并重启完成升级，保留全部加密数据。";
+            : "检查后会自动下载并校验可用更新。重启安装时保留本机保险箱和设置。";
 
         UpdateNotesPanel.Children.Clear();
         if (state is AppUpdateState.UpdateAvailable or AppUpdateState.Downloading or AppUpdateState.ReadyToRestart &&

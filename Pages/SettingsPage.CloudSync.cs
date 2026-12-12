@@ -56,7 +56,7 @@ public sealed partial class SettingsPage
         if (!signedIn)
         {
             CloudSyncBadgeText.Text = "未登录";
-            CloudSyncStatusText.Text = "登录邮箱即可在多台电脑间自动双向同步收藏夹、网站组与加密保险库。直接复用主密码本机端到端加密，无需第二套口令。";
+            CloudSyncStatusText.Text = "登录后，在多台电脑间同步收藏夹、网站组与加密保险库。数据在本机用主密码加密。";
             CloudSyncMetricsStrip.Visibility = Visibility.Collapsed;
         }
         else if (revoked)
