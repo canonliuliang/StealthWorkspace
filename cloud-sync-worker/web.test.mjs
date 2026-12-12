@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fixture } from "./fixture.mjs";
 
@@ -92,6 +93,22 @@ test("browser navigation and desktop probes share the health URL without caching
     }
     assert.equal(await (await get(path,{},"HEAD")).text(),"");
   }
+});
+
+test("account page and favicon use the desktop Stealth aperture in light and dark themes",async t=>{
+  const f=setup(t);
+  const source=readFileSync(new URL("../Assets/AppIcon.svg",import.meta.url),"utf8");
+  const geometry=Array.from(source.matchAll(/<path d="([^"]+)"/g), match=>match[1]).join(" ");
+  assert.ok(geometry.length>50);
+  const page=await (await f.api("/","GET")).text();
+  const icon=await (await f.api("/account/brand.svg","GET")).text();
+  assert.ok(icon.includes(geometry));
+  assert.ok(page.includes(icon));
+  assert.equal(page.split(geometry).length-1,2);
+  for(const color of ["#152622","#91e5cd"]) assert.ok(icon.toLowerCase().includes(color));
+  const css=await (await f.api("/account/app.css","GET")).text();
+  assert.match(css,/prefers-color-scheme:dark/);
+  assert.match(css,/prefers-reduced-motion:reduce/);
 });
 
 test("only same-origin JSON requests reach the browser API, and guest responses have no account metadata",async t=>{

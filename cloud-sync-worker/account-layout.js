@@ -29,14 +29,14 @@ function icon(name) {
   return '<svg class="icon" aria-hidden="true"><use href="#i-'+name+'"></use></svg>';
 }
 
-export const mark = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 40" fill="none" aria-hidden="true">
-  <defs><linearGradient id="mark" x2=".6" y2="1"><stop stop-color="#20cbc2"/><stop offset="1" stop-color="#047a6b"/></linearGradient></defs>
-  <path d="M17 1Q18 .6 19 1L33 6q2 .8 2 3v9q0 13-17 21Q1 31 1 18V9q0-2.2 2-3Z" fill="url(#mark)"/>
-  <path d="m18 1 15 5q2 .8 2 3v9q0 13-17 21Z" fill="#00524d" opacity=".26"/>
-  <path d="m10 19 5.7 5.6L26 14" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+// The aperture and plate geometry match Assets/AppIcon.svg and WorkspaceBrandTemplate.
+const aperture = '<path d="M320 224H704Q752 224 752 272V368H416V480H272V272Q272 224 320 224Z M704 800H320Q272 800 272 752V656H608V544H752V752Q752 800 704 800Z"/>';
+export const mark = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" aria-hidden="true">
+  <rect class="plate" x="64" y="64" width="896" height="896" rx="208" fill="#152622"/>
+  <g class="aperture" fill="#91E5CD">${aperture}</g>
 </svg>`;
 
-// The two families of curves share a horizon with the glass shield.
+// The two families of curves share a horizon with the floating mark.
 function waveLayer() {
   let paths="";
   for(let i=0;i<18;i++) {
@@ -45,53 +45,55 @@ function waveLayer() {
   return '<svg class="waves" aria-hidden="true" viewBox="0 0 800 350" fill="none" preserveAspectRatio="none"><defs><linearGradient id="wave"><stop stop-color="#44c9b5" stop-opacity=".1"/><stop offset=".21" stop-color="#51bdae"/><stop offset=".53" stop-color="#5fccce" stop-opacity=".2"/><stop offset=".79" stop-color="#68a3e1"/><stop offset="1" stop-color="#91b5ff" stop-opacity=".1"/></linearGradient></defs><g stroke="url(#wave)" stroke-width=".85">'+paths+'</g></svg>';
 }
 
-const shield=`<svg class="shield-art" viewBox="0 0 360 258" fill="none" aria-hidden="true">
+// Frosted glass layers behind the same two strokes as the app icon.
+const artwork = `<svg class="brand-art" viewBox="0 0 360 258" fill="none" aria-hidden="true">
  <defs>
-  <linearGradient id="rim" x1="0" y1="0" x2=".93" y2="1">
-    <stop stop-color="#faffff"/><stop offset=".28" stop-color="#a6f1e3"/><stop offset=".61" stop-color="#01af9a"/><stop offset=".84" stop-color="#006c6b"/><stop offset="1" stop-color="#46d0cc"/>
+  <linearGradient id="edge" x1=".14" y1=".07" x2=".9" y2="1">
+    <stop stop-color="#fff"/><stop offset=".26" stop-color="#d5fff6"/><stop offset=".58" stop-color="#76cabb"/><stop offset="1" stop-color="#0a4d49"/>
   </linearGradient>
-  <linearGradient id="face" x1=".13" y1=".03" x2=".88" y2=".97">
-    <stop stop-color="#78e4cf"/><stop offset=".34" stop-color="#19b9a5"/><stop offset=".68" stop-color="#008a7e"/><stop offset="1" stop-color="#005e60"/>
+  <linearGradient id="graphite" x1=".14" y1="0" x2=".82" y2=".96">
+    <stop stop-color="#47756a"/><stop offset=".28" stop-color="#214c43"/><stop offset=".68" stop-color="#132e2a"/><stop offset="1" stop-color="#102724"/>
   </linearGradient>
-  <linearGradient id="fold" x1=".83" y1="0" x2=".12" y2="1">
-    <stop stop-color="#6ddbd5"/><stop offset=".32" stop-color="#16b7ad"/><stop offset=".85" stop-color="#025955"/>
+  <linearGradient id="jade" x1=".1" y1="0" x2=".7" y2="1">
+    <stop stop-color="#ebfff9"/><stop offset=".32" stop-color="#a3f6d9"/><stop offset=".77" stop-color="#80e6c6"/><stop offset="1" stop-color="#63cdb5"/>
   </linearGradient>
-  <linearGradient id="sheen" x2=".28" y2="1">
-    <stop stop-color="#fff" stop-opacity=".7"/><stop offset=".34" stop-color="#fff" stop-opacity=".16"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+  <linearGradient id="glass" x1=".1" x2=".91" y2="1">
+    <stop stop-color="#fff" stop-opacity=".65"/><stop offset=".36" stop-color="#a5f2de" stop-opacity=".68"/><stop offset="1" stop-color="#4fc9ba" stop-opacity=".36"/>
   </linearGradient>
-  <linearGradient id="edge" x1=".13" y1=".12" x2=".91" y2=".93">
-    <stop stop-color="white"/><stop offset=".47" stop-color="#befffe"/><stop offset="1" stop-color="#00877c"/>
+  <linearGradient id="ice" x1="1" y1="0" x2=".13" y2="1">
+    <stop stop-color="#f2faff" stop-opacity=".84"/><stop offset=".25" stop-color="#b1d4fc" stop-opacity=".62"/><stop offset=".8" stop-color="#64c3dc" stop-opacity=".55"/><stop offset="1" stop-color="#cff9ff" stop-opacity=".31"/>
   </linearGradient>
-  <linearGradient id="back" x1=".1" x2=".9" y2="1">
-    <stop stop-color="#a0eae1" stop-opacity=".36"/><stop offset=".5" stop-color="#faffff" stop-opacity=".52"/><stop offset="1" stop-color="#65b1dc" stop-opacity=".34"/>
+  <linearGradient id="gloss" x2=".35" y2="1">
+    <stop stop-color="#e6fff7" stop-opacity=".56"/><stop offset=".61" stop-color="#d8fff5" stop-opacity=".08"/><stop offset="1" stop-color="#cefff1" stop-opacity=".02"/>
   </linearGradient>
-  <radialGradient id="foot"><stop stop-color="#078e86" stop-opacity=".32"/><stop offset="1" stop-color="#048a82" stop-opacity="0"/></radialGradient>
-  <path id="outline" d="M173 35Q180 32 187 35L242 55Q250 58 250 67V112C250 154 222 183 185 202Q180 204.6 175 202C138 183 110 154 110 112V67Q110 58 118 55Z"/>
-  <path id="tick" d="m150 115 21 21 40-44"/>
+  <radialGradient id="foot"><stop stop-color="#097e73" stop-opacity=".32"/><stop offset="1" stop-color="#0d8b7f" stop-opacity="0"/></radialGradient>
+  <rect id="tile" x="105" y="39" width="150" height="150" rx="35"/>
+  <g id="cut" transform="translate(94.286 28.286) scale(.16741)">${aperture}</g>
   <path id="glint" d="M0-10Q1-1 9 0Q1 1 0 10Q-1 1-9 0Q-1-1 0-10"/>
  </defs>
- <ellipse cx="180" cy="222" rx="97" ry="14" fill="url(#foot)"/>
- <ellipse cx="180" cy="222" rx="116" ry="18" stroke="#49bcb5" stroke-opacity=".2"/>
- <ellipse cx="180" cy="222" rx="90" ry="12.5" stroke="#f1ffff" stroke-opacity=".8"/>
- <g class="float">
-  <use href="#outline" transform="translate(-18 1) rotate(-13 180 116)" stroke="#9dede1" stroke-width="2" fill="url(#back)"/>
-  <use href="#outline" transform="translate(25 -1) rotate(13 180 116)" stroke="#c9e8ff" stroke-width="2.4" fill="url(#back)"/>
-  <use href="#outline" transform="translate(2 5)" fill="#006760" opacity=".67"/>
-  <use href="#outline" fill="url(#rim)" stroke="url(#edge)" stroke-width="2"/>
-  <use href="#outline" transform="translate(180 116) scale(.91) translate(-180 -116)" fill="url(#face)" stroke="url(#edge)" stroke-width="1.5"/>
-  <path d="M180 41Q183 41 187 43L237 61Q243 63 243 71V113C243 150 217 178 180 194Z" fill="url(#fold)"/>
-  <path d="M180 41V194" stroke="#a8fff4" opacity=".2"/>
-  <path d="M118 124Q167 84 242 78V67Q242 64 236 61L186 43Q180 40 174 43L124 61Q117 64 117 70V112Z" fill="url(#sheen)"/>
-  <g class="check-art" stroke-linecap="round" stroke-linejoin="round">
-   <use href="#tick" transform="translate(.5 4)" stroke="#015c57" stroke-opacity=".45" stroke-width="15"/>
-   <use href="#tick" transform="translate(.5 2)" stroke="#a7ede1" stroke-width="14"/>
-   <use href="#tick" stroke="white" stroke-width="14"/>
-  </g>
+ <ellipse cx="180" cy="222" rx="96" ry="15" fill="url(#foot)"/>
+ <g transform="translate(-24 1) rotate(-18 180 114)">
+   <use href="#tile" fill="url(#glass)" stroke="#67d1bc" stroke-opacity=".63" stroke-width="2.6"/>
+   <use href="#tile" stroke="#e4fff6" stroke-width="1.6" transform="translate(1 -1.5)"/>
  </g>
- <use href="#glint" transform="translate(273 47) scale(1.25)" fill="#72cacf"/>
- <use href="#glint" transform="translate(77 146) scale(.87)" fill="#5ecbb8"/>
- <use href="#glint" transform="translate(288 157) scale(.57)" fill="#9ebde0"/>
- <circle cx="84" cy="68" r="3" fill="#6dd6be"/><circle cx="269" cy="187" r="2.4" fill="#2faca3" opacity=".6"/>
+ <g transform="translate(28 -2) rotate(16 180 114)">
+   <use href="#tile" fill="url(#ice)" stroke="#9cc7ed" stroke-width="2.8" stroke-opacity=".75"/>
+   <use href="#tile" stroke="#f6ffff" stroke-width="1.6" transform="translate(-1 -2)"/>
+ </g>
+ <g transform="rotate(-6 180 114)">
+   <use href="#tile" fill="#16584b" transform="translate(2 9)" opacity=".27"/>
+   <use href="#tile" fill="#0b403c" transform="translate(1.8 6)"/>
+   <use href="#tile" fill="#20645a" transform="translate(1 3.6)"/>
+   <use href="#tile" fill="url(#graphite)" stroke="url(#edge)" stroke-width="2.2"/>
+   <path d="M107 134V74Q107 41 141 41H219Q253 41 253 74V82C197 86 136 105 107 134Z" fill="url(#gloss)"/>
+   <use href="#cut" fill="#091e1a" opacity=".46" transform="translate(0 4.5)"/>
+   <use href="#cut" fill="#389682" transform="translate(0 2.5)"/>
+   <use href="#cut" fill="url(#jade)" stroke="#cbfff1" stroke-width="4"/>
+ </g>
+ <use href="#glint" transform="translate(282 47) scale(1.15)" fill="#5bc8bf"/>
+ <use href="#glint" transform="translate(57 133) scale(.87)" fill="#48bc9f"/>
+ <use href="#glint" transform="translate(302 148) scale(.56)" fill="#8abbdc"/>
+ <circle cx="77" cy="61" r="3" fill="#6bd4b9"/><circle cx="271" cy="192" r="2.4" fill="#2faca3" opacity=".63"/>
 </svg>`;
 
 const cloud=`<svg class="cloud-art" viewBox="0 0 180 142" fill="none" aria-hidden="true">
@@ -137,7 +139,7 @@ ${sprite}
 <main>
   <div id="connecting" role="status">正在连接账号服务…</div>
   <section id="welcome" class="welcome" aria-labelledby="heading">
-    <div class="art">${waveLayer()}${shield}</div>
+    <div class="art">${waveLayer()}${artwork}</div>
     <div class="panel">
       <h1 id="heading" tabindex="-1">登录 Stealth</h1>
       <p id="intro" class="intro">查看云端同步状态，管理已登录的设备</p>

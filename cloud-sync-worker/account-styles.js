@@ -2,7 +2,7 @@
 export const styles = String.raw`
 :root {
   color-scheme:light dark;
-  --bg:#f6fafc; --ink:#102a34; --muted:#546b76; --faint:#607780;
+  --bg:#f6fafc; --ink:#142c29; --muted:#546b76; --faint:#607780;
   --surface:#fff; --glass:rgba(255,255,255,.84); --stroke:#dce8eb;
   --line:rgba(37,80,98,.11); --soft:#eff5f7; --green:#006e61; --tint:#def6ef;
   --accent:#008673; --error:#b7323c; --shadow:0 8px 34px #2a586308, 0 2px 5px #2a586304;
@@ -34,7 +34,7 @@ h2 { font-size:18px; line-height:1.4; font-weight:650; letter-spacing:-.015em }
 .sprite { position:absolute; pointer-events:none }
 .top { display:flex; align-items:center; justify-content:space-between; width:min(100% - 44px,1120px); margin:0 auto; padding:17px 0; position:relative; z-index:1 }
 .brand { display:flex; align-items:center; gap:8px; font-weight:700; font-size:22px; letter-spacing:-.04em }
-.brand svg { width:27px; height:30px }
+.brand svg { width:34px; height:34px }
 .status { font-size:13px; font-weight:500; color:var(--muted); background:var(--glass); border:1px solid var(--line); padding:0 13px; min-height:34px; border-radius:20px }
 .dot { border-radius:50%; width:7px; height:7px; background:var(--muted); margin-right:2px }
 [data-state=online] .dot { background:#00a17d; box-shadow:0 0 0 3px #05b7881a }
@@ -49,7 +49,7 @@ main { width:100%; margin:auto 0; overflow-x:clip }
 .art { position:relative; height:clamp(146px,26svh,252px); max-height:65vw; margin-bottom:8px; isolation:isolate; pointer-events:none }
 .art::before { content:""; position:absolute; inset:-16% -26%; background:radial-gradient(ellipse closest-side,var(--glow),transparent); z-index:-1 }
 .waves { position:absolute; z-index:-1; width:max(160%,100vw); height:126%; top:-6%; left:50%; transform:translateX(-50%); opacity:.45 }
-.shield-art { display:block; width:100%; height:100%; overflow:visible }
+.brand-art { display:block; width:100%; height:100%; overflow:visible }
 .panel { text-align:center; position:relative }
 .intro { color:var(--muted); font-size:15px; margin-top:10px; text-wrap:balance; overflow-wrap:anywhere }
 .panel form { margin-top:32px; text-align:left }
@@ -62,7 +62,7 @@ label { display:block; font-size:14px; font-weight:600; margin-bottom:9px }
 input { display:block; min-width:0; flex:1; width:100%; height:100%; font-size:16px; color:var(--ink); caret-color:var(--accent) }
 input::placeholder { color:var(--faint); opacity:.83 }
 .primary,.secondary { width:100%; min-height:52px; border-radius:15px; font-weight:600; padding:12px 14px }
-.primary { color:white; background:linear-gradient(108deg,#038b78,#00796e 66%,#00736b); box-shadow:0 7px 17px #00776223,inset 0 1px 0 #ffffff20; gap:11px }
+.primary { color:white; background:linear-gradient(108deg,#087c69,#076b5e 66%,#086457); box-shadow:0 7px 17px #00776223,inset 0 1px 0 #ffffff20; gap:11px }
 .primary.danger { background:#b5323f; box-shadow:none }
 .secondary { background:var(--soft); color:var(--ink) }
 .primary .icon { width:19px; stroke-width:2 }
@@ -178,7 +178,7 @@ dialog[open]::backdrop { animation:fade .18s ease-out }
   .welcome { display:grid; grid-template-columns:minmax(0,1fr) minmax(380px,44%); gap:4%; align-items:center; width:min(100% - 96px,1020px); padding:28px 0 }
   .art { height:auto; margin:0 }
   .waves { width:185%; opacity:.55 }
-  .shield-art { width:108%; margin-left:-4%; height:auto }
+  .brand-art { width:108%; margin-left:-4%; height:auto }
   .panel { padding:clamp(30px,4vw,48px) clamp(30px,3.6vw,42px); border-radius:30px; border:1px solid var(--surface);
     background:var(--glass); box-shadow:0 25px 80px -24px #1a505626,0 3px 10px #13383305; backdrop-filter:blur(24px); text-align:left }
   .intro { text-wrap:pretty }
@@ -220,9 +220,11 @@ dialog[open]::backdrop { animation:fade .18s ease-out }
     --line:#aacbcc22; --stroke:#35505a; --green:#69e3cb; --tint:#113e3a; --error:#ff9e9e; --accent:#36cdb7;
     --mist:#0a6e675c; --sky:#22487f55; --glow:#0c30344a; --shadow:0 5px 28px #00151730 }
   .waves { opacity:.3 }
+  .brand .plate { fill:#91e5cd }
+  .brand .aperture { fill:#152622 }
   .panel { border-color:var(--line) }
   .field { background:#11242b }
-  .shield-art { filter:drop-shadow(0 15px 30px #06b9b436) }
+  .brand-art { filter:drop-shadow(0 15px 30px #06b9b436) }
   .status { border-color:var(--stroke) }
   .dot { background:#90a6aa }
   [data-state=online] .dot { background:#37d5a4 }
@@ -233,6 +235,6 @@ dialog[open]::backdrop { animation:fade .18s ease-out }
 @media (forced-colors:active) {
   button,.field,.digits span { border:1px solid ButtonText }
   .digits:focus-within span.active,.field:focus-within { outline:2px solid Highlight }
-  .shield-art,.cloud-art,.brand svg { forced-color-adjust:none }
+  .brand-art,.cloud-art,.brand svg { forced-color-adjust:none }
 }
 `;
