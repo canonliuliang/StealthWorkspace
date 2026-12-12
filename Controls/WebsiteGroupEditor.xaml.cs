@@ -21,7 +21,7 @@ public sealed partial class WebsiteGroupEditor : UserControl
     internal bool CanSave => GroupTitle.Length > 0 && !_nameTaken(GroupTitle) && _sites.Count > 0 &&
         _sites.All(site => site.NormalizedUrl != null);
     internal BookmarkItem[] Snapshot() => _sites.Select(s => new BookmarkItem {
-        Title = s.Title, Url = s.NormalizedUrl!, CreatedAt = s.CreatedAt }).ToArray();
+        SyncId = s.SyncId, Title = s.Title, Url = s.NormalizedUrl!, CreatedAt = s.CreatedAt }).ToArray();
 
     public WebsiteGroupEditor() { InitializeComponent(); Sites.ItemsSource = _sites; }
 
@@ -30,7 +30,7 @@ public sealed partial class WebsiteGroupEditor : UserControl
     {
         _open = open; _icon = icon; _nameTaken = nameTaken;
         GroupName.Text = name;
-        foreach (var member in members) _sites.Add(new WebsiteDraft(member, icon(member.Url)));
+        foreach (var member in members) _sites.Add(new WebsiteDraft(member, icon(member.Url)) { SyncId = member.StableId });
         if (_sites.Count == 0) _sites.Add(new WebsiteDraft(new(), null));
         Sites.SelectedIndex = 0;
         IncludeOpen.Visibility = open.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -228,6 +228,7 @@ public sealed record BookmarkGroupChoice(BookmarkItem Item, string Title, string
 public sealed class WebsiteDraft : INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
+    internal string? SyncId { get; init; }
     public DateTime CreatedAt { get; }
     public string Title { get; private set; }
     public string Address { get; private set; }

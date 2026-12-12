@@ -13,6 +13,15 @@ namespace StealthWorkspace.Services;
 
 public class BookmarkItem
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SyncId { get; init; }
+
+    // Older copies have no identifier. Derive the same id on every device until the
+    // first edit persists it. URL paths and query strings are case-sensitive.
+    internal string StableId => Guid.TryParseExact(SyncId,"N",out var id) && id != Guid.Empty
+        ? id.ToString("N") : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            FolderId + "\n" + Url + "\n" + Position?.ToString(System.Globalization.CultureInfo.InvariantCulture))))[..32].ToLowerInvariant();
+
     [System.Text.Json.Serialization.JsonIgnore]
     public string DisplayHost => Uri.TryCreate(Url, UriKind.Absolute, out var uri) ? uri.IdnHost : string.Empty;
     public string FolderId { get; init; } = "";
@@ -228,7 +237,7 @@ public partial class SettingsService
     public event Action? SettingsChanged;
 
     public SettingsService() : this(AppPaths.EnsureDataRoot(),
-        AppPaths.HasDataRootOverride ? null : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "StealthVault_Store", "settings.json"), VaultService.Instance)
+        AppPaths.HasDataRootOverride || AppPaths.IsSecondary ? null : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "StealthVault_Store", "settings.json"), VaultService.Instance)
     {
     }
 
@@ -649,11 +658,11 @@ public partial class SettingsService
         }
     }
 
-    private static BookmarkItem NewBookmark(string? title, Uri uri, DateTime created, string folderId = "", int? position = null)
+    private static BookmarkItem NewBookmark(string? title, Uri uri, DateTime created, string folderId = "", int? position = null, string? syncId = null)
     {
         string name = string.IsNullOrWhiteSpace(title) ? uri.Host : title.Trim();
         if (name.Length > 200) name = name[..(char.IsHighSurrogate(name[199]) ? 199 : 200)];
-        return new BookmarkItem { Title = name, Url = uri.AbsoluteUri, CreatedAt = created, FolderId = folderId, Position = position };
+        return new BookmarkItem { SyncId = syncId ?? Guid.NewGuid().ToString("N"), Title = name, Url = uri.AbsoluteUri, CreatedAt = created, FolderId = folderId, Position = position };
     }
 
     public bool AddBookmark(string title, string url) => AddBookmark(title, url, _bookmarkSession);
@@ -709,7 +718,7 @@ public partial class SettingsService
             if (item == null) return false;
             if (item.Title == title) return true;
             if (title.Length > 200) title = title[..(char.IsHighSurrogate(title[199]) ? 199 : 200)];
-            var replacement = new BookmarkItem { Title = title, Url = item.Url, CreatedAt = item.CreatedAt, FolderId = item.FolderId, Position = item.Position };
+            var replacement = new BookmarkItem { SyncId = item.StableId, Title = title, Url = item.Url, CreatedAt = item.CreatedAt, FolderId = item.FolderId, Position = item.Position };
             return SaveBookmarks(session, bookmarks.Replace(item, replacement), index => index[key] = new(replacement, match.Multiple));
         }
     }

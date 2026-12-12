@@ -245,6 +245,13 @@ public sealed partial class MainWindow : Window
         // It never accepts or prompts for the real user's vault password.
         try
         {
+            if (Environment.GetCommandLineArgs().Contains("--account-welcome") && AppPaths.HasDataRootOverride &&
+                !VaultService.Instance.HasVault && SmokeTest.InteractiveFixture)
+            {
+                BossKeyService.Instance.SetDisplayAffinityProtection(false);
+                SmokeTest.Report("interactive fixture ready, pid=" + Environment.ProcessId);
+                return;
+            }
             if (VaultService.Instance.HasVault)
                 VaultService.Instance.ApplyUnlock(await VaultService.Instance.VerifyPasswordAsync("Fixture-SmokeTest#123"));
             else await VaultService.Instance.InitializeVaultAsync("Fixture-SmokeTest#123");
@@ -1266,13 +1273,13 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    public void OnUnlocked()
+    public void OnUnlocked(bool showAccount = false)
     {
         if (_shutdownStarted || _windowClosed) return;
         if (!DispatcherQueue.HasThreadAccess)
         {
             long generation = Volatile.Read(ref _lockGeneration);
-            DispatcherQueue.TryEnqueue(() => { if (generation == Volatile.Read(ref _lockGeneration)) OnUnlocked(); });
+            DispatcherQueue.TryEnqueue(() => { if (generation == Volatile.Read(ref _lockGeneration)) OnUnlocked(showAccount); });
             return;
         }
 
@@ -1295,6 +1302,8 @@ public sealed partial class MainWindow : Window
         if (!BrowserDownloadPath.IsCurrentWorkspace(_workspaceSession)) return;
         PrepareWorkspaceChrome();
         var navigation = _navigation!;
+        foreach (var item in navigation.FooterMenuItems.OfType<NavigationViewItem>())
+            if (item.Tag is "account") item.Visibility = VaultService.Instance.IsDecoyMode ? Visibility.Collapsed : Visibility.Visible;
         if (!ReferenceEquals(navigation.Content, NavFrame))
         {
             WorkspaceContent.Children.Remove(NavFrame);
@@ -1313,9 +1322,12 @@ public sealed partial class MainWindow : Window
         AutomationProperties.SetItemStatus(QuickLockButton, "unlocked");
         RefreshWorkspaceStatus();
 
-        string startPage = SettingsService.Instance.Data.DefaultStartPage;
+        string startPage = showAccount && !VaultService.Instance.IsDecoyMode ? "account" : SettingsService.Instance.Data.DefaultStartPage;
         switch (startPage)
         {
+            case "account" when !VaultService.Instance.IsDecoyMode:
+                NavigateToAccount();
+                break;
             case "browser":
                 NavigateToPage(typeof(BrowserPage), null, "browser", force: true);
                 break;
@@ -1375,6 +1387,7 @@ public sealed partial class MainWindow : Window
         navigation.MenuItems.Add(Item("播放器", "player", "\uE768"));
         _cleanerItem = Item("痕迹清理", "cleaner", "\uE74D");
         navigation.MenuItems.Add(_cleanerItem);
+        navigation.FooterMenuItems.Add(Item("账号", "account", "\uE77B"));
         navigation.SelectionChanged += NavView_SelectionChanged;
         Grid.SetRow(navigation, 1);
         WorkspaceContent.Children.Add(navigation);
@@ -1390,7 +1403,7 @@ public sealed partial class MainWindow : Window
         _pageNavigationBlocked = blocked;
         if (_navigation != null)
         {
-            foreach (var item in _navigation.MenuItems.OfType<NavigationViewItem>()) item.IsEnabled = !blocked;
+            foreach (var item in _navigation.MenuItems.Concat(_navigation.FooterMenuItems).OfType<NavigationViewItem>()) item.IsEnabled = !blocked;
             if (_navigation.SettingsItem is NavigationViewItem settings) settings.IsEnabled = !blocked;
         }
     }
@@ -1408,7 +1421,7 @@ public sealed partial class MainWindow : Window
             }
             return;
         }
-        foreach (var menuItem in _navigation.MenuItems.OfType<NavigationViewItem>())
+        foreach (var menuItem in _navigation.MenuItems.Concat(_navigation.FooterMenuItems).OfType<NavigationViewItem>())
         {
             if (string.Equals(menuItem.Tag?.ToString(), tag, StringComparison.Ordinal))
             {
@@ -1423,8 +1436,13 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    internal void NavigateToAccount() => NavigateToPage(typeof(AccountPage), null, "account");
+    internal void NavigateToBackup() => NavigateToPage(typeof(SettingsPage), "backup", "settings");
+    internal void NavigateToPassword() => NavigateToPage(typeof(SettingsPage), "password", "settings");
+
     private void NavigateToPage(Type pageType, object? parameter, string? tag, bool force = false)
     {
+        if (pageType == typeof(AccountPage) && VaultService.Instance.IsDecoyMode) return;
         if (!CanAccessWorkspace || _pageNavigationBlocked) return;
 
         try
@@ -1509,6 +1527,9 @@ public sealed partial class MainWindow : Window
         {
             switch (item.Tag)
             {
+                case "account":
+                    NavigateToAccount();
+                    break;
                 case "vault":
                     NavigateToPage(typeof(VaultPage), null, null);
                     break;
@@ -1533,11 +1554,12 @@ public sealed partial class MainWindow : Window
     private static int NavigationPosition(Type? type) =>
         type == typeof(BrowserPage) ? 0 : type == typeof(BookmarksPage) ? 1 :
         type == typeof(VaultPage) ? 2 : type == typeof(PlayerPage) ? 3 :
-        type == typeof(CleanerPage) ? 4 : type == typeof(SettingsPage) ? 5 : -1;
+        type == typeof(CleanerPage) ? 4 : type == typeof(AccountPage) ? 5 : type == typeof(SettingsPage) ? 6 : -1;
 
     private void NavFrame_Navigating(object sender, NavigatingCancelEventArgs e)
     {
         if (e.SourcePageType != typeof(LockPage) && !CanAccessWorkspace) e.Cancel = true;
+        if (e.SourcePageType == typeof(AccountPage) && VaultService.Instance.IsDecoyMode) e.Cancel = true;
     }
 
     private void NavFrame_Navigated(object sender, NavigationEventArgs e)

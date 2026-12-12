@@ -107,7 +107,7 @@ public partial class SettingsService
             if ((folderId != "" && !library.Folders.Exists(f => f.Id == folderId)) || (existing != null && !library.Items.Contains(existing))) return false;
             if (library.Items.Any(b => b != existing && b.FolderId == folderId && BrowserAddress.SamePage(b.Url, url))) return false;
             var item = NewBookmark(title, address, existing?.CreatedAt ?? DateTime.Now, folderId,
-                existing?.FolderId == folderId ? existing.Position : null);
+                existing?.FolderId == folderId ? existing.Position : null, existing?.StableId);
             return SaveLibrary(session, library with { Items = existing == null ? library.Items.Insert(0, item) : library.Items.Replace(existing, item) });
         }
     }
@@ -175,6 +175,7 @@ public partial class SettingsService
                 }
                 items[idx] = new BookmarkItem
                 {
+                    SyncId = current.StableId,
                     Title = current.Title,
                     Url = current.Url,
                     CreatedAt = current.CreatedAt,

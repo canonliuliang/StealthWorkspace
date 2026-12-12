@@ -1,43 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import worker, { reserveAuthAttempt } from "./worker.js";
-
-function fixture() {
-  const sqlite = new DatabaseSync(":memory:");
-  sqlite.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
-  const db = {
-    prepare(sql) {
-      const stmt = sqlite.prepare(sql);
-      const wrap = args => ({
-        bind: (...values) => wrap(values),
-        run: () => ({ meta: { changes: stmt.run(...args).changes } }),
-        first: () => stmt.get(...args),
-        all: () => ({ results: stmt.all(...args) })
-      });
-      return wrap([]);
-    },
-    batch(statements) {
-      sqlite.exec("BEGIN");
-      try {
-        const results = statements.map(stmt => stmt.run());
-        sqlite.exec("COMMIT");
-        return results;
-      } catch (error) {
-        sqlite.exec("ROLLBACK");
-        throw error;
-      }
-    }
-  };
-  const env = { SYNC_DB: db, TOKEN_SECRET: crypto.randomUUID() };
-  async function api(path, method, payload, token, extraHeaders = {}) {
-    const headers = token ? { ...extraHeaders, authorization: "Bearer " + token } : extraHeaders;
-    const body = payload instanceof Uint8Array ? payload : JSON.stringify(payload);
-    return worker.fetch(new Request("https://fixture.invalid" + path, { method, body, headers }), env);
-  }
-  return { sqlite, db, env, api };
-}
+import { reserveAuthAttempt } from "./worker.js";
+import { fixture } from "./fixture.mjs";
 
 test("the final admission starts a durable cooldown and its expiry permits the next reservation", async t => {
   const { db, sqlite } = fixture();
@@ -51,12 +15,12 @@ test("the final admission starts a durable cooldown and its expiry permits the n
 });
 
 test("rotation keeps the current session and revokes the other device", async t => {
-  const { api, sqlite } = fixture();
+  const { api, seedLegacy, sqlite } = fixture();
   t.after(() => sqlite.close());
   const credentials = { email: "owner@example.invalid", kdfIterations: 600000,
     kdfSaltHex: "12".repeat(16), authHashHex: "34".repeat(32) };
-  const registration = await api("/v1/auth/register", "POST", { ...credentials, deviceId: "first" });
-  assert.equal(registration.status, 201);
+  const registration = await seedLegacy({ ...credentials, deviceId: "first" });
+  assert.equal(registration.status, 200);
   const first = (await registration.json()).accessToken;
   const login = await api("/v1/auth/login", "POST", { ...credentials, deviceId: "second" });
   assert.equal(login.status, 200);
@@ -75,9 +39,9 @@ test("oversize JSON receives a bounded client error before storage access", asyn
 });
 
 test("D1 object replacement commits the chunk set together", async t => {
-  const { api, sqlite } = fixture();
+  const { api, seedLegacy, sqlite } = fixture();
   t.after(() => sqlite.close());
-  const registration = await api("/v1/auth/register", "POST", { email: "archive@example.invalid",
+  const registration = await seedLegacy({ email: "archive@example.invalid",
     kdfSaltHex: "12".repeat(16), authHashHex: "34".repeat(32) });
   const token = (await registration.json()).accessToken;
   const path = "/v1/sync/catalog";
@@ -89,9 +53,9 @@ test("D1 object replacement commits the chunk set together", async t => {
 });
 
 test("D1 bounded staged writes and paged reads preserve the maximum supported object", async t => {
-  const { api, sqlite } = fixture();
+  const { api, seedLegacy, sqlite } = fixture();
   t.after(() => sqlite.close());
-  const registered = await api("/v1/auth/register", "POST", { email: "chunks@example.invalid",
+  const registered = await seedLegacy({ email: "chunks@example.invalid",
     kdfSaltHex: "12".repeat(16), authHashHex: "34".repeat(32) });
   const token = (await registered.json()).accessToken;
   const path = "/v1/sync/blobs/fixture.svault";
@@ -114,9 +78,9 @@ test("D1 bounded staged writes and paged reads preserve the maximum supported ob
 });
 
 test("R2 binding and deletion failures preserve the metadata until successful retry", async t => {
-  const { api, sqlite, env } = fixture();
+  const { api, seedLegacy, sqlite, env } = fixture();
   t.after(() => sqlite.close());
-  const registered = await api("/v1/auth/register", "POST", { email: "bucket@example.invalid",
+  const registered = await seedLegacy({ email: "bucket@example.invalid",
     kdfSaltHex: "12".repeat(16), authHashHex: "34".repeat(32) });
   const token = (await registered.json()).accessToken;
   const path = "/v1/sync/blobs/r2.svault";

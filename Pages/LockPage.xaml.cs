@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using StealthWorkspace.Controls;
 using StealthWorkspace.Services;
+using StealthWorkspace.Services.CloudSync;
 using Windows.System;
 
 namespace StealthWorkspace.Pages;
@@ -17,13 +18,15 @@ public sealed partial class LockPage : Page
     private DispatcherTimer? _busyFeedbackDelay;
     private CancellationTokenSource? _cooldownCts;
     private CancellationTokenSource? _restoreCts;
+    private CloudSyncConfig? _pendingAccount;
+    private bool _afterRestore;
 
     public LockPage()
     {
         InitializeComponent();
         BuildLabel.Text = "关于 Stealth · " + AppInfo.DisplayVersion;
         Loaded += LockPage_Loaded;
-        Unloaded += (_, _) => { _busyFeedbackDelay?.Stop(); _cooldownCts?.Cancel(); _restoreCts?.Cancel(); };
+        Unloaded += (_, _) => { _busyFeedbackDelay?.Stop(); _cooldownCts?.Cancel(); _restoreCts?.Cancel(); DiscardAccount(); };
     }
 
     internal void ClearSensitiveInputs()
@@ -35,6 +38,8 @@ public sealed partial class LockPage : Page
         }
         _cooldownCts?.Cancel();
         _restoreCts?.Cancel();
+        DiscardAccount();
+        _afterRestore = false;
         UnlockPasswordBox.Password = string.Empty;
         if (CorruptPanel != null) ResumeResetPassword.Password = string.Empty;
         if (SetupPanel != null)
@@ -42,6 +47,9 @@ public sealed partial class LockPage : Page
             SetupMasterPwd.Password = SetupConfirmPwd.Password = string.Empty;
             SetupDecoyPwd.Password = SetupDecoyConfirmPwd.Password = string.Empty;
             SetDecoyPassword.IsChecked = false;
+            CreationHint.Text = "";
+            CreationPanel.Visibility = Visibility.Collapsed;
+            WelcomePanel.Visibility = Visibility.Visible;
         }
         if (IsLoaded) CheckVaultState();
     }
@@ -57,6 +65,9 @@ public sealed partial class LockPage : Page
         var vault = VaultService.Instance;
         if (MsgInfoBar != null) MsgInfoBar.IsOpen = false;
 
+        var spaces = VaultSpaces.List();
+        ChangeSpaceButton.Visibility = spaces.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        WorkspaceLabel.Text = spaces.Count > 1 ? spaces.FirstOrDefault(space => space.IsCurrent)?.Title ?? "私人工作区" : "私人工作区";
         bool corrupted = vault.IsCorrupted;
         bool unlock = !corrupted && vault.HasVault;
         if (corrupted)
@@ -87,7 +98,7 @@ public sealed partial class LockPage : Page
             _ = CoolDownAsync(seconds);
             FocusField(LockAboutButton, reportLockReady: true);
         }
-        else FocusField(corrupted ? RetryButton : unlock ? UnlockPasswordBox : SetupMasterPwd, reportLockReady: true);
+        else FocusField(corrupted ? RetryButton : unlock ? UnlockPasswordBox : CreationPanel.Visibility == Visibility.Visible ? SetupMasterPwd : LocalSetupButton, reportLockReady: true);
     }
 
     private void FocusField(Control target, bool reportLockReady = false)
@@ -172,7 +183,7 @@ public sealed partial class LockPage : Page
                     });
                     if (opened && VaultService.Instance.IsUnlocked)
                     {
-                        MainWindow.Current?.OnUnlocked();
+                        MainWindow.Current?.OnUnlocked(_afterRestore && !result.IsDecoy);
                     }
                     else
                     {
@@ -317,7 +328,23 @@ public sealed partial class LockPage : Page
             SetupConfirmPwd.Password = string.Empty;
             SetupDecoyPwd.Password = string.Empty;
             SetupDecoyConfirmPwd.Password = string.Empty;
-            if (VaultService.Instance.IsUnlocked) MainWindow.Current?.OnUnlocked();
+            var account = _pendingAccount;
+            _pendingAccount = null;
+            if (account != null && VaultService.Instance.IsUnlocked)
+            {
+                try { await CloudSyncService.Instance.AttachAccountAsync(account,CancellationToken.None); }
+                catch (Exception ex)
+                {
+                    _ = CloudSyncService.AbandonLoginAsync(account);
+                    AppLog.Warn("创建保险箱后未能保存账号：" + ex.GetType().Name);
+                    VaultService.Instance.Lock();
+                    CheckVaultState();
+                    ShowMessage("本机保险箱已创建。解锁后请在账号页重新登录。", InfoBarSeverity.Warning);
+                    return;
+                }
+            }
+            else if (account != null) _ = CloudSyncService.AbandonLoginAsync(account);
+            if (VaultService.Instance.IsUnlocked) MainWindow.Current?.OnUnlocked(account != null);
             else
             {
                 CheckVaultState();
@@ -380,12 +407,13 @@ public sealed partial class LockPage : Page
             _busyFeedbackDelay.Start();
         }
         else FinishBusyFeedback();
+        ChangeSpaceButton.IsEnabled = !busy;
         UnlockButton.IsEnabled = !busy && _cooldownCts == null;
         if (SetupPanel != null)
         {
             SetupButton.IsEnabled = SetupMasterPwd.IsEnabled = SetupConfirmPwd.IsEnabled = !busy;
             SetDecoyPassword.IsEnabled = SetupDecoyPwd.IsEnabled = SetupDecoyConfirmPwd.IsEnabled = !busy;
-            RestoreCloudButton.IsEnabled = RestoreBackupButton.IsEnabled = !busy;
+            BackToWelcome.IsEnabled = LocalSetupButton.IsEnabled = RestoreCloudButton.IsEnabled = RestoreBackupButton.IsEnabled = !busy;
         }
         UnlockPasswordBox.IsEnabled = !busy && _cooldownCts == null;
     }
@@ -428,6 +456,11 @@ public sealed partial class LockPage : Page
         if (!SmokeTest.UiSmoke || !AppPaths.HasDataRootOverride || vault.HasVault)
             throw new InvalidOperationException("Setup controls require an empty isolated test vault");
         if (!IsLoaded || SetupPanel?.Visibility != Visibility.Visible) throw new InvalidOperationException("First-run form is missing");
+        if (WelcomePanel.Visibility != Visibility.Visible || CreationPanel.Visibility != Visibility.Collapsed ||
+            !LocalSetupButton.IsEnabled || !RestoreCloudButton.IsEnabled) throw new InvalidOperationException("First-run choices are missing");
+        MediaAcceptance.Invoke(LocalSetupButton);
+        for (int i = 0; i < 80 && CreationPanel.Visibility != Visibility.Visible; i++) await Task.Delay(20);
+        if (CreationPanel.Visibility != Visibility.Visible) throw new InvalidOperationException("Local setup unavailable");
         const string master = "Fixture-SmokeTest#123", decoy = "Secondary#Fixture17";
         SetupMasterPwd.Password = SetupConfirmPwd.Password = master;
         SetDecoyPassword.IsChecked = true;
@@ -501,29 +534,94 @@ public sealed partial class LockPage : Page
         finally { _restoreCts = null; SetBusy(false, string.Empty); }
     }
 
-    private async void RestoreCloud_Click(object sender, RoutedEventArgs e)
+    private void DiscardAccount()
+    {
+        var account = _pendingAccount;
+        _pendingAccount = null;
+        if (account != null) _ = CloudSyncService.AbandonLoginAsync(account);
+    }
+
+    private void LocalSetup_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_busy) StartCreation();
+    }
+
+    private void StartCreation()
+    {
+        if (MsgInfoBar != null) MsgInfoBar.IsOpen = false;
+        CreationHint.Text = _pendingAccount == null
+            ? "主密码用来解锁本机资料。请妥善保管，忘记后无法找回。"
+            : "邮箱已验证。请单独设置保险箱主密码，创建后再选择同步内容。";
+        WelcomePanel.Visibility = Visibility.Collapsed;
+        CreationPanel.Visibility = Visibility.Visible;
+        UiMotion.Reveal(CreationPanel, MotionCue.Fade);
+        FocusField(SetupMasterPwd);
+    }
+
+    private void BackToWelcome_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        ClearSensitiveInputs();
+        UiMotion.Reveal(WelcomePanel, MotionCue.Fade);
+    }
+
+    private async void ChangeSpace_Click(object sender, RoutedEventArgs e)
     {
         if (_busy || XamlRoot == null) return;
-        var input = await Controls.CloudSyncConfigDialog.ShowRestoreAsync(XamlRoot);
-        if (input == null || !IsLoaded) return;
+        try { await VaultPicker.ShowAsync(XamlRoot, locked:true); }
+        catch (Exception ex) { ShowMessage(CloudSyncService.UserMessage(ex),InfoBarSeverity.Error); }
+    }
 
+    private async void RestoreCloud_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy || XamlRoot == null || VaultService.Instance.HasVault) return;
         using var restore = _restoreCts = new CancellationTokenSource();
-        SetBusy(true, "正在登录 Stealth 云端并拉取加密数据…");
-        var progress = new Progress<Services.CloudSync.CloudSyncProgress>(p =>
-        {
-            if (IsLoaded) BusyText.Text = p.Message;
-        });
+        CloudSyncConfig? account = null;
         try
         {
-            var result = await Services.CloudSync.CloudSyncService.Instance.LoginAndRestoreNewDeviceAsync(
-                input.Email, input.MasterPassword, input.ServerUrl, progress, restore.Token);
-            if (!IsLoaded) return;
+            var input = await AccountSignIn.ShowAsync(XamlRoot, setup:true);
+            account = input?.Account;
+            if (input == null || !IsLoaded || restore.IsCancellationRequested) return;
+            if (account is { VaultBound:false })
+            {
+                _pendingAccount = account;
+                account = null;
+                StartCreation();
+                return;
+            }
+
+            string? password = await AccountSignIn.AskPasswordAsync(XamlRoot, setup:true);
+            if (string.IsNullOrEmpty(password) || !IsLoaded || restore.IsCancellationRequested) return;
+            SetBusy(true, "正在验证云端保险箱…");
+            var progress = new Progress<CloudSyncProgress>(p =>
+            {
+                if (IsLoaded && ReferenceEquals(_restoreCts,restore)) BusyText.Text = p.Message;
+            });
+            var service = CloudSyncService.Instance;
+            var result = account == null
+                ? await service.LoginAndRestoreNewDeviceAsync(input.Email, password, input.Server, progress, restore.Token)
+                : await service.RestoreAccountAsync(account, password, progress, restore.Token);
+            _afterRestore = true;
+            account = null;
+            if (!IsLoaded || restore.IsCancellationRequested) return;
             CheckVaultState();
-            ShowMessage(result.Summary + " 请使用原保险箱主密码解锁。", InfoBarSeverity.Success);
+            ShowMessage(result.Summary + " 请用原主密码解锁。", InfoBarSeverity.Success);
         }
         catch (OperationCanceledException) when (restore.IsCancellationRequested) { }
-        catch (Exception ex) { ShowMessage("云端恢复失败：" + ex.Message, InfoBarSeverity.Error); }
-        finally { _restoreCts = null; SetBusy(false, string.Empty); }
+        catch (Exception ex)
+        {
+            if (IsLoaded && !restore.IsCancellationRequested)
+            {
+                CheckVaultState();
+                ShowMessage(CloudSyncService.UserMessage(ex), InfoBarSeverity.Error);
+            }
+        }
+        finally
+        {
+            if (account != null) _ = CloudSyncService.AbandonLoginAsync(account);
+            _restoreCts = null;
+            if (_busy) SetBusy(false, string.Empty);
+        }
     }
 
     internal void ReportSystemLockUnavailable() =>

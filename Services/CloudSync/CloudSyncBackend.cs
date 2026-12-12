@@ -14,11 +14,11 @@ namespace StealthWorkspace.Services.CloudSync;
 
 internal sealed record CloudKdfParams(string KdfSaltHex, int KdfIterations);
 internal sealed record CloudAuthResult(string UserId, string Email, string AccessToken, DateTime ExpiresAtUtc, string? SessionId = null);
-internal sealed record CloudHealthResult(bool Ok, string Service, string Storage, long MaxBlobBytes);
+internal sealed record CloudHealthResult(bool Ok, string Service, string Storage, long MaxBlobBytes, int AccountProtocol = 0, bool EmailLogin = false, long PartBytes = 0);
 internal sealed record CloudRevokeSessionResult(bool Ok, string? RevokedSessionId, bool RevokedCurrent);
 internal sealed record CloudRevokeOthersResult(bool Ok, int RevokedCount);
 
-internal sealed class StealthCloudApiClient : IDisposable
+internal sealed partial class StealthCloudApiClient : IDisposable
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
@@ -73,6 +73,16 @@ internal sealed class StealthCloudApiClient : IDisposable
 
     private HttpRequestMessage CreateRequest(HttpMethod method, string relativePath, HttpContent? content = null, bool authenticated = true)
     {
+        if (_v2 && relativePath.StartsWith("v1/", StringComparison.Ordinal))
+        {
+            relativePath = relativePath switch
+            {
+                "v1/sync/overview" => "v2/devices",
+                _ when relativePath.StartsWith("v1/auth/sessions/", StringComparison.Ordinal) =>
+                    "v2/devices/" + relativePath["v1/auth/sessions/".Length..],
+                _ => "v2/" + relativePath[3..]
+            };
+        }
         var req = new HttpRequestMessage(method, BuildUri(relativePath));
         string appVer = SafeAppVersion();
         if (!string.IsNullOrWhiteSpace(appVer))
@@ -84,7 +94,7 @@ internal sealed class StealthCloudApiClient : IDisposable
     }
 
     private static HttpContent JsonBody(object payload) =>
-        new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        new StringContent(JsonSerializer.Serialize(payload, JsonSerializerOptions.Web), Encoding.UTF8, "application/json");
 
     private static async Task<string> ReadJsonAsync(HttpContent content, CancellationToken ct)
     {
@@ -181,7 +191,7 @@ internal sealed class StealthCloudApiClient : IDisposable
     {
         using var req = CreateRequest(HttpMethod.Post, "v1/auth/logout", authenticated: true);
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-        // Best effort on logout
+        if (resp.StatusCode != HttpStatusCode.Unauthorized) await EnsureSuccessAsync(resp, "退出账号", ct);
     }
 
     internal async Task<CloudSyncOverview> GetOverviewAsync(CancellationToken ct)
@@ -199,7 +209,7 @@ internal sealed class StealthCloudApiClient : IDisposable
             string.IsNullOrWhiteSpace(dto.Storage) ? "d1" : dto.Storage,
             dto.MaxBlobBytes,
             dto.Usage ?? new CloudSyncStorageUsage(0, 0, 0, 0, 0, null),
-            dto.Devices ?? new List<CloudSyncDeviceSession>());
+            dto.Devices ?? [], dto.Events ?? []);
     }
 
     internal async Task<bool> RevokeSessionAsync(string sessionId, CancellationToken ct)
@@ -246,14 +256,30 @@ internal sealed class StealthCloudApiClient : IDisposable
     internal async Task<byte[]?> GetManifestAsync(CancellationToken ct) =>
         await GetBytesAsync("v1/sync/manifest", ct);
 
-    internal async Task PutManifestAsync(byte[] payload, long revision, CancellationToken ct)
+    internal async Task PutManifestAsync(byte[] payload, long revision, IReadOnlyList<CloudSyncBlobEntry> blobs, CancellationToken ct)
     {
         using var content = new ByteArrayContent(payload);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         using var req = CreateRequest(HttpMethod.Put, "v1/sync/manifest", content, authenticated: true);
         req.Headers.TryAddWithoutValidation("x-stealth-revision", revision.ToString());
+        if (_v2)
+        {
+            req.Headers.Add("x-stealth-base-revision", _baseRevision.ToString());
+            req.Headers.Add("x-stealth-stage", _stage ?? throw new InvalidOperationException("缺少待提交目录。"));
+        }
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         await EnsureSuccessAsync(resp, "提交云端同步清单", ct);
+        if (_v2)
+        {
+            var index = blobs.SelectMany(b=>b.Parts ?? []).Select(hash=>hash.ToLowerInvariant())
+                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+            foreach (var parts in index.Chunk(384))
+                await AccountPostAsync<JsonElement>("sync/index",new { stage = _stage, parts },true,ct);
+            using var commit = CreateRequest(HttpMethod.Post, "v2/sync/commit",
+                JsonBody(new { stage = _stage, baseRevision = _baseRevision, revision, rotate = Rotation, partCount = index.Length }), true);
+            using var committed = await _http.SendAsync(commit, HttpCompletionOption.ResponseHeadersRead, ct);
+            await EnsureSuccessAsync(committed, "确认云端版本", ct);
+        }
     }
 
     internal async Task<byte[]?> GetCatalogAsync(CancellationToken ct) =>
@@ -264,8 +290,10 @@ internal sealed class StealthCloudApiClient : IDisposable
         using var content = new ByteArrayContent(payload);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         using var req = CreateRequest(HttpMethod.Put, "v1/sync/catalog", content, authenticated: true);
+        if (_v2) req.Headers.Add("x-stealth-base-revision", _baseRevision.ToString());
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         await EnsureSuccessAsync(resp, "上传加密目录", ct);
+        if (_v2) _stage = resp.Headers.GetValues("x-stealth-stage").Single();
     }
 
     internal async Task UploadBlobAsync(string blobName, string filePath, string sha256Hex, Action<long>? onBytesSent, CancellationToken ct)
@@ -321,6 +349,12 @@ internal sealed class StealthCloudApiClient : IDisposable
     {
         using var req = CreateRequest(HttpMethod.Get, relativePath, authenticated: true);
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (_v2 && relativePath == "v1/sync/manifest" && (resp.IsSuccessStatusCode || resp.StatusCode == HttpStatusCode.NotFound))
+        {
+            if (!resp.Headers.TryGetValues("x-stealth-revision", out var headers) ||
+                !long.TryParse(headers.FirstOrDefault(), out _baseRevision) || _baseRevision < 0)
+                throw new InvalidDataException("云端版本无效。");
+        }
         if (resp.StatusCode == HttpStatusCode.NotFound) return null;
         await EnsureSuccessAsync(resp, "拉取云端同步数据", ct);
         await resp.Content.LoadIntoBufferAsync(16 * 1024 * 1024, ct);

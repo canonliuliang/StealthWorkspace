@@ -75,7 +75,10 @@ internal static class CloudSyncCrypto
             {
                 if (blob == null || !WorkspaceFileName.IsSafeLeaf(blob.Name) ||
                     !blob.Name.EndsWith(".svault", StringComparison.OrdinalIgnoreCase) || !names.Add(blob.Name) ||
-                    !IsDigest(blob.Sha256) || blob.Length < CryptoService.HeaderSizeV1 || blob.Length > long.MaxValue - total)
+                    !IsDigest(blob.Sha256) || blob.Parts is { } parts && (parts.Length == 0 ||
+                        (blob.Length - 1) / StealthCloudApiClient.PartBytes + 1 != parts.Length ||
+                        parts.Any(part => part == null || !IsDigest(part) || part != part.ToLowerInvariant())) ||
+                    blob.Length < CryptoService.HeaderSizeV1 || blob.Length > long.MaxValue - total)
                     throw new InvalidDataException("云端清单包含无效或重复的媒体记录。");
                 total += blob.Length;
             }
@@ -164,6 +167,7 @@ internal static class CloudSyncCrypto
 /// </summary>
 internal sealed class CloudSyncProfileStore
 {
+    internal const int ProfileLimit = 32 * 1024 * 1024;
     private static readonly byte[] Entropy = "StealthWorkspace.CloudSync.Profile.v2"u8.ToArray();
     internal const string FileName = "cloud_sync.dat";
     private readonly VaultService _vault;
@@ -203,6 +207,7 @@ internal sealed class CloudSyncProfileStore
             try
             {
                 protectedBytes = ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser);
+                if (protectedBytes.Length > ProfileLimit) throw new InvalidDataException("同步记录超出本机容量。");
             }
             finally
             {
@@ -230,10 +235,10 @@ internal sealed class CloudSyncProfileStore
         lock (_gate)
         {
             using var owner = _vault.PinCloudProfileOwner(localIdentity);
-            foreach (string path in new[] { _path, _backupPath })
+            // Never resurrect a backup token on logout. Failure must be visible to the caller.
+            foreach (string path in new[] { _backupPath, _path })
             {
-                if (!File.Exists(path)) continue;
-                try { File.Delete(path); } catch { }
+                if (File.Exists(path)) SafeFileSystem.DeleteReadOnlyFile(path, workspace:true);
             }
         }
     }
@@ -243,7 +248,7 @@ internal sealed class CloudSyncProfileStore
         if (!File.Exists(path)) return null;
         try
         {
-            byte[] encrypted = SafeFileSystem.ReadBoundedFile(path, 4 * 1024 * 1024);
+            byte[] encrypted = SafeFileSystem.ReadBoundedFile(path, ProfileLimit);
             byte[] plain = ProtectedData.Unprotect(encrypted, Entropy, DataProtectionScope.CurrentUser);
             try
             {

@@ -126,8 +126,8 @@ public sealed partial class PlayerPage
         {
             SlideshowToggleIcon.Glyph = "\uE769"; // Pause
             SlideshowToggleLabel.Text = $"暂停 · {secLabel}";
-            SlideshowToggleBtn.Background = CloudSyncDetailsDialog.ResolveThemeBrush(isDark, "StealthBrandSubtleBrush");
-            SlideshowToggleIcon.Foreground = SlideshowToggleLabel.Foreground = CloudSyncDetailsDialog.ResolveThemeBrush(isDark, "StealthBrandBrush");
+            SlideshowToggleBtn.Background = WorkspaceBrushes.ResolveThemeBrush(isDark, "StealthBrandSubtleBrush");
+            SlideshowToggleIcon.Foreground = SlideshowToggleLabel.Foreground = WorkspaceBrushes.ResolveThemeBrush(isDark, "StealthBrandBrush");
             ToolTipService.SetToolTip(SlideshowToggleBtn, $"正在轮播（每 {secLabel} 切换，按空格键暂停）");
         }
         else

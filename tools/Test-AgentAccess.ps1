@@ -60,8 +60,11 @@ function Run($Request, [string]$ErrorCode) {
 try {
     $null = Await { $proc.Refresh(); $proc.MainWindowHandle -ne 0 } 'window'
     $window = [Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
-    $null = Await { Element 'SetupMasterPwd' } 'fresh vault setup'
+    $localChoice = Await { Element 'LocalSetupButton' } 'fresh workspace choices'
     Check 'setup is distinguishable' ((Run @{action='status'}).state -ceq 'setup')
+    Check 'login is optional at setup' ($null -ne (Element 'RestoreCloudButton'))
+    $localChoice.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $null = Await { Element 'SetupMasterPwd' } 'fresh vault setup'
     (Element 'SetDecoyPassword').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
     foreach ($id in 'SetupMasterPwd','SetupConfirmPwd','SetupDecoyPwd','SetupDecoyConfirmPwd') {
         $field = Await { Element $id } $id

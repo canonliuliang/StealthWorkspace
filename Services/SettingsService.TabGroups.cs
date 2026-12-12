@@ -20,7 +20,9 @@ public partial class SettingsService
                 !library.Children(original.Id).OfType<BookmarkItem>().SequenceEqual(originalSites))) return false;
             var folder = original == null ? new BookmarkFolder(Guid.NewGuid().ToString("N"), parent, name) { IsTabGroup = true }
                 : original with { Name = name };
-            var items = tabs.Select((tab, index) => NewBookmark(tab.Title, new Uri(tab.Url), tab.CreatedAt, folder.Id, index));
+            var members = originalSites?.Select(item=>item.StableId).ToHashSet(StringComparer.Ordinal);
+            var items = tabs.Select((tab, index) => NewBookmark(tab.Title, new Uri(tab.Url), tab.CreatedAt, folder.Id, index,
+                tab.SyncId != null && members?.Remove(tab.SyncId) == true ? tab.SyncId : null));
             var retained = original == null ? library.Items : library.Items.RemoveAll(item => item.FolderId == original.Id);
             return SaveLibrary(session, new(retained.AddRange(items), original == null ? library.Folders.Add(folder) : library.Folders.Replace(original, folder)));
         }

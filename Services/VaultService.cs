@@ -97,7 +97,7 @@ public partial class VaultService
         _configBackupPath = _configPath + ".bak";
         _rotationJournalPath = Path.Combine(_vaultRoot, "rotate.dat");
 
-        if (legacyStore == null && string.IsNullOrWhiteSpace(dataRootOverride) && !AppPaths.HasDataRootOverride)
+        if (legacyStore == null && string.IsNullOrWhiteSpace(dataRootOverride) && !AppPaths.HasDataRootOverride && !AppPaths.IsSecondary)
             legacyStore = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "StealthVault_Store");
         _legacyMigrationSource = legacyStore;
         if (!PrepareWorkspaceDirectory()) return;

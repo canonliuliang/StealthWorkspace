@@ -3,7 +3,7 @@
 
 const CHUNK_SIZE = 512 * 1024; // 512 KiB per D1 chunk (safe under D1 row limits)
 const MAX_META_BYTES = 16 * 1024 * 1024; // 16 MiB for sealed manifest/catalog
-const MAX_D1_BLOB_BYTES = 25 * 1024 * 1024; // 25 MiB per blob in D1 fallback mode (unlimited in R2)
+const MAX_D1_BLOB_BYTES = 25 * 1024 * 1024; // 25 MiB per file for D1-only deployments
 const SESSION_TTL_SECONDS = 30 * 24 * 3600; // 30 days
 const MAX_FAILED_LOGINS = 8;
 const LOCKOUT_SECONDS = 300;
@@ -164,7 +164,7 @@ export async function reserveAuthAttempt(db, userId, verifier, now) {
   return result.meta.changes === 1;
 }
 
-async function issueSession(env, userId, deviceId, deviceName, appVersion, verifier) {
+async function issueSession(env, userId, deviceId, deviceName, appVersion, verifier, upgraded = false) {
   const now = Math.floor(Date.now() / 1000);
   const expiresAt = now + SESSION_TTL_SECONDS;
   const sessionId = crypto.randomUUID();
@@ -178,15 +178,17 @@ async function issueSession(env, userId, deviceId, deviceName, appVersion, verif
   const cleanAppVersion = sanitizeAppVersion(appVersion);
 
   const db = env.SYNC_DB;
+  const protocol = upgraded ? "EXISTS" : "NOT EXISTS";
   const results = await db.batch([
-    db.prepare("UPDATE users SET failed_attempts = 0, locked_until = 0, updated_at = ? WHERE id = ? AND auth_verifier = ?")
+    db.prepare("UPDATE users SET failed_attempts = 0, locked_until = 0, updated_at = ? WHERE id = ? AND auth_verifier = ? AND " + protocol + " (SELECT 1 FROM accounts WHERE user_id=users.id)")
       .bind(now, userId, verifier),
     db.prepare(`DELETE FROM sessions WHERE user_id = ? AND (expires_at <= ? OR (device_id = ? AND device_id != 'unknown'))
-                AND EXISTS (SELECT 1 FROM users WHERE id = ? AND auth_verifier = ?)`)
+                AND EXISTS (SELECT 1 FROM users WHERE id = ? AND auth_verifier = ? AND ${protocol} (SELECT 1 FROM accounts WHERE user_id=users.id))`)
       .bind(userId, now, cleanDeviceId, userId, verifier),
     db.prepare(`INSERT INTO sessions (id, user_id, device_id, device_name, token_hash, expires_at, created_at, last_seen_at, app_version)
-                SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM users WHERE id = ? AND auth_verifier = ?`)
-      .bind(sessionId, cleanDeviceId, cleanDeviceName, tokenHash, expiresAt, now, now, cleanAppVersion, userId, verifier)
+                SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM users WHERE id = ? AND auth_verifier = ? AND ${protocol} (SELECT 1 FROM accounts WHERE user_id=users.id)`)
+      .bind(sessionId, cleanDeviceId, cleanDeviceName, tokenHash, expiresAt, now, now, cleanAppVersion, userId, verifier),
+    ...(upgraded ? [db.prepare("INSERT INTO account_sessions(id,vault_access) SELECT id,1 FROM sessions WHERE id=?").bind(sessionId)] : [])
   ]);
   if (results[2].meta.changes !== 1) return null;
 
@@ -221,9 +223,9 @@ async function authenticate(request, env) {
   const currentVer = typeof row.app_version === "string" ? row.app_version : "";
   if (now - lastSeen >= 60 || (headerVer && headerVer !== currentVer)) {
     const nextVer = headerVer || currentVer;
-    await env.SYNC_DB.prepare("UPDATE sessions SET last_seen_at = ?, app_version = ? WHERE id = ?")
+    await Promise.resolve(env.SYNC_DB.prepare("UPDATE sessions SET last_seen_at = ?, app_version = ? WHERE id = ?")
       .bind(now, nextVer, row.id)
-      .run()
+      .run())
       .catch(() => {});
   }
 
@@ -232,6 +234,7 @@ async function authenticate(request, env) {
     userId: row.user_id,
     deviceId: row.device_id,
     deviceName: row.device_name,
+    appVersion: row.app_version,
     email: row.email,
     revision: row.revision,
     userUpdatedAt: Number(row.user_updated_at || 0),
@@ -241,7 +244,9 @@ async function authenticate(request, env) {
 async function listActiveDevices(env, userId, currentSessionId) {
   const now = Math.floor(Date.now() / 1000);
   const { results } = await env.SYNC_DB.prepare(
-    "SELECT id, device_id, device_name, app_version, created_at, last_seen_at, expires_at FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY last_seen_at DESC, created_at DESC"
+    "SELECT id, device_id, device_name, app_version, created_at, last_seen_at, expires_at FROM sessions WHERE user_id = ? AND expires_at > ? " +
+    "AND (EXISTS (SELECT 1 FROM accounts WHERE user_id=sessions.user_id) OR NOT EXISTS (SELECT 1 FROM account_sessions WHERE id=sessions.id)) " +
+    "ORDER BY last_seen_at DESC, created_at DESC"
   )
     .bind(userId, now)
     .all();
@@ -348,7 +353,7 @@ async function getObject(env, userId, objectKey, headOnly = false) {
 
   if (!meta) {
     // Also probe R2 directly if bound
-    if (env.SYNC_R2) {
+    if (env.SYNC_R2 && objectKey.startsWith("sync-v1/")) {
       const r2Key = `u/${userId}/${objectKey}`;
       const r2Obj = headOnly ? await env.SYNC_R2.head(r2Key) : await env.SYNC_R2.get(r2Key);
       if (r2Obj) {
@@ -428,18 +433,388 @@ async function deleteObject(env, userId, objectKey) {
   return new Response(null, { status: 204 });
 }
 
+
+// V2: mailbox verification establishes an account session. A separate vault
+// proof is required even with a valid email session. No test login route.
+const PART_BYTES = 8 * 1024 * 1024;
+const clockSeconds = () => Math.floor(Date.now() / 1000);
+const mailConfigured = env => !!(env.MAIL_FROM && (env.EMAIL?.send || env.RESEND_API_KEY) && env.TOKEN_SECRET);
+const codeError = () => errorJson("验证码无效或已过期，请重新获取。", 400, "invalid_code");
+const throttled = () => errorJson("请求过于频繁，请稍后重试。", 429, "rate_limited");
+const conflict = () => errorJson("其他设备已提交更新，请重新同步。", 409, "revision_changed");
+const proofError = () => errorJson("保险箱验证失败，请核对原主密码。", 403, "vault_proof");
+const privateDigest = async (env, s) => bytesToHex(await hmacSha256(env.TOKEN_SECRET, "account-v2/" + s));
+
+async function sendCode(env, email, code, id) {
+  const message = { from: env.MAIL_FROM, to: email, subject: "Stealth 登录验证码",
+    text: "你的 Stealth 登录验证码是 " + code + "。5 分钟内有效，请勿转发。若未申请，请忽略这封邮件。",
+    html: '<div style="font:16px system-ui"><b>Stealth</b><p>登录验证码</p><strong style="font-size:30px;letter-spacing:5px">' +
+      code + "</strong><p>5 分钟内有效，请勿转发。若未申请，请忽略这封邮件。</p></div>" };
+  if (env.EMAIL?.send) return await env.EMAIL.send(message);
+  const sent = await fetch("https://api.resend.com/emails", {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(10000),
+    headers: { "content-type": "application/json", "authorization": "Bearer " + env.RESEND_API_KEY, "idempotency-key": id },
+    body: JSON.stringify(message)
+  });
+  await sent.body?.cancel();
+  if (!sent.ok) throw new Error("Delivery unavailable");
+}
+
+async function consumeLimit(db, scope, now, period, max) {
+  const window = Math.floor(now / period) * period;
+  const limit = await db.prepare(
+    "INSERT INTO send_limits(scope,window,used) VALUES (?,?,1) ON CONFLICT(scope) DO UPDATE SET " +
+    "used=CASE WHEN window=excluded.window THEN used+1 ELSE 1 END,window=excluded.window WHERE window<>excluded.window OR used<?"
+  ).bind(scope, window, max).run();
+  return limit.meta.changes === 1;
+}
+
+async function startEmail(request, env) {
+  const failure = () => errorJson("邮件服务暂不可用，请稍后再试。", 503, "mail_unavailable");
+  if (!mailConfigured(env)) return failure();
+  const db = env.SYNC_DB, now = clockSeconds();
+  const email = normalizeEmail((await readJson(request, 1024))?.email);
+  if (!email || !/^[^\s<>,;:@]+@[a-z0-9.-]+\.[a-z0-9-]+$/.test(email) || /[\x00-\x1f\x7f]/.test(email))
+    return errorJson("请输入有效邮箱。");
+  const ip = await privateDigest(env, "ip/" + (request.headers.get("cf-connecting-ip") || "local"));
+  const key = await privateDigest(env, "email/" + email);
+  if (!await consumeLimit(db, ip, now, 900, 12)) return throttled();
+  const id = crypto.randomUUID();
+  let n;
+  do { n = crypto.getRandomValues(new Uint32Array(1))[0]; } while (n >= 4294000000);
+  const code = String(n % 1000000).padStart(6, "0");
+  const proof = await privateDigest(env, id + "/" + key + "/" + code);
+  const inserted = await db.prepare(
+    "INSERT INTO email_challenges(email_key,id,proof,expires,resend) VALUES(?,?,?,?,?) " +
+    "ON CONFLICT(email_key) DO UPDATE SET id=excluded.id,proof=excluded.proof,expires=excluded.expires," +
+    "resend=excluded.resend,attempts=0,delivered=0 WHERE resend<=?"
+  ).bind(key, id, proof, now + 300, now + 60, now).run();
+  if (inserted.meta.changes !== 1 || !await consumeLimit(db, key, now, 86400, 10)) return throttled();
+  try { await sendCode(env, email, code, id); }
+  catch {
+    await db.prepare("DELETE FROM email_challenges WHERE id=?").bind(id).run();
+    return failure();
+  }
+  await db.batch([
+    db.prepare("UPDATE email_challenges SET delivered=1 WHERE id=?").bind(id),
+    db.prepare("DELETE FROM email_challenges WHERE expires<=?").bind(now),
+    db.prepare("DELETE FROM send_limits WHERE window<?").bind(now - 172800)
+  ]);
+  return json({ challengeId: id, resendSeconds: 60, expiresSeconds: 300 }, 202);
+}
+
+function accountEvent(db, user, device, type, now) {
+  return [
+    db.prepare("INSERT INTO account_events VALUES(?,?,?,?,?)").bind(crypto.randomUUID(), user, device, type, now),
+    db.prepare("DELETE FROM account_events WHERE user_id=? AND id NOT IN (SELECT id FROM account_events WHERE user_id=? ORDER BY happened_at DESC,rowid DESC LIMIT 20)").bind(user,user)
+  ];
+}
+
+async function verifyEmail(request, env) {
+  const db = env.SYNC_DB, now = clockSeconds(), body = await readJson(request, 4096);
+  const email = normalizeEmail(body?.email), id = body?.challengeId, code = body?.code;
+  if (!email || typeof id !== "string" || !SESSION_ID_RE.test(id) || typeof code !== "string" || !/^\d{6}$/.test(code))
+    return codeError();
+  const key = await privateDigest(env, "email/" + email);
+  const proof = await privateDigest(env, id + "/" + key + "/" + code);
+  // Both statements run in a single D1 transaction. Even simultaneous requests
+  // cannot consume a code twice, nor succeed after five incorrect attempts.
+  const checked = await db.batch([
+    db.prepare("UPDATE email_challenges SET attempts=attempts+1 WHERE id=? AND email_key=? AND expires>? AND delivered=1 AND attempts<5 AND proof<>?")
+      .bind(id, key, now, proof),
+    db.prepare("UPDATE email_challenges SET delivered=0,proof='',expires=resend WHERE id=? AND email_key=? AND expires>? AND delivered=1 AND attempts<5 AND proof=?")
+      .bind(id, key, now, proof)
+  ]);
+  if (checked[1].meta.changes !== 1) return codeError();
+  const newId = crypto.randomUUID();
+  await db.batch([
+    db.prepare("INSERT OR IGNORE INTO users(id,email,kdf_salt,kdf_iterations,server_salt,auth_verifier,created_at,updated_at) VALUES (?,?,?,600000,?,?,?,?)")
+      .bind(newId, email, randomHex(16), randomHex(16), randomHex(32), now, now),
+    db.prepare("INSERT INTO accounts(user_id,verified_at) SELECT id,? FROM users WHERE id=?").bind(now, newId)
+  ]);
+  const u = await db.prepare("SELECT u.id,u.kdf_salt,u.kdf_iterations,u.revision,a.bound FROM users u LEFT JOIN accounts a ON a.user_id=u.id WHERE u.email=?").bind(email).first();
+  const legacy = u.bound === null, bound = legacy || !!u.bound;
+  const expires = now + (legacy ? 600 : SESSION_TTL_SECONDS);
+  const sid = crypto.randomUUID(), payload = [sid, u.id, expires, randomHex(24)].join(".");
+  const token = payload + "." + bytesToHex(await hmacSha256(env.TOKEN_SECRET, payload));
+  const hash = await sha256Hex(new TextEncoder().encode(token));
+  const device = (typeof body.deviceName === "string" ? body.deviceName : "Windows").replace(/[\p{C}]/gu, "").trim().slice(0, 64) || "Windows";
+  const did = typeof body.deviceId === "string" && SESSION_ID_RE.test(body.deviceId) ? body.deviceId : crypto.randomUUID();
+  const ver = sanitizeAppVersion(body.appVersion);
+  await db.batch([
+    db.prepare("DELETE FROM sessions WHERE user_id=? AND (expires_at<=? OR (device_id=? AND id IN (SELECT id FROM account_sessions)))")
+      .bind(u.id,now,did),
+    db.prepare("INSERT INTO sessions(id,user_id,device_id,device_name,token_hash,expires_at,created_at,last_seen_at,app_version) VALUES (?,?,?,?,?,?,?,?,?)")
+      .bind(sid,u.id,did,device,hash,expires,now,now,ver),
+    db.prepare("INSERT INTO account_sessions(id) VALUES(?)").bind(sid),
+    ...(legacy ? [] : accountEvent(db,u.id,device,"login",now))
+  ]);
+  return json({ userId: u.id, email, sessionId: sid, accessToken: token,
+    expiresAtUtc: new Date(expires*1000).toISOString(), needsMigration: legacy,
+    bound, revision: u.revision, kdfSaltHex: bound ? u.kdf_salt : "", kdfIterations: bound ? u.kdf_iterations : 0 });
+}
+
+async function verifyVaultProof(env, u, proof) {
+  if (typeof proof !== "string" || !/^[0-9a-f]{64}$/i.test(proof)) return proofError();
+  if (!await reserveAuthAttempt(env.SYNC_DB, u.id, u.auth_verifier, clockSeconds())) return throttled();
+  const candidate = await computeServerVerifier(proof,u.server_salt);
+  return await timingSafeHexEqual(env.TOKEN_SECRET,candidate,u.auth_verifier) ? null : proofError();
+}
+
+function validVault(v) {
+  return typeof v?.authHashHex === "string" && typeof v.kdfSaltHex === "string" &&
+    /^[0-9a-f]{64}$/i.test(v.authHashHex) && /^[0-9a-f]{32}$/i.test(v.kdfSaltHex) &&
+    Number.isInteger(v.kdfIterations) && v.kdfIterations >= 100000 && v.kdfIterations <= 2000000;
+}
+
+async function vaultAccess(request, env, session, account) {
+  const db = env.SYNC_DB, now = clockSeconds(), input = await readJson(request,4096);
+  if (!validVault(input)) return proofError();
+  const uid = session.userId, sid = session.sessionId;
+  const user = await db.prepare("SELECT * FROM users WHERE id=?").bind(uid).first();
+  const legacy = account.bound === null;
+  if (legacy || account.bound) {
+    const error = await verifyVaultProof(env,user,input.authHashHex);
+    if (error) return error;
+    if (user.kdf_salt.toLowerCase() !== input.kdfSaltHex.toLowerCase() || user.kdf_iterations !== input.kdfIterations) return proofError();
+  } else if (input.bind !== true) return proofError();
+  const salt = randomHex(16);
+  const verifier = legacy || account.bound ? user.auth_verifier : await computeServerVerifier(input.authHashHex,salt);
+  const authorized = "EXISTS (SELECT 1 FROM sessions WHERE id=? AND user_id=? AND expires_at>?)";
+  const ops = [];
+  if (legacy) {
+    ops.push(db.prepare("INSERT INTO accounts(user_id,verified_at,bound) SELECT id,?,1 FROM users WHERE id=? AND auth_verifier=? AND " + authorized)
+      .bind(now,uid,user.auth_verifier,sid,uid,now),
+      db.prepare("DELETE FROM sessions WHERE user_id=? AND id<>? AND EXISTS(SELECT 1 FROM accounts WHERE user_id=?)").bind(uid,sid,uid));
+  }
+  if (!legacy && !account.bound) {
+    ops.push(db.prepare("UPDATE users SET kdf_salt=?,kdf_iterations=?,server_salt=?,auth_verifier=? WHERE id=? AND auth_verifier=? AND " + authorized)
+      .bind(input.kdfSaltHex.toLowerCase(),input.kdfIterations,salt,verifier,uid,user.auth_verifier,sid,uid,now),
+      db.prepare("UPDATE accounts SET bound=1 WHERE user_id=? AND EXISTS(SELECT 1 FROM users WHERE id=? AND auth_verifier=?)").bind(uid,uid,verifier));
+  }
+  ops.push(db.prepare("UPDATE users SET failed_attempts=0, locked_until=0 WHERE id=? AND auth_verifier=?").bind(uid,verifier),
+    db.prepare("UPDATE account_sessions SET vault_access=1 WHERE id=? AND EXISTS(SELECT 1 FROM users u JOIN accounts a ON u.id=a.user_id WHERE u.id=? AND u.auth_verifier=? AND a.bound=1) AND "+authorized)
+      .bind(sid,uid,verifier,sid,uid,now));
+  const result = await db.batch(ops);
+  if (result.at(-1).meta.changes !== 1) return conflict();
+  if (legacy) {
+    // Reissue a normal session after the short-lived migration challenge.
+    const issued = await issueSession(env,uid,session.deviceId,session.deviceName,session.appVersion,verifier,true);
+    if (!issued) return conflict();
+    await audit(env,session,"migrated");
+    return json({ok:true,accessToken:issued.token,sessionId:issued.sessionId,expiresAtUtc:issued.expiresAtUtc});
+  }
+  if (!account.bound) await audit(env,session,"bind");
+  return json({ok:true});
+}
+
+// Account activity cannot turn a successful change into a failed response.
+async function audit(env,session,type) {
+  try {
+    await env.SYNC_DB.batch(accountEvent(env.SYNC_DB,session.userId,session.deviceName,type,clockSeconds()));
+  } catch { console.warn("account event unavailable"); }
+}
+
+// Immutable ciphertext parts and an atomic, revision-checked snapshot pointer.
+// A missing R2 binding must never look like a new, empty vault.
+async function writeImmutable(env, uid, key, request, limit, expected = null) {
+  const data = await readLimitedBytes(request,limit);
+  if (!data.length) return errorJson("密文为空。");
+  const sha = await sha256Hex(data);
+  if (expected && sha !== expected) return errorJson("传输校验失败。",400,"invalid_checksum");
+  const exists = await env.SYNC_DB.prepare("SELECT sha256,storage_kind FROM sync_objects WHERE user_id=? AND object_key=?").bind(uid,key).first();
+  if (exists) {
+    if (exists.sha256 !== sha || exists.storage_kind==="retiring") return conflict();
+    if (exists.storage_kind!=="r2") return json({ok:true});
+    if (!env.SYNC_R2) return errorJson("对象存储不可用。",503);
+    if (await env.SYNC_R2.head("u/"+uid+"/"+key)) return json({ok:true});
+    // A previously stored, independently verified digest allows repairing missing bytes.
+  }
+  const result = await putObject(env,uid,key,new Request(request.url,{
+    method:"PUT",body:data,headers:{"x-stealth-sha256":sha}
+  }),limit);
+  return result.error || json({ok:true});
+}
+
+// An encrypted manifest is opaque to the Worker. The client additionally supplies
+// an unordered set of ciphertext digests so commits can verify object availability
+// and garbage collection never has to guess which parts remain in use.
+async function indexParts(request,env,s) {
+  const {stage,parts} = await readJson(request,32768) || {};
+  if (typeof stage!=="string" || !SESSION_ID_RE.test(stage) || !Array.isArray(parts) ||
+      parts.length===0 || parts.length>384 || parts.some(h=>typeof h!=="string" || !/^[0-9a-f]{64}$/.test(h)))
+    return errorJson("分段索引无效。");
+  const db=env.SYNC_DB;
+  const values=JSON.stringify([...new Set(parts)]);
+  await db.prepare(
+    "INSERT OR IGNORE INTO snapshot_parts(user_id,snapshot,object_key) " +
+    "SELECT o.user_id,t.id,o.object_key FROM snapshot_stages t JOIN json_each(?) j " +
+    "JOIN sync_objects o ON o.user_id=t.user_id AND o.object_key='sync-v2/parts/'||j.value AND o.sha256=j.value " +
+    "WHERE t.id=? AND t.user_id=? AND t.session_id=? AND t.base_revision=? AND o.storage_kind IN ('d1',?)"
+  ).bind(values,stage,s.userId,s.sessionId,s.revision,env.SYNC_R2?"r2":"d1").run();
+  const missing=await db.prepare(
+    "SELECT 1 FROM json_each(?) j WHERE NOT EXISTS(SELECT 1 FROM snapshot_parts p WHERE p.user_id=? AND p.snapshot=? AND p.object_key='sync-v2/parts/'||j.value)"
+  ).bind(values,s.userId,stage).first();
+  return missing ? errorJson("云端分段缺失，请重新同步。",409,"missing_part") : json({ok:true});
+}
+
+async function retireSnapshots(env,uid,now) {
+  const db=env.SYNC_DB, cutoff=now-86400;
+  // Do not touch legacy objects. A V1 catalog can still be needed after migration.
+  await db.batch([
+    db.prepare("DELETE FROM snapshot_stages WHERE user_id=? AND started_at<?").bind(uid,cutoff),
+    db.prepare("DELETE FROM snapshot_parts WHERE user_id=? AND NOT EXISTS(" +
+      "SELECT 1 FROM accounts a WHERE a.user_id=? AND (a.snapshot=snapshot_parts.snapshot OR a.previous_snapshot=snapshot_parts.snapshot)) " +
+      "AND NOT EXISTS(SELECT 1 FROM snapshot_stages t WHERE t.id=snapshot_parts.snapshot AND t.user_id=?)").bind(uid,uid,uid)
+  ]);
+  const unused = "NOT EXISTS(SELECT 1 FROM snapshot_parts p WHERE p.user_id=sync_objects.user_id AND p.object_key=sync_objects.object_key) " +
+    "AND NOT EXISTS(SELECT 1 FROM accounts a WHERE a.user_id=sync_objects.user_id AND substr(sync_objects.object_key,9,36) IN (a.snapshot,a.previous_snapshot)) " +
+    "AND NOT EXISTS(SELECT 1 FROM snapshot_stages t WHERE t.user_id=sync_objects.user_id AND t.id=substr(sync_objects.object_key,9,36))";
+  const {results}=await db.prepare(
+    "SELECT object_key,storage_kind FROM sync_objects WHERE user_id=? AND updated_at<? AND object_key LIKE 'sync-v2/%' AND " +
+    unused+" ORDER BY updated_at LIMIT 12"
+  ).bind(uid,cutoff).all();
+  for (const o of results) {
+    if (o.storage_kind==="d1") {
+      // Both the owner test and deletion execute in one statement. The FK removes the chunks.
+      await db.prepare("DELETE FROM sync_objects WHERE user_id=? AND object_key=? AND updated_at<? AND storage_kind='d1' AND "+unused)
+        .bind(uid,o.object_key,cutoff).run();
+    } else if (env.SYNC_R2 && ["r2","retiring"].includes(o.storage_kind)) {
+      const claim=await db.prepare("UPDATE sync_objects SET storage_kind='retiring',updated_at=? WHERE user_id=? AND object_key=? " +
+        "AND updated_at<? AND storage_kind IN ('r2','retiring') AND "+unused).bind(now,uid,o.object_key,cutoff).run();
+      if (!claim.meta.changes) continue;
+      // If object deletion fails the tombstone survives; a future pass can retry.
+      await env.SYNC_R2.delete("u/"+uid+"/"+o.object_key);
+      await db.prepare("DELETE FROM sync_objects WHERE user_id=? AND object_key=? AND storage_kind='retiring' AND updated_at=?")
+        .bind(uid,o.object_key,now).run();
+    }
+  }
+}
+
+async function commitSnapshot(request,env,s,ctx) {
+  const db = env.SYNC_DB, now = clockSeconds();
+  const body = await readJson(request,4096), base = body?.baseRevision, stage = body?.stage;
+  if (typeof stage!=="string" || !Number.isSafeInteger(body?.partCount) || body.partCount<0) return conflict();
+  if (!SESSION_ID_RE.test(stage) || !Number.isSafeInteger(base) || base < 0 || base !== s.revision || body.revision !== base+1) return conflict();
+  const u = await db.prepare("SELECT * FROM users WHERE id=?").bind(s.userId).first();
+  let salt=u.server_salt, verifier=u.auth_verifier, kdf=u.kdf_salt, iterations=u.kdf_iterations;
+  const rotate = body.rotate;
+  if (rotate) {
+    if (!validVault(rotate)) return proofError();
+    const denied = await verifyVaultProof(env,u,rotate.currentAuthHashHex);
+    if (denied) return denied;
+    salt = randomHex(16);
+    verifier = await computeServerVerifier(rotate.authHashHex,salt);
+    kdf = rotate.kdfSaltHex.toLowerCase();
+    iterations = rotate.kdfIterations;
+  }
+  const prefix = "sync-v2/" + stage + "/";
+  const ops = [
+    db.prepare("UPDATE accounts SET previous_snapshot=snapshot,snapshot=? WHERE user_id=? AND bound=1 " +
+      "AND EXISTS(SELECT 1 FROM snapshot_stages t JOIN users u ON u.id=t.user_id JOIN sessions s ON s.id=t.session_id AND s.user_id=u.id " +
+      "WHERE t.id=? AND u.id=? AND u.revision=? AND u.auth_verifier=? AND t.base_revision=u.revision AND s.id=? AND s.expires_at>?) " +
+      "AND (SELECT count(*) FROM sync_objects WHERE user_id=? AND object_key IN (?,?) AND storage_kind IN ('d1',?))=2 " +
+      "AND (SELECT count(*) FROM snapshot_parts WHERE user_id=? AND snapshot=?)=? " +
+      "AND NOT EXISTS(SELECT 1 FROM snapshot_parts p LEFT JOIN sync_objects o ON p.user_id=o.user_id AND p.object_key=o.object_key " +
+      "WHERE p.user_id=? AND p.snapshot=? AND (o.storage_kind IS NULL OR o.storage_kind NOT IN ('d1',?)))")
+      .bind(stage,s.userId,stage,s.userId,base,u.auth_verifier,s.sessionId,now,s.userId,prefix+"catalog",prefix+"manifest",env.SYNC_R2?"r2":"d1",
+        s.userId,stage,body.partCount,s.userId,stage,env.SYNC_R2?"r2":"d1"),
+    db.prepare("UPDATE users SET revision=?,updated_at=?,kdf_salt=?,kdf_iterations=?,server_salt=?,auth_verifier=?,failed_attempts=0,locked_until=0 " +
+      "WHERE id=? AND revision=? AND EXISTS(SELECT 1 FROM accounts WHERE user_id=? AND snapshot=?)")
+      .bind(base+1,now,kdf,iterations,salt,verifier,s.userId,base,s.userId,stage)
+  ];
+  if (rotate) ops.push(db.prepare("DELETE FROM sessions WHERE user_id=? AND id<>? AND EXISTS(SELECT 1 FROM users WHERE id=? AND auth_verifier=?)")
+    .bind(s.userId,s.sessionId,s.userId,verifier));
+  ops.push(db.prepare("DELETE FROM snapshot_stages WHERE user_id=? AND id=? AND session_id=? " +
+    "AND EXISTS(SELECT 1 FROM accounts WHERE user_id=? AND snapshot=?)").bind(s.userId,stage,s.sessionId,s.userId,stage));
+  const results = await db.batch(ops);
+  if (!results[0].meta.changes || !results[1].meta.changes) return conflict();
+  const maintenance=retireSnapshots(env,s.userId,now).catch(()=>console.warn("snapshot cleanup deferred"));
+  if (ctx?.waitUntil) ctx.waitUntil(maintenance); else await maintenance;
+  if (rotate) await audit(env,s,"rotate");
+  return json({ok:true,revision:base+1});
+}
+
+async function syncV2(request,env,s,a,path,ctx) {
+  const method = request.method, uid = s.userId, db = env.SYNC_DB;
+  const read = method==="GET" || method==="HEAD";
+  if (!a.vault_access) return proofError();
+  if (path === "/v2/sync/commit" && method === "POST") return commitSnapshot(request,env,s,ctx);
+  if (path === "/v2/sync/index" && method === "POST") return indexParts(request,env,s);
+  const part = /^\/v2\/sync\/parts\/([0-9a-f]{64})$/.exec(path);
+  if (part) {
+    const key = "sync-v2/parts/" + part[1];
+    if (read) return getObject(env,uid,key,method==="HEAD");
+    if (method==="PUT") return writeImmutable(env,uid,key,request,PART_BYTES,part[1]);
+  }
+  // Old D1 media remains readable after attaching an R2 bucket.
+  const old = /^\/v2\/sync\/blobs\/([A-Za-z0-9._-]{1,128}\.svault)$/i.exec(path);
+  if (read && old) return getObject(env,uid,"sync-v1/blobs/"+old[1],method==="HEAD");
+  const type = /^\/v2\/sync\/(catalog|manifest)$/.exec(path)?.[1];
+  if (!type) return errorJson("接口不存在。",404);
+  if (read) {
+    const key = a.snapshot ? "sync-v2/"+a.snapshot+"/"+type : "sync-v1/"+type+".sealed";
+    const reply = await getObject(env,uid,key,method==="HEAD");
+    if (reply.status===404 && (a.snapshot || s.revision>0)) return errorJson("快照缺失。",503,"storage_inconsistent");
+    reply.headers.set("x-stealth-revision",String(s.revision));
+    return reply;
+  }
+  if (method!=="PUT") return errorJson("不支持的操作。",405);
+  if (!request.headers.has("x-stealth-base-revision")) return conflict();
+  const base = Number(request.headers.get("x-stealth-base-revision"));
+  if (base !== s.revision) return conflict();
+  let stage = request.headers.get("x-stealth-stage");
+  if (type==="catalog") {
+    stage = crypto.randomUUID();
+    await db.prepare("INSERT INTO snapshot_stages VALUES(?,?,?,?,?)").bind(stage,uid,s.sessionId,base,clockSeconds()).run();
+  } else if (!SESSION_ID_RE.test(stage || "") || !await db.prepare(
+     "SELECT 1 FROM snapshot_stages WHERE id=? AND user_id=? AND session_id=? AND base_revision=?")
+     .bind(stage,uid,s.sessionId,base).first()) return conflict();
+  const reply = await writeImmutable(env,uid,"sync-v2/"+stage+"/"+type,request,MAX_META_BYTES);
+  reply.headers.set("x-stealth-stage",stage);
+  return reply;
+}
+
+async function dispatchAccount(request,env,session,path,account,ctx) {
+  const db=env.SYNC_DB, uid=session.userId;
+  if (path==="/v2/vaults/access" && request.method==="POST")
+    return vaultAccess(request,env,session,account);
+  if (path==="/v2/auth/logout" && request.method==="POST") {
+    const out=await db.prepare("DELETE FROM sessions WHERE id=?").bind(session.sessionId).run();
+    if (account.bound!==null && out.meta.changes===1) await audit(env,session,"logout");
+    return json({ok:true});
+  }
+  if (account.bound===null) return proofError();
+  if (path.startsWith("/v2/sync/")) return syncV2(request,env,session,account,path,ctx);
+  if (path==="/v2/devices/current" && request.method==="PATCH") {
+    const name = (await readJson(request,1024))?.deviceName;
+    if (typeof name !== "string" || !name.trim() || name.length>64 || /[\p{C}]/u.test(name)) return errorJson("设备名称无效。");
+    const renamed=await db.prepare("UPDATE sessions SET device_name=? WHERE id=? AND user_id=?").bind(name.trim(),session.sessionId,uid).run();
+    if (!renamed.meta.changes) return errorJson("请重新登录。",401);
+    await audit(env,{...session,deviceName:name.trim()},"rename");
+    return json({ok:true});
+  }
+  if (path==="/v2/devices" && request.method==="GET") return "/v1/sync/overview";
+  if (path.startsWith("/v2/devices/") && (request.method==="DELETE" || (path==="/v2/devices/revoke-others" && request.method==="POST")))
+    return path.replace("/v2/devices/","/v1/auth/sessions/");
+  return errorJson("接口不存在。",404);
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     try {
       const url = new URL(request.url);
-      const path = url.pathname;
+      let path = url.pathname;
       const method = request.method.toUpperCase();
 
       if (path === "/health" && method === "GET") {
         return json({
           ok: true,
           service: "stealth-cloud-sync",
-          version: 4,
+          version: 5,
+          accountProtocol: 2,
+          emailLogin: mailConfigured(env),
+          partBytes: PART_BYTES,
           storage: env.SYNC_R2 ? "r2" : "d1",
           maxBlobBytes: env.SYNC_R2 ? 0 : MAX_D1_BLOB_BYTES,
           updatesFeed: true,
@@ -558,13 +933,15 @@ export default {
         }
       }
 
-      // --- Auth endpoints ---
+      if (path === "/v2/auth/code" && method === "POST") return await startEmail(request,env);
+      if (path === "/v2/auth/verify" && method === "POST") return await verifyEmail(request,env);
+      // --- Legacy auth endpoints ---
       if (path === "/v1/auth/kdf" && method === "POST") {
         const body = await readJson(request);
         const email = normalizeEmail(body?.email);
         if (!email) return errorJson("请输入有效的邮箱地址。", 400);
 
-        const user = await env.SYNC_DB.prepare("SELECT kdf_salt, kdf_iterations FROM users WHERE email = ?")
+        const user = await env.SYNC_DB.prepare("SELECT kdf_salt, kdf_iterations FROM users WHERE email = ? AND NOT EXISTS (SELECT 1 FROM accounts WHERE user_id=users.id)")
           .bind(email)
           .first();
         if (user) {
@@ -575,38 +952,10 @@ export default {
         return json({ ok: true, kdfSaltHex: bytesToHex(fake.subarray(0, 16)), kdfIterations: 600000 });
       }
 
-      if (path === "/v1/auth/register" && method === "POST") {
-        const body = await readJson(request);
-        const email = normalizeEmail(body?.email);
-        const kdfSaltHex = typeof body?.kdfSaltHex === "string" ? body.kdfSaltHex.trim() : "";
-        const kdfIterations = Number(body?.kdfIterations || 600000);
-        const authHashHex = typeof body?.authHashHex === "string" ? body.authHashHex.trim() : "";
-
-        if (!email) return errorJson("请输入有效的邮箱地址。", 400);
-        if (kdfSaltHex.length !== 32 || !HEX_RE.test(kdfSaltHex)) return errorJson("KDF 盐值格式无效。", 400);
-        if (!Number.isInteger(kdfIterations) || kdfIterations < 100000 || kdfIterations > 2000000)
-          return errorJson("KDF 迭代次数超出安全范围。", 400);
-        if (authHashHex.length !== 64 || !HEX_RE.test(authHashHex)) return errorJson("鉴权哈希格式无效。", 400);
-
-        const existing = await env.SYNC_DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
-        if (existing) return errorJson("该邮箱已注册，请直接选择「登录已有账号」。", 409, "email_exists");
-
-        const userId = crypto.randomUUID();
-        const serverSalt = randomHex(16);
-        const verifier = await computeServerVerifier(authHashHex, serverSalt);
-        const now = Math.floor(Date.now() / 1000);
-
-        await env.SYNC_DB.prepare(
-          "INSERT INTO users (id, email, kdf_salt, kdf_iterations, server_salt, auth_verifier, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)"
-        )
-          .bind(userId, email, kdfSaltHex.toLowerCase(), kdfIterations, serverSalt, verifier, now, now)
-          .run();
-
-        const appVer = body?.appVersion || request.headers.get("x-stealth-app-version") || "";
-        const session = await issueSession(env, userId, body?.deviceId, body?.deviceName, appVer, verifier);
-        if (!session) return errorJson("凭据已更改，请重新登录。", 401, "invalid_credentials");
-        return json({ ok: true, userId, email, sessionId: session.sessionId, accessToken: session.token, expiresAtUtc: session.expiresAtUtc }, 201);
-      }
+      // Keep legacy sign-in for migration, never permit a new unverified claim
+      // on an address, even when the mail provider is temporarily unavailable.
+      if (path === "/v1/auth/register" && method === "POST")
+        return errorJson("请升级 Stealth 并使用验证码登录。",426,"upgrade_required");
 
       if (path === "/v1/auth/login" && method === "POST") {
         const body = await readJson(request);
@@ -616,7 +965,7 @@ export default {
           return errorJson("邮箱或主密码不正确。", 401, "invalid_credentials");
 
         const user = await env.SYNC_DB.prepare(
-          "SELECT id, email, server_salt, auth_verifier, failed_attempts, locked_until FROM users WHERE email = ?"
+          "SELECT id, email, server_salt, auth_verifier, failed_attempts, locked_until FROM users WHERE email = ? AND NOT EXISTS (SELECT 1 FROM accounts WHERE user_id=users.id)"
         )
           .bind(email)
           .first();
@@ -640,6 +989,18 @@ export default {
       const session = await authenticate(request, env);
       if (!session) return errorJson("登录状态已过期或无效，请重新登录云端同步。", 401, "unauthorized");
 
+      const account = await env.SYNC_DB.prepare(
+        "SELECT a.bound,a.snapshot,c.vault_access FROM account_sessions c LEFT JOIN accounts a ON a.user_id=? WHERE c.id=?"
+      ).bind(session.userId,session.sessionId).first();
+      if (path.startsWith("/v2/")) {
+        if (!account) return errorJson("请重新登录。",401,"unauthorized");
+        const next = await dispatchAccount(request,env,session,path,account,ctx);
+        if (typeof next !== "string") return next;
+        path = next;
+      } else if (account || await env.SYNC_DB.prepare("SELECT 1 FROM accounts WHERE user_id=?").bind(session.userId).first()) {
+        return errorJson("请在新版 Stealth 中登录。",401,"unauthorized");
+      }
+
       if (path === "/v1/auth/me" && method === "GET") {
         return json({
           ok: true,
@@ -661,6 +1022,7 @@ export default {
         const res = await env.SYNC_DB.prepare("DELETE FROM sessions WHERE user_id = ? AND id != ?")
           .bind(session.userId, session.sessionId)
           .run();
+        if (account && res.meta.changes) await audit(env,session,"revoke_others");
         return json({ ok: true, revokedCount: Number(res?.meta?.changes || 0) });
       }
 
@@ -676,6 +1038,7 @@ export default {
         if (changes === 0) {
           return errorJson("该设备会话不存在或已下线。", 404, "session_not_found");
         }
+        if (account) await audit(env,session,"revoke");
         return json({ ok: true, revokedSessionId: targetId, revokedCurrent: targetId === session.sessionId });
       }
 
@@ -684,9 +1047,9 @@ export default {
           `SELECT
              COUNT(*) AS object_count,
              COALESCE(SUM(byte_length), 0) AS total_bytes,
-             COALESCE(SUM(CASE WHEN object_key LIKE 'sync-v1/blobs/%' THEN 1 ELSE 0 END), 0) AS blob_count,
-             COALESCE(SUM(CASE WHEN object_key LIKE 'sync-v1/blobs/%' THEN byte_length ELSE 0 END), 0) AS blob_bytes,
-             COALESCE(SUM(CASE WHEN object_key NOT LIKE 'sync-v1/blobs/%' THEN byte_length ELSE 0 END), 0) AS meta_bytes,
+             COALESCE(SUM(CASE WHEN object_key LIKE 'sync-v1/blobs/%' OR object_key LIKE 'sync-v2/parts/%' THEN 1 ELSE 0 END), 0) AS blob_count,
+             COALESCE(SUM(CASE WHEN object_key LIKE 'sync-v1/blobs/%' OR object_key LIKE 'sync-v2/parts/%' THEN byte_length ELSE 0 END), 0) AS blob_bytes,
+             COALESCE(SUM(CASE WHEN object_key NOT LIKE 'sync-v1/blobs/%' AND object_key NOT LIKE 'sync-v2/parts/%' THEN byte_length ELSE 0 END), 0) AS meta_bytes,
              COALESCE(MAX(updated_at), 0) AS last_object_updated_at
            FROM sync_objects
            WHERE user_id = ? AND storage_kind <> 'staging'`
@@ -694,6 +1057,9 @@ export default {
           .bind(session.userId)
           .first();
         const devices = await listActiveDevices(env, session.userId, session.sessionId);
+        const events = account ? (await env.SYNC_DB.prepare(
+          "SELECT device,kind,happened_at AS happenedAt FROM account_events WHERE user_id=? ORDER BY happened_at DESC,rowid DESC LIMIT 20"
+        ).bind(session.userId).all()).results : [];
         const lastUpdatedSec = Math.max(Number(stats?.last_object_updated_at || 0), session.userUpdatedAt || 0);
         return json({
           ok: true,
@@ -710,7 +1076,7 @@ export default {
             metaBytes: Number(stats?.meta_bytes || 0),
             lastUpdatedAtUtc: lastUpdatedSec > 0 ? new Date(lastUpdatedSec * 1000).toISOString() : null,
           },
-          devices,
+          devices, events,
         });
       }
 

@@ -84,6 +84,9 @@ internal static class CloudSyncSelfTest
         string syncRoot = Path.Combine(root, "stealth-cloud-sync");
         Directory.CreateDirectory(syncRoot);
         await CheckResetCloudProfileAsync(Path.Combine(syncRoot, "reset-profile"), report);
+#if DEBUG || CORE_VALIDATION
+        await AccountIntegration.RunAsync(syncRoot, Check);
+#endif
 
         // 1. Zero-knowledge dual derivation & AEAD frame integrity
         byte[] testMaster = CryptoService.GenerateRandomBytes(CryptoService.KeySize);
@@ -200,6 +203,8 @@ internal static class CloudSyncSelfTest
         Check(vaultB.VisibleItems.Count == 1 && (await ReadDecryptedBytesAsync(vaultB, vaultB.VisibleItems[0])).SequenceEqual(payload1),
             "device B decrypted media 1 matches original bytes");
 
+        Check(!syncB.LoadProfile().Config.SyncEnabled, "legacy restore also requires explicit consent for new uploads");
+        await syncB.ConfirmScopeAsync(true,true,default);
         // Immediate no-op sync on Device B
         var noopB = await syncB.SyncAsync(CloudSyncMode.SmartMerge);
         Check(noopB.Direction == "noop" && noopB.UploadedBlobs == 0 && noopB.DownloadedBlobs == 0,

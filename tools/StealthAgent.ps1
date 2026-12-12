@@ -36,7 +36,7 @@ function Set-Field($Element, [string]$Text) {
 
 function Get-State {
     if (Find-Element 'UnlockPasswordBox') { return 'locked' }
-    if (Find-Element 'SetupButton') { return 'setup' }
+    if ((Find-Element 'LocalSetupButton') -or (Find-Element 'SetupButton')) { return 'setup' }
     if ((Find-Element 'LockWorkspace').Current.ItemStatus -ceq 'unlocked') { return 'unlocked' }
     return 'unavailable'
 }

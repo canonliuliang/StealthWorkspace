@@ -18,7 +18,7 @@ namespace StealthWorkspace
                 string state = "missing";
                 if (NavFrame.Content is LockPage { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0 } page)
                 {
-                    foreach (string name in new[] { "OpeningStatus", "UnlockPasswordBox", "RetryButton", "SetupMasterPwd" })
+                    foreach (string name in new[] { "OpeningStatus", "UnlockPasswordBox", "RetryButton", "LocalSetupButton", "SetupMasterPwd" })
                     {
                         if (page.FindName(name) is not FrameworkElement { Visibility: Visibility.Visible, ActualWidth: > 0, ActualHeight: > 0 } field)
                             continue;
@@ -191,10 +191,15 @@ namespace StealthWorkspace
             using var other = await vault.VerifyPasswordAsync("Fixture-VisualOther#456");
             if (!vault.ApplyUnlock(other) || !vault.IsDecoyMode) throw new InvalidOperationException("Expected decoy session.");
             OnUnlocked();
+            NavigateToAccount();
+            if (NavFrame.Content is AccountPage || _navigation == null ||
+                _navigation.FooterMenuItems.OfType<NavigationViewItem>().Any(x => x.Tag is "account" && x.Visibility != Visibility.Collapsed))
+                throw new InvalidOperationException("Account navigation exposed in the decoy session.");
+            SmokeTest.Report("account: decoy hides account entry and blocks direct navigation");
             NavigateToPage(typeof(SettingsPage), null, null, force: true);
             await WaitAboutAsync(() => NavFrame.Content is SettingsPage { IsLoaded: true }, "decoy preferences");
             var decoy = (SettingsPage)NavFrame.Content;
-            foreach (string term in new[] { "诱饵", "重置保险箱", "备份", "云同步" })
+            foreach (string term in new[] { "诱饵", "重置保险箱", "备份", "云同步", "Stealth 账号" })
             {
                 ((TextBox)decoy.FindName("SettingsSearch")).Text = term;
                 if (((TextBlock)decoy.FindName("SettingsMatches")).Text != "找到 0 项设置" ||
@@ -307,7 +312,8 @@ namespace StealthWorkspace.Pages
             BrowserTabView.SelectedItem = last;
             await WaitAuditAsync(() => last.IsLoaded && last.IsSelected, 5000);
             if (!last.Focus(FocusState.Keyboard)) throw new InvalidOperationException("Last tab refused keyboard focus.");
-            await Task.Delay(200);
+            await WaitAuditAsync(() => Find<Button>(last, "CloseButton") is
+                { Visibility: Visibility.Visible, ActualWidth: >= 32, ActualHeight: >= 32 });
             var close = Find<Button>(last, "CloseButton");
             if (close is not { Visibility: Visibility.Visible } || close.ActualWidth < 32 || close.ActualHeight < 32)
                 throw new InvalidOperationException("Selected tab has no accessible close target.");
@@ -315,8 +321,12 @@ namespace StealthWorkspace.Pages
                 ?? throw new InvalidOperationException("Tab list viewport missing.");
             var viewport = Find<ScrollViewer>(list, "ScrollViewer")
                 ?? throw new InvalidOperationException("Tab scroll viewport missing.");
-            var closeBounds = close.TransformToVisual(viewport).TransformBounds(
+            // Virtualization and keyboard scrolling complete on separate layout passes.
+            // Require the actual native target to be on screen before invoking it.
+            Windows.Foundation.Rect Bounds() => close.TransformToVisual(viewport).TransformBounds(
                 new Windows.Foundation.Rect(0, 0, close.ActualWidth, close.ActualHeight));
+            await WaitAuditAsync(() => Bounds().Left >= -1 && Bounds().Right <= viewport.ActualWidth + 1, 3000);
+            var closeBounds = Bounds();
             if (closeBounds.Left < -1 || closeBounds.Right > viewport.ActualWidth + 1)
                 throw new InvalidOperationException($"Selected tab close outside viewport ({closeBounds} within {viewport.ActualWidth}).");
             int count = BrowserTabView.TabItems.Count;

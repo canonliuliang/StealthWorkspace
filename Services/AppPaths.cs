@@ -13,6 +13,7 @@ public static class AppPaths
     internal const string LegacyImportDisabledFileName = ".legacy-import-disabled";
     private static readonly object Gate = new();
     private static string? _dataRoot;
+    private static string? _activeRoot;
     private static string? _securedPortable;
 
     private static void SecurePortable(string root, string? finalLocation = null)
@@ -85,11 +86,19 @@ public static class AppPaths
         lock (Gate)
         {
             _overrideRoot = WorkspaceFileName.FullPath(root);
+            _activeRoot = null;
         }
     }
 
-    /// <summary>Keep using an existing writable vault; copy it intact if its root is unwritable.</summary>
     public static string DataRoot
+    {
+        get { lock (Gate) return _activeRoot ??= VaultSpaces.Resolve(BaseRoot); }
+    }
+
+    internal static bool IsSecondary => !DataRoot.Equals(BaseRoot, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Keep using an existing writable vault; copy it intact if its root is unwritable.</summary>
+    internal static string BaseRoot
     {
         get
         {
@@ -116,13 +125,15 @@ public static class AppPaths
             || File.Exists(Path.Combine(root, "remove.dat"))
             || File.Exists(Path.Combine(root, "rotate.dat"))
             || File.Exists(Path.Combine(root, ".migrated"))
+            || Directory.Exists(Path.Combine(root, VaultSpaces.DirectoryName))
             || IsLegacyImportDisabled(root);
 
         string[] roots = { portable, local, legacy };
         string? existing = roots.FirstOrDefault(HasVault)
             ?? roots.FirstOrDefault(root => File.Exists(Path.Combine(root, "settings.dat")));
         if (existing != null && CanWriteVault(existing)) return existing;
-        if (existing != null && !string.Equals(existing, legacy, StringComparison.OrdinalIgnoreCase))
+        if (existing != null && (!string.Equals(existing, legacy, StringComparison.OrdinalIgnoreCase)
+            || Directory.Exists(Path.Combine(existing, VaultSpaces.DirectoryName))))
             return existing; // Never silently reopen an older copy of a migrated vault.
 
         foreach (string target in new[] { local, portable })

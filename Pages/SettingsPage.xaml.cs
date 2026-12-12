@@ -10,6 +10,13 @@ namespace StealthWorkspace.Pages;
 public sealed partial class SettingsPage : Page
 {
     private bool _isLoaded;
+    private string? _accountTarget;
+
+    protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        _accountTarget = e.Parameter as string;
+    }
     private VaultWork? _work;
     private bool _picking;
     private SettingsService.BookmarkSession? _pageSession;
@@ -120,6 +127,17 @@ public sealed partial class SettingsPage : Page
         _isLoaded = true;
         VaultWork.Changed += UpdateActions;
         UpdateActions();
+        if (_accountTarget is "password" or "backup" && !VaultService.Instance.IsDecoyMode)
+        {
+            bool password = _accountTarget == "password";
+            _accountTarget = null;
+            SettingsCategories.SelectedItem = SettingsCategories.Items.First(x => x.Tag?.ToString() == (password ? "privacy" : "data"));
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_isLoaded && !VaultService.Instance.IsDecoyMode)
+                    (password ? VaultSecuritySection : BackupSection).StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0 });
+            });
+        }
     }
 
     private async void OpenAbout_Click(object sender, RoutedEventArgs e) => await AboutDialog.OpenAsync(this);
@@ -387,12 +405,8 @@ public sealed partial class SettingsPage : Page
 
             var progress = CreateProgress("正在重新加密真实媒体…");
             _work!.Token.ThrowIfCancellationRequested();
-            byte[]? previousCloudKey = null;
-            if (Services.CloudSync.CloudSyncService.Instance.LoadProfile().Config.IsSignedIn)
-            {
-                try { previousCloudKey = VaultService.Instance.CopyUnlockedCloudKeyMaterial().MasterKeyCopy; }
-                catch { }
-            }
+            var cloud = Services.CloudSync.CloudSyncService.Instance;
+            byte[]? previousCloudKey = await cloud.PreparePasswordChangeAsync(_work.Token);
             try
             {
                 await VaultService.Instance.ChangeMasterPasswordAsync(newPassword, verify, progress, _work.Token);
@@ -406,8 +420,8 @@ public sealed partial class SettingsPage : Page
                     }
                     catch (Exception cloudEx)
                     {
-                        AppLog.Warn("云端主密码轮换未完成", cloudEx);
-                        ShowInfo("本机主密码已更新，但云端同步暂未连上，请稍后重新登录云端同步。", InfoBarSeverity.Warning);
+                        AppLog.Warn("云端主密码轮换未完成：" + cloudEx.GetType().Name);
+                        ShowInfo("本机主密码已更新，云端更新尚未确认。请保留原主密码，在账号页检查同步状态。", InfoBarSeverity.Warning);
                     }
                 }
                 else
@@ -424,7 +438,7 @@ public sealed partial class SettingsPage : Page
         catch (Exception ex)
         {
             AppLog.Error("修改主密码失败", ex);
-            ShowInfo("修改主密码失败：" + ex.Message, InfoBarSeverity.Error);
+            ShowInfo(Services.CloudSync.CloudSyncService.UserMessage(ex), InfoBarSeverity.Error);
         }
         finally
         {

@@ -39,7 +39,7 @@
                             <ContentControl x:Name="LockBrandPlate" Template="{StaticResource WorkspaceBrandTemplate}" Width="56" Height="56" IsTabStop="False" AutomationProperties.AccessibilityView="Raw"/>
                             <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
                                 <TextBlock Text="Stealth" Style="{StaticResource StealthPageTitleStyle}"/>
-                                <TextBlock Text="私人工作区" Style="{StaticResource StealthCaptionStyle}"/>
+                                <TextBlock x:Name="WorkspaceLabel" Text="私人工作区" Style="{StaticResource StealthCaptionStyle}"/>
                             </StackPanel>
                         </Grid>
                         <!-- Existing vault -->
@@ -62,36 +62,75 @@
 
                         <!-- State B: First-time Workspace Setup -->
                         <StackPanel x:Name="SetupPanel" x:Load="False" Spacing="14" Visibility="Collapsed">
-                            <TextBlock Text="创建保险箱" Style="{StaticResource StealthSectionTitleStyle}" />
-                            <PasswordBox x:Name="SetupMasterPwd" Header="设置访问密码" PlaceholderText="至少 15 个字符" PasswordRevealMode="Hidden" />
-                            <PasswordBox x:Name="SetupConfirmPwd" Header="确认密码" PlaceholderText="再次输入密码" PasswordRevealMode="Hidden" />
-
-                            <CheckBox x:Name="SetDecoyPassword" Content="设置诱饵密码（可选）" Checked="DecoySetupChanged" Unchecked="DecoySetupChanged" />
-                            <StackPanel x:Name="DecoySetupFields" Spacing="10" Visibility="Collapsed">
-                                <TextBlock Text="遇到胁迫或盘查时，输入诱饵密码会进入一个独立的无害空间；真实资料不会显示。"
-                                           FontSize="12" TextWrapping="Wrap"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <PasswordBox x:Name="SetupDecoyPwd" Header="诱饵密码" PlaceholderText="至少 15 个字符" PasswordRevealMode="Hidden" />
-                                <PasswordBox x:Name="SetupDecoyConfirmPwd" Header="确认诱饵密码" PlaceholderText="再次输入诱饵密码" PasswordRevealMode="Hidden" />
+                            <StackPanel x:Name="WelcomePanel" Spacing="12">
+                                <Button x:Name="LocalSetupButton" AutomationProperties.AutomationId="LocalSetupButton"
+                                        AutomationProperties.Name="仅在本机使用" Click="LocalSetup_Click" Padding="16,14"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                    <Grid ColumnSpacing="14">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <Border Width="40" Height="40" CornerRadius="12" Background="{ThemeResource StealthBrandSubtleBrush}">
+                                            <FontIcon Glyph="&#xE7F8;" Foreground="{ThemeResource StealthBrandBrush}" FontSize="20"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                            <TextBlock Text="仅在本机使用" Style="{StaticResource StealthSectionTitleStyle}"/>
+                                            <TextBlock Text="创建本机保险箱，随时可以登录" Style="{StaticResource StealthCaptionStyle}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <FontIcon Grid.Column="2" Glyph="&#xE76C;" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12"/>
+                                    </Grid>
+                                </Button>
+                                <Button x:Name="RestoreCloudButton" AutomationProperties.AutomationId="RestoreCloudButton"
+                                        AutomationProperties.Name="登录 Stealth" Click="RestoreCloud_Click" Padding="16,14"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                    <Grid ColumnSpacing="14">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <Border Width="40" Height="40" CornerRadius="12" Background="{ThemeResource StealthBrandSubtleBrush}">
+                                            <FontIcon Glyph="&#xE753;" Foreground="{ThemeResource StealthBrandBrush}" FontSize="20"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                            <TextBlock Text="登录 Stealth" Style="{StaticResource StealthSectionTitleStyle}"/>
+                                            <TextBlock Text="邮箱验证码登录，或找回云端保险箱" Style="{StaticResource StealthCaptionStyle}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <FontIcon Grid.Column="2" Glyph="&#xE76C;" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12"/>
+                                    </Grid>
+                                </Button>
+                                <Button x:Name="RestoreBackupButton" HorizontalAlignment="Center" Style="{ThemeResource SubtleButtonStyle}"
+                                        Click="RestoreBackup_Click" ToolTipService.ToolTip="本机备份需原 Windows 账户，换机请使用迁移包">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE8E5;" FontSize="15"/>
+                                        <TextBlock Text="从备份或迁移包恢复"/>
+                                    </StackPanel>
+                                </Button>
                             </StackPanel>
+                            <StackPanel x:Name="CreationPanel" Spacing="14" Visibility="Collapsed">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <Button x:Name="BackToWelcome" Style="{ThemeResource SubtleButtonStyle}" Padding="8" Click="BackToWelcome_Click"
+                                            AutomationProperties.Name="返回" ToolTipService.ToolTip="返回">
+                                        <FontIcon Glyph="&#xE72B;" FontSize="16"/>
+                                    </Button>
+                                    <TextBlock Grid.Column="1" Text="创建保险箱" VerticalAlignment="Center" Style="{StaticResource StealthSectionTitleStyle}"/>
+                                </Grid>
+                                <TextBlock x:Name="CreationHint" Style="{StaticResource StealthCaptionStyle}" TextWrapping="Wrap"/>
+                                <PasswordBox x:Name="SetupMasterPwd" Header="设置主密码" PlaceholderText="至少 15 个字符" PasswordRevealMode="Hidden" />
+                                <PasswordBox x:Name="SetupConfirmPwd" Header="确认主密码" PlaceholderText="再次输入主密码" PasswordRevealMode="Hidden" />
 
-                            <Button x:Name="SetupButton"
-                                    Content="创建并解锁"
-                                    Style="{ThemeResource AccentButtonStyle}"
-                                    HorizontalAlignment="Stretch"
-                                    MinHeight="40"
-                                    Margin="0,8,0,0"
-                                    Click="SetupConfirmBtn_Click" />
-                            <Border BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,4,0,0" />
-                            <TextBlock Text="已有保险箱" Style="{ThemeResource BodyStrongTextBlockStyle}" />
-                            <Grid ColumnSpacing="10">
-                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-                                <Button x:Name="RestoreBackupButton" Content="从备份恢复" Click="RestoreBackup_Click"
-                                        ToolTipService.ToolTip="从本机备份或换机迁移包恢复" HorizontalAlignment="Stretch"/>
-                                <Button x:Name="RestoreCloudButton" Grid.Column="1" Content="从云端恢复" Click="RestoreCloud_Click"
-                                        ToolTipService.ToolTip="登录云端同步恢复" HorizontalAlignment="Stretch"/>
-                            </Grid>
-                            <TextBlock Text="本机备份需要原 Windows 账户，换机可使用迁移包。云端恢复需要原邮箱和主密码。恢复后请用原密码解锁。" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}" />
+                                <CheckBox x:Name="SetDecoyPassword" Content="设置诱饵密码（可选）" Checked="DecoySetupChanged" Unchecked="DecoySetupChanged" />
+                                <StackPanel x:Name="DecoySetupFields" Spacing="10" Visibility="Collapsed">
+                                    <TextBlock Text="遇到胁迫或盘查时，输入诱饵密码会进入一个独立的无害空间；真实资料不会显示。"
+                                               FontSize="12" TextWrapping="Wrap"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <PasswordBox x:Name="SetupDecoyPwd" Header="诱饵密码" PlaceholderText="至少 15 个字符" PasswordRevealMode="Hidden" />
+                                    <PasswordBox x:Name="SetupDecoyConfirmPwd" Header="确认诱饵密码" PlaceholderText="再次输入诱饵密码" PasswordRevealMode="Hidden" />
+                                </StackPanel>
+
+                                <Button x:Name="SetupButton"
+                                        Content="创建并解锁"
+                                        Style="{ThemeResource AccentButtonStyle}"
+                                        HorizontalAlignment="Stretch"
+                                        MinHeight="40"
+                                        Margin="0,8,0,0"
+                                        Click="SetupConfirmBtn_Click" />
+                            </StackPanel>
                         </StackPanel>
 
                         <!-- State C: Config corrupted / unreadable -->
@@ -109,6 +148,8 @@
                             </StackPanel>
                         </StackPanel>
 
+                        <Button x:Name="ChangeSpaceButton" Content="切换保险箱" Visibility="Collapsed" HorizontalAlignment="Center"
+                                Click="ChangeSpace_Click" Style="{ThemeResource SubtleButtonStyle}"/>
                         <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="0,8,0,0">
                             <Grid MinHeight="40">
                                 <Grid x:Name="BusyPanel" x:Load="False" Visibility="Collapsed" HorizontalAlignment="Center"

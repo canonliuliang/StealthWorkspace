@@ -258,7 +258,7 @@
         </Border>
         <Border x:Name="ResetSection" Visibility="Collapsed" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="10">
-          <controls:SettingRow Title="重置保险箱" Description="销毁全部保险箱数据，此操作无法撤销。需要再次验证主密码。" Glyph="&#xE74D;">
+          <controls:SettingRow Title="重置保险箱" Description="仅销毁当前保险箱的本机资料，不影响其他保险箱和云端副本。操作无法撤销。" Glyph="&#xE74D;">
             <controls:SettingRow.Editor>
               <Button x:Name="ResetVaultBtn" Content="重置保险箱" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Click="ResetVaultBtn_Click"/>
             </controls:SettingRow.Editor>
@@ -404,46 +404,19 @@
             </StackPanel>
           </StackPanel>
         </Border>
-        <Border x:Name="CloudSyncSection" Visibility="Collapsed" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="10" Padding="16">
-          <StackPanel Spacing="10">
-            <Grid ColumnSpacing="10">
-              <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <FontIcon Glyph="&#xE753;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource StealthBrandBrush}" />
-                <TextBlock Text="云端同步" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+        <Border x:Name="CloudSyncSection" Visibility="Collapsed">
+          <Button x:Name="OpenAccountButton" AutomationProperties.Name="打开 Stealth 账号"
+                  Click="OpenAccount_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="10" Padding="16,14">
+            <Grid ColumnSpacing="14">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <FontIcon Glyph="&#xE77B;" Foreground="{ThemeResource StealthBrandBrush}" FontSize="20"/>
+              <StackPanel Grid.Column="1" Spacing="4">
+                <TextBlock Text="Stealth 账号" Style="{ThemeResource BodyStrongTextBlockStyle}"/>
+                <TextBlock x:Name="CloudSyncStatusText" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}"/>
               </StackPanel>
-              <Border x:Name="CloudSyncBadgeBorder" Grid.Column="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
-                <TextBlock MaxWidth="176" TextTrimming="CharacterEllipsis" x:Name="CloudSyncBadgeText" Text="未登录" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-              </Border>
+              <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
             </Grid>
-            <TextBlock x:Name="CloudSyncStatusText" Text="登录后，在多台电脑间同步收藏夹、网站组与加密保险库。数据在本机用主密码加密。" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}" />
-            <Border x:Name="CloudSyncMetricsStrip" Visibility="Collapsed" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="10,6">
-              <TextBlock x:Name="CloudSyncMetricsText" Style="{StaticResource StealthCaptionStyle}" TextWrapping="Wrap" />
-            </Border>
-            <CheckBox x:Name="CloudSyncAutoCheck" Content="解锁或有更改时自动双向同步" IsChecked="True" Visibility="Collapsed" Checked="CloudSyncAutoCheck_Changed" Unchecked="CloudSyncAutoCheck_Changed" FontSize="13" />
-            <ProgressBar x:Name="CloudSyncProgressBar" Minimum="0" Maximum="100" Value="0" Visibility="Collapsed" AutomationProperties.Name="云端同步进度" />
-            <StackPanel x:Name="CloudSyncConnectBtnCommands" Orientation="Horizontal" Spacing="8">
-              <Button x:Name="CloudSyncConnectBtn" Content="开启云端同步" Style="{ThemeResource AccentButtonStyle}" Click="CloudSyncConnect_Click" />
-              <Button x:Name="CloudSyncNowBtn" Content="立即同步" Style="{ThemeResource AccentButtonStyle}" Click="CloudSyncNow_Click" Visibility="Collapsed" />
-              <Button x:Name="CloudSyncDetailsBtn" Click="CloudSyncDetails_Click" Visibility="Collapsed" AutomationProperties.Name="已登录设备与同步状态明细">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                  <FontIcon Glyph="&#xE7F4;" FontSize="13" />
-                  <TextBlock Text="设备与明细" />
-                </StackPanel>
-              </Button>
-              <DropDownButton x:Name="CloudSyncMoreBtn" Content="更多" Visibility="Collapsed">
-                <DropDownButton.Flyout>
-                  <MenuFlyout Placement="BottomEdgeAlignedLeft">
-                    <MenuFlyoutItem Text="强制上传覆盖云端" Click="CloudSyncForceUpload_Click" />
-                    <MenuFlyoutItem Text="强制从云端覆盖本机" Click="CloudSyncForceDownload_Click" />
-                    <MenuFlyoutSeparator />
-                    <MenuFlyoutItem Text="退出云端同步账号" Click="CloudSyncDisconnect_Click" />
-                  </MenuFlyout>
-                </DropDownButton.Flyout>
-              </DropDownButton>
-              <Button x:Name="CloudSyncCancelBtn" Content="停止" Click="CloudSyncCancel_Click" Visibility="Collapsed" />
-            </StackPanel>
-          </StackPanel>
+          </Button>
         </Border>
         <StackPanel Tag="data" Spacing="8">
           <TextBlock Text="文件与缓存" Style="{StaticResource StealthSectionTitleStyle}"/>

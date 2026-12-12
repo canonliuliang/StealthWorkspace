@@ -139,6 +139,14 @@ public static class Program
             {
                 SmokeTest.Write();
             }
+            else if (ownsInstance && VaultSpaces.RestartRequested && !AppPaths.HasDataRootOverride
+                && Environment.ExitCode == 0 && Environment.ProcessPath is { } executable)
+            {
+                // Only after the old process has locked the vault and released its single-instance mutex.
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(executable)
+                    { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory })?.Dispose(); }
+                catch { NativeMethods.MessageBoxW(IntPtr.Zero, "保险箱已切换。请重新打开 Stealth。", "Stealth", 0); }
+            }
         }
     }
 

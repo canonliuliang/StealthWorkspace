@@ -121,12 +121,17 @@ public static partial class BrowserProfileManager
         PendingAccountCleanup[directory] = work;
         try
         {
-            // Disk cache removal is a second native operation. Grant it its own
-            // bounded wait only when the browser actually finished clearing visits.
+            // Creating the cleanup controller can take most of a slow cold start.
+            // Observe readiness, history and cache separately while keeping the
+            // previous 24 second total bound and exclusive ownership of this profile.
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            TimeSpan NextPhase() => TimeSpan.FromMilliseconds(
+                Math.Clamp(24000 - elapsed.ElapsedMilliseconds, 0L, 12000L));
+            await Task.WhenAny(work, finalizer.ControllerReady.Task).WaitAsync(NextPhase()).ConfigureAwait(false);
             var first = await Task.WhenAny(work, finalizer.HistoryCleared.Task)
-                .WaitAsync(TimeSpan.FromSeconds(12)).ConfigureAwait(false);
+                .WaitAsync(NextPhase()).ConfigureAwait(false);
             return first == work ? await work.ConfigureAwait(false) :
-                await work.WaitAsync(TimeSpan.FromSeconds(12)).ConfigureAwait(false);
+                await work.WaitAsync(NextPhase()).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {

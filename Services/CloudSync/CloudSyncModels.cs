@@ -22,8 +22,19 @@ public sealed class CloudSyncConfig
     public string AccessToken { get; set; } = string.Empty;
     public DateTime? TokenExpiresUtc { get; set; }
 
-    // Sync behavior (default: full automatic bidirectional sync of bookmarks + media vault)
+    // Existing V1 profiles already opted in. New email-only sessions explicitly start disconnected.
+    public int Protocol { get; set; } = 1;
+    public bool SyncEnabled { get; set; } = true;
+    public bool VaultBound { get; set; } = true;
+    public bool NeedsMigration { get; set; }
+    public string VaultSalt { get; set; } = "";
+    public int VaultIterations { get; set; }
+    public bool PasswordPending { get; set; }
+    public string Storage { get; set; } = "";
+    public long MaxBlobBytes { get; set; }
+    public long RemoteRevision { get; set; }
     public bool AutoSync { get; set; } = true;
+    public bool SyncBookmarks { get; set; } = true;
     public bool SyncMediaVault { get; set; } = true;
     public string DeviceId { get; set; } = Guid.NewGuid().ToString("N");
     public string DeviceName { get; set; } = Environment.MachineName;
@@ -38,10 +49,22 @@ public sealed class CloudSyncConfig
     public string EffectiveServerUrl =>
         string.IsNullOrWhiteSpace(ServerUrl) ? DefaultServerUrl : ServerUrl.Trim().TrimEnd('/');
 
-    internal CloudAccountDisplay Display() => new(IsSignedIn, Email, EffectiveServerUrl, DeviceName, AutoSync);
+    internal CloudAccountDisplay Display() => new(IsSignedIn, Email, EffectiveServerUrl, DeviceName, AutoSync,
+        SyncMediaVault, SyncEnabled, Protocol, VaultBound, Storage, MaxBlobBytes, RemoteRevision, PasswordPending, SyncBookmarks);
 }
 
-public sealed record CloudAccountDisplay(bool IsSignedIn, string Email, string EffectiveServerUrl, string DeviceName, bool AutoSync);
+public sealed record CloudAccountDisplay(bool IsSignedIn, string Email, string EffectiveServerUrl, string DeviceName, bool AutoSync,
+    bool IncludeMedia = true, bool SyncEnabled = false, int Protocol = 0, bool VaultBound = false,
+    string Storage = "", long MaxBlobBytes = 0, long RemoteRevision = 0, bool PasswordPending = false, bool IncludeBookmarks = true);
+
+public sealed record AccountEvent(string Device, string Kind, long HappenedAt);
+internal sealed record EmailChallenge(string ChallengeId, int ResendSeconds, int ExpiresSeconds);
+internal sealed record SignInChallenge(string Email, string Server, EmailChallenge Challenge, CloudHealthResult Health);
+internal sealed record VerifiedMailbox(string UserId, string Email, string SessionId, string AccessToken, DateTime ExpiresAtUtc,
+    bool NeedsMigration, bool Bound, long Revision, string KdfSaltHex, int KdfIterations);
+internal sealed record VaultAccessResult(bool Ok, string? SessionId, string? AccessToken, DateTime? ExpiresAtUtc);
+internal sealed record CloudRotation(string CurrentAuthHashHex, string KdfSaltHex, int KdfIterations, string AuthHashHex);
+internal sealed record SyncEstimate(int Bookmarks, int Groups, int Media, long Bytes, int TooLarge);
 
 public sealed class CloudSyncHistoryEntry
 {
@@ -86,6 +109,10 @@ public sealed class CloudSyncState
     public string LastSummary { get; set; } = string.Empty;
     public string LastError { get; set; } = string.Empty;
     public bool SessionRevoked { get; set; }
+    public bool ScopeChanged { get; set; }
+    public bool Conflict { get; set; }
+    public bool RemoteMedia { get; set; }
+    public bool RemoteBookmarks { get; set; }
     public int LastKnownBookmarkCount { get; set; }
     public int LastKnownMediaCount { get; set; }
     public List<CloudSyncHistoryEntry> History { get; set; } = [];
@@ -121,6 +148,10 @@ public sealed class CloudSyncState
             LastSummary = LastSummary,
             LastError = LastError,
             SessionRevoked = SessionRevoked,
+            ScopeChanged = ScopeChanged,
+            Conflict = Conflict,
+            RemoteMedia = RemoteMedia,
+            RemoteBookmarks = RemoteBookmarks,
             LastKnownBookmarkCount = LastKnownBookmarkCount,
             LastKnownMediaCount = LastKnownMediaCount,
             History = new List<CloudSyncHistoryEntry>(History?.Count ?? 0)
@@ -159,7 +190,7 @@ public sealed record CloudSyncOverview(
     string Storage,
     long MaxBlobBytes,
     CloudSyncStorageUsage Usage,
-    List<CloudSyncDeviceSession> Devices);
+    List<CloudSyncDeviceSession> Devices, List<AccountEvent>? Events = null);
 
 internal sealed class CloudSyncPersistedProfile
 {
@@ -167,9 +198,14 @@ internal sealed class CloudSyncPersistedProfile
     public string LocalVaultIdentity { get; set; } = string.Empty;
     public CloudSyncConfig Config { get; set; } = new();
     public CloudSyncState State { get; set; } = new();
+    public SyncBaseline? Baseline { get; set; }
 }
 
-public sealed record CloudSyncBlobEntry(string Name, long Length, string Sha256);
+public sealed record CloudSyncBlobEntry(string Name, long Length, string Sha256)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? Parts { get; set; }
+}
 
 public sealed record CloudSyncManifest(
     int SchemaVersion,
@@ -181,7 +217,11 @@ public sealed record CloudSyncManifest(
     string CatalogSha256,
     long CatalogLength,
     bool IncludesMedia,
-    List<CloudSyncBlobEntry> Blobs);
+    List<CloudSyncBlobEntry> Blobs)
+{
+    // V1 and earlier snapshots always included the bookmark tree.
+    public bool IncludesBookmarks { get; init; } = true;
+}
 
 public sealed record CloudSyncProgress(string Message, double Fraction);
 

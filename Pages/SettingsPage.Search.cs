@@ -32,7 +32,7 @@ public sealed partial class SettingsPage
             Add(VaultSecuritySection, "privacy", "保险箱密码 修改主密码 设置诱饵密码 移除诱饵空间 密码更换 验证 加密");
             Add(ResetSection, "privacy", "重置保险箱 销毁全部保险箱数据 主密码");
             Add(BackupSection, "data", "保险箱备份与换机 创建加密备份 检查备份 迁移包 本机备份 恢复 Windows 账户 收藏 标签组");
-            Add(CloudSyncSection, "data", "云端同步 云同步 账号 登录 邮箱 Cloudflare 收藏夹 网站组 保险库 设备 同步记录 同步状态 空间 下线 自动双向同步 上传 下载");
+            Add(CloudSyncSection, "data", "云端同步 云同步 Stealth 账号 登录 注册 验证码 换机 退出 邮箱 Cloudflare 收藏夹 网站组 保险库 设备 同步记录 同步状态 空间 下线 自动双向同步 上传 下载");
         }
         else
         {
@@ -65,7 +65,7 @@ public sealed partial class SettingsPage
         Grid.SetColumnSpan(SearchSettingControls, narrow ? 2 : 1);
         Grid.SetRow(SearchSettingControls, narrow ? 1 : 0);
         SearchSettingControls.Width = narrow ? double.NaN : Math.Min(288, e.NewSize.Width * .58);
-        foreach (var actions in new[] { CheckUpdateBtnCommands, BackupButtonCommands, CloudSyncConnectBtnCommands, ChangeMasterPwdBtnCommands })
+        foreach (var actions in new[] { CheckUpdateBtnCommands, BackupButtonCommands, ChangeMasterPwdBtnCommands })
             if (actions != null) actions.Orientation = e.NewSize.Width < 540 ? Orientation.Vertical : Orientation.Horizontal;
     }
 

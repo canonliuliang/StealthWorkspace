@@ -86,6 +86,8 @@ public partial class VaultService
                         publishEdits?.Invoke();
                         candidate.Envelope = envelope;
                         _config = candidate;
+                        if (ReferenceEquals(this,Instance) && !SmokeTest.Enabled && !_isDecoyMode)
+                            CloudSync.CloudSyncService.Instance.ScheduleAutoSync();
                         return;
                     }
                 }

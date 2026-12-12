@@ -85,6 +85,45 @@ public partial class VaultService
 
     internal bool IsCloudSyncSessionValid(long epoch) => IsCurrentUnlockSession(epoch, decoy: false);
 
+    internal bool MatchesCloudSalt(string salt, int iterations)
+    {
+        lock (_sync)
+        {
+            EnsureUnlocked(requireReal: true);
+            return _config!.Iterations == iterations && string.Equals(_config.RealSaltHex,salt,StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    internal SyncEstimate CloudEstimate(long max)
+    {
+        int bookmarks, groups;
+        long epoch;
+        string[] files;
+        lock (_sync)
+        {
+            EnsureUnlocked(requireReal: true);
+            var c = _config!;
+            epoch = CollectionEpoch;
+            bookmarks = c.Bookmarks.Count;
+            groups = c.BookmarkFolders.Count(f => f.IsTabGroup);
+            files = c.Items.Concat(c.DecoyItems).Select(x => x.StoredFileName).ToArray();
+        }
+        long bytes = 0;
+        int large = 0;
+        foreach (string name in files)
+        {
+            if (!IsCloudSyncSessionValid(epoch)) throw new OperationCanceledException();
+            if (!IsSafeFileName(name)) throw new InvalidDataException();
+            var path = Path.Combine(_mediaFolder, name);
+            if (!SafeFileSystem.IsPlainWorkspacePath(path)) throw new IOException("无法读取媒体。");
+            long size = new FileInfo(path).Length;
+            bytes = checked(bytes + size);
+            if (max > 0 && size > max) large++;
+        }
+        if (!IsCloudSyncSessionValid(epoch)) throw new OperationCanceledException();
+        return new(bookmarks, groups, files.Length, bytes, large);
+    }
+
     internal string? CloudProfileIdentityForSession(long epoch)
     {
         lock (_sync) return IsCloudSyncSessionValid(epoch) ? WebsiteIdentityFor(_config!) : null;
@@ -168,11 +207,12 @@ public partial class VaultService
 
     internal async Task<(VaultCatalog PackedCatalog, int TotalBookmarks, int TotalMediaItems)> ApplyCloudSyncCatalogAsync(
         long epoch,
-        VaultConfig remoteOpened,
+        VaultCatalog expected,
+        VaultConfig merged,
         string? stagedMediaDir,
         IReadOnlyList<CloudSyncBlobEntry> downloaded,
-        CloudSyncMode mode,
         bool includeMedia,
+        bool includeBookmarks,
         CancellationToken ct)
     {
         using (await EnterMutationAsync(ct))
@@ -185,11 +225,28 @@ public partial class VaultService
                 int bookmarkCount;
                 int mediaCount;
 
+                // An earlier sync may have retired a reference without destroying the
+                // ciphertext. Reuse an identical file only after hashing it again.
+                var reusable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var blob in downloaded)
+                {
+                    if (!IsSafeFileName(blob.Name)) throw new InvalidDataException("媒体名称无效。");
+                    string path = Path.Combine(_mediaFolder,blob.Name);
+                    if (!File.Exists(path)) continue;
+                    if (!SafeFileSystem.IsPlainWorkspacePath(path)) throw new IOException("本地文件路径无效。");
+                    using var file = new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,131072,true);
+                    if (file.Length != blob.Length ||
+                        !Convert.ToHexString(await SHA256.HashDataAsync(file,ct)).Equals(blob.Sha256,StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("已有同名加密文件，已保留原文件。");
+                    reusable.Add(blob.Name);
+                }
                 lock (_sync)
                 {
                     EnsureUnlocked(requireReal: true);
                     RequireUnlockEpoch(epoch);
                     VaultConfig local = _config ?? throw new InvalidOperationException("保险箱未加载。");
+                    if (local.Envelope != null && !ReferenceEquals(local.Envelope,expected))
+                        throw new InvalidOperationException("同步期间本机资料已更改，请重新同步。");
                     VaultConfig next = local.Snapshot();
 
                     if (!string.IsNullOrEmpty(stagedMediaDir) && Directory.Exists(stagedMediaDir))
@@ -203,53 +260,30 @@ public partial class VaultService
                             if (!IsSafeFileName(name) || !SafeFileSystem.IsPlainWorkspacePath(stagedFile))
                                 throw new InvalidDataException("下载暂存文件不可安全读取。");
                             string target = Path.Combine(_mediaFolder, name);
+                            if (reusable.Contains(name)) continue;
                             File.Move(stagedFile, target);
                             movedFiles.Add(target);
                         }
                     }
 
-                    if (mode == CloudSyncMode.ForceDownload)
+                    ct.ThrowIfCancellationRequested();
+                    if (includeBookmarks)
                     {
-                        next.Bookmarks = remoteOpened.Bookmarks;
-                        next.BookmarkFolders = remoteOpened.BookmarkFolders;
+                        next.Bookmarks = merged.Bookmarks;
+                        next.BookmarkFolders = merged.BookmarkFolders;
                         next.BookmarksMigrated = true;
-                        if (includeMedia)
-                        {
-                            next.Items = FilterAvailableMedia(remoteOpened.Items);
-                            next.MediaDirectory = remoteOpened.MediaDirectory;
-                            if (!string.IsNullOrEmpty(remoteOpened.DecoyHashHex))
-                            {
-                                next.DecoySaltHex = remoteOpened.DecoySaltHex;
-                                next.DecoyHashHex = remoteOpened.DecoyHashHex;
-                                next.DecoyUsesKeyCredential = remoteOpened.DecoyUsesKeyCredential;
-                                next.DecoyIterations = remoteOpened.DecoyIterations;
-                                next.DecoyItems = FilterAvailableMedia(remoteOpened.DecoyItems);
-                                next.DecoyMediaDirectory = remoteOpened.DecoyMediaDirectory;
-                            }
-                        }
                     }
-                    else
+                    if (includeMedia)
                     {
-                        next.BookmarkFolders = MergeBookmarkFolders(local.BookmarkFolders, remoteOpened.BookmarkFolders);
-                        next.Bookmarks = MergeBookmarks(local.Bookmarks, remoteOpened.Bookmarks);
-                        next.BookmarksMigrated = true;
-                        if (includeMedia)
-                        {
-                            next.Items = MergeVaultItems(local.Items, FilterAvailableMedia(remoteOpened.Items));
-                            next.MediaDirectory = MergeMediaDirectories(local.MediaDirectory, remoteOpened.MediaDirectory);
-                            if (!string.IsNullOrEmpty(remoteOpened.DecoyHashHex) &&
-                                (string.IsNullOrEmpty(local.DecoyHashHex) || string.Equals(local.DecoyHashHex, remoteOpened.DecoyHashHex, StringComparison.OrdinalIgnoreCase)))
-                            {
-                                next.DecoySaltHex = remoteOpened.DecoySaltHex;
-                                next.DecoyHashHex = remoteOpened.DecoyHashHex;
-                                next.DecoyUsesKeyCredential = remoteOpened.DecoyUsesKeyCredential;
-                                next.DecoyIterations = remoteOpened.DecoyIterations;
-                                next.DecoyItems = MergeVaultItems(local.DecoyItems, FilterAvailableMedia(remoteOpened.DecoyItems));
-                                next.DecoyMediaDirectory = MergeMediaDirectories(local.DecoyMediaDirectory, remoteOpened.DecoyMediaDirectory);
-                            }
-                        }
+                        next.Items = FilterAvailableMedia(merged.Items);
+                        next.MediaDirectory = merged.MediaDirectory;
+                        SyncBaseline.CopySecondaryCredential(next,merged);
+                        next.DecoyItems = FilterAvailableMedia(merged.DecoyItems);
+                        next.DecoyMediaDirectory = merged.DecoyMediaDirectory;
                     }
-
+                    // Deletions from a peer retire the catalog reference only. Never
+                    // shred an encrypted file based on a remote metadata operation.
+                    SyncBaseline.Validate(next,includeMedia);
                     SanitizeConfig(next);
                     SaveConfigOrThrow(next);
                     _config = next;
@@ -364,74 +398,4 @@ public partial class VaultService
         return list;
     }
 
-    private static List<VaultItem> MergeVaultItems(List<VaultItem> local, List<VaultItem> remote)
-    {
-        var merged = new List<VaultItem>(local.Count + remote.Count);
-        var seenFile = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var seenId = new HashSet<string>(StringComparer.Ordinal);
-        foreach (VaultItem item in local)
-        {
-            if (item == null || !seenFile.Add(item.StoredFileName)) continue;
-            if (!string.IsNullOrWhiteSpace(item.Id)) seenId.Add(item.Id);
-            merged.Add(item);
-        }
-        foreach (VaultItem item in remote)
-        {
-            if (item == null || !seenFile.Add(item.StoredFileName)) continue;
-            if (!string.IsNullOrWhiteSpace(item.Id) && !seenId.Add(item.Id)) continue;
-            merged.Add(item);
-        }
-        return merged;
-    }
-
-    private static MediaDirectory MergeMediaDirectories(MediaDirectory local, MediaDirectory remote)
-    {
-        var byId = new Dictionary<string, MediaFolder>(StringComparer.Ordinal);
-        var result = ImmutableList.CreateBuilder<MediaFolder>();
-        foreach (MediaFolder folder in local.Folders)
-        {
-            if (byId.TryAdd(folder.Id, folder)) result.Add(folder);
-        }
-        foreach (MediaFolder folder in remote.Folders)
-        {
-            if (byId.TryAdd(folder.Id, folder)) result.Add(folder);
-        }
-        return new MediaDirectory(result.ToImmutable());
-    }
-
-    private static ImmutableList<BookmarkFolder> MergeBookmarkFolders(
-        ImmutableList<BookmarkFolder> local,
-        ImmutableList<BookmarkFolder> remote)
-    {
-        var byId = new Dictionary<string, BookmarkFolder>(StringComparer.Ordinal);
-        var builder = ImmutableList.CreateBuilder<BookmarkFolder>();
-        foreach (BookmarkFolder folder in local)
-        {
-            if (byId.TryAdd(folder.Id, folder)) builder.Add(folder);
-        }
-        foreach (BookmarkFolder folder in remote)
-        {
-            if (byId.TryAdd(folder.Id, folder)) builder.Add(folder);
-        }
-        return builder.ToImmutable();
-    }
-
-    private static ImmutableList<BookmarkItem> MergeBookmarks(
-        ImmutableList<BookmarkItem> local,
-        ImmutableList<BookmarkItem> remote)
-    {
-        var seen = new HashSet<(string FolderId, string Url)>();
-        var builder = ImmutableList.CreateBuilder<BookmarkItem>();
-        foreach (BookmarkItem item in local)
-        {
-            var key = (item.FolderId ?? "", (item.Url ?? "").Trim().ToLowerInvariant());
-            if (seen.Add(key)) builder.Add(item);
-        }
-        foreach (BookmarkItem item in remote)
-        {
-            var key = (item.FolderId ?? "", (item.Url ?? "").Trim().ToLowerInvariant());
-            if (seen.Add(key)) builder.Add(item);
-        }
-        return builder.ToImmutable();
-    }
 }

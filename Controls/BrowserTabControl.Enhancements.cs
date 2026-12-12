@@ -375,7 +375,7 @@ public sealed partial class BrowserTabControl
     private Brush? ResolveAccentOrPrimaryBrush(bool accent)
     {
         bool isDark = ActualTheme == ElementTheme.Dark;
-        return CloudSyncDetailsDialog.ResolveThemeBrush(isDark, accent ? "StealthBrandBrush" : "TextFillColorSecondaryBrush");
+        return WorkspaceBrushes.ResolveThemeBrush(isDark, accent ? "StealthBrandBrush" : "TextFillColorSecondaryBrush");
     }
 
     private async void ReaderModeBtn_Click(object sender, RoutedEventArgs e)
