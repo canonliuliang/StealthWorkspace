@@ -41,6 +41,14 @@ const server=createServer(async(req,res)=>{
     }
     if(verification && req.method==="GET" && /^\/fixture-(desktop|web)\.js$/.test(req.url)) {
       const desktop=req.url==="/fixture-desktop.js";
+      // Allow the isolated native test to hold a temporary file before the
+      // challenge returns, independent of machine speed or UI automation latency.
+      if(desktop && existsSync(join(dir,"pause-check"))) {
+        const deadline=Date.now()+12000;
+        while(!existsSync(join(dir,"resume-check")) && Date.now()<deadline)
+          await new Promise(resolve=>setTimeout(resolve,50));
+        if(!existsSync(join(dir,"resume-check"))) { res.writeHead(503).end();return; }
+      }
       const action=desktop ? "stealth_desktop" : "stealth_web", id=crypto.randomUUID();
       issued.set(id,action);
       res.writeHead(200,{"content-type":"text/javascript","cache-control":"no-store"});

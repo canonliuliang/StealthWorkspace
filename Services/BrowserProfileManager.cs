@@ -27,6 +27,7 @@ public static partial class BrowserProfileManager
     private static readonly SemaphoreSlim EnvironmentCreationLock = new(1, 1);
     private static readonly SemaphoreSlim ShutdownLock = new(1, 1);
     private static readonly object PendingDeletionGate = new();
+    private static readonly object DeleteAttemptGate = new();
     private static readonly List<string> PendingDeletion = new();
 
     private static CoreWebView2Environment? _sharedEnvironment;
@@ -42,7 +43,7 @@ public static partial class BrowserProfileManager
     internal sealed class VerificationProfile : IDisposable
     {
         private readonly string _path = EnumerateProfileDirectoryCandidates().First();
-        private readonly FileStream _lease;
+        private FileStream? _lease;
 
         internal VerificationProfile()
         {
@@ -50,6 +51,7 @@ public static partial class BrowserProfileManager
             _lease = new FileStream(Path.Combine(_path, OwnerMarkerName), FileMode.CreateNew,
                 FileAccess.ReadWrite, FileShare.None);
             AppPaths.Hide(_path);
+            AcquireEnvironmentUse();
         }
 
         internal async Task<CoreWebView2Environment> CreateEnvironmentAsync()
@@ -62,8 +64,18 @@ public static partial class BrowserProfileManager
 
         public void Dispose()
         {
-            _lease.Dispose();
-            _ = Task.Run(() => DeleteProfileAsync(_path));
+            var lease = Interlocked.Exchange(ref _lease, null);
+            if (lease == null) return;
+            try { lease.Dispose(); }
+            finally
+            {
+                // WebView2 may keep a native handle long after Close. Publish the
+                // obligation before shutdown can observe the last controller gone.
+                string path = _path;
+                AddPendingDeletion(path);
+                ReleaseEnvironmentUse();
+                _ = Task.Run(() => DeleteProfileAsync(path));
+            }
         }
     }
 
@@ -599,25 +611,21 @@ public static partial class BrowserProfileManager
                     EnvironmentCreationLock.Release();
                 }
 
-                if (!string.IsNullOrEmpty(ownedDirectory))
-                {
-                    AddPendingDeletion(ownedDirectory!);
-                    // Closed WinRT WebView/environment wrappers can retain an EBWebView
-                    // directory handle until finalization. Reclaim only at session teardown,
-                    // after every controller is closed; never pause normal browsing for GC.
-                    if (Volatile.Read(ref _environmentUsers) == 0)
-                    {
-                        await Task.Run(() =>
-                        {
-                            GC.Collect();
-                            GC.WaitForPendingFinalizers();
-                        }).ConfigureAwait(false);
-                    }
-                }
+                if (!string.IsNullOrEmpty(ownedDirectory)) AddPendingDeletion(ownedDirectory);
 
                 // 3) Retry every directory we still owe the file system. The WebView2
                 //    browser process needs a moment to release its file handles.
                 string[] pending = SnapshotPendingDeletion();
+                // Even a login before unlock can leave a closed WinRT wrapper holding
+                // EBWebView open. Reclaim only at teardown, with no controller in use.
+                if (pending.Length != 0 && Volatile.Read(ref _environmentUsers) == 0)
+                {
+                    await Task.Run(() =>
+                    {
+                        GC.Collect();
+                        GC.WaitForPendingFinalizers();
+                    }).ConfigureAwait(false);
+                }
                 int removed = 0;
                 foreach (string directory in pending)
                 {
@@ -686,7 +694,9 @@ public static partial class BrowserProfileManager
         {
             try
             {
-                DeleteOwnedProfile(directory);
+                // Background cleanup and shutdown can converge on the same marker.
+                // Serialize a single filesystem attempt only, never the retry delay.
+                lock (DeleteAttemptGate) DeleteOwnedProfile(directory);
                 return true;
             }
             catch (Exception ex)

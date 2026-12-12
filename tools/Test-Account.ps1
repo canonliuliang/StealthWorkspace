@@ -119,8 +119,35 @@ function Submit-SyntheticEmail([string]$Label) {
         }
         Save-TestCapture 'retry-challenge'
     }
-    Invoke-TestControl 'AccountSubmit'
-    Assert-TestControl 'AccountCode' 'Code step uses isolated mail transport'
+    $testLock = $null
+    $blockCleanup = $VerifyHuman -and $Label -eq 'second'
+    if ($blockCleanup) { [IO.File]::WriteAllText((Join-Path $mail 'pause-check'),'ready') }
+    try {
+        Invoke-TestControl 'AccountSubmit' 0
+        if ($blockCleanup) {
+            $root = Join-Path $dir 'b/BrowserSessions'
+            $deadline = (Get-Date).AddSeconds(12)
+            do {
+                $profiles = @(Get-ChildItem -LiteralPath $root -Force -Directory -Filter 'Stealth_WebProfile_*' -ErrorAction SilentlyContinue)
+                if ($profiles.Count -eq 1) { break }
+                Start-Sleep -Milliseconds 50
+            } while ((Get-Date) -lt $deadline)
+            if ($profiles.Count -ne 1 -or $profiles[0].Name -notmatch '^Stealth_WebProfile_[a-f0-9]{32}$' -or
+                $profiles[0].Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -or
+                $profiles[0].Parent.FullName -ine $root) { throw 'Missing isolated challenge directory' }
+            $probe = Join-Path $profiles[0].FullName 'synthetic-open-handle'
+            $testLock = [IO.File]::Open($probe,'CreateNew','ReadWrite','None')
+            [IO.File]::WriteAllText((Join-Path $mail 'resume-check'),'ready')
+        }
+        Assert-TestControl 'AccountCode' 'Code step uses isolated mail transport'
+        if ($blockCleanup) {
+            # Exceed the normal 20 x 250 ms retry period. Shutdown must retry.
+            Start-Sleep -Milliseconds 5600
+            if (!(Test-Path -LiteralPath $probe)) { throw 'Cleanup probe was not held.' }
+        }
+    } finally {
+        if ($testLock) { $testLock.Dispose() }
+    }
     if ($VerifyHuman) {
         Add-Content -LiteralPath $report -Value "PASS  $Label sent after a one-use challenge in an isolated WebView"
     }
@@ -188,6 +215,12 @@ try {
     Save-TestCapture 'switch'
     Invoke-TestControl 'PrimaryButton'
     Close-TestClient -AfterSwitch
+    if ($VerifyHuman) {
+        if (@(Get-ChildItem -LiteralPath (Join-Path $dir 'b/BrowserSessions') -Force -Directory -Filter 'Stealth_WebProfile_*').Count) {
+            throw 'Shutdown lost a pending verification directory after the initial retries.'
+        }
+        Add-Content -LiteralPath $report -Value 'PASS  Shutdown retried the previously busy verification directory before switching vaults'
+    }
     $catalogs = @(Get-ChildItem (Join-Path $dir 'b') -Force -Recurse -File -Filter 'system_catalog.dat')
     if ($catalogs.Count -ne 2) { throw 'Expected two independent vault catalogs.' }
 

@@ -45,32 +45,49 @@ internal static class AccountVerification
                 core.PermissionRequested += (_, args) => args.State = CoreWebView2PermissionState.Deny;
                 core.DownloadStarting += (_, args) => args.Cancel = true;
                 core.LaunchingExternalUriScheme += (_, args) => args.Cancel = true;
-                core.NavigationStarting += (_, args) =>
+                void Starting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)
                 {
                     if (args.Uri == target.AbsoluteUri) return;
                     args.Cancel = true;
                     Fail();
-                };
-                core.ProcessFailed += (_, _) => Fail();
-                core.NavigationCompleted += (_, args) =>
+                }
+                void Interrupted(CoreWebView2 sender, CoreWebView2ProcessFailedEventArgs args) => Fail();
+                void Completed(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args)
                 {
                     if (!args.IsSuccess || args.HttpStatusCode != 200) Fail();
                     else if (!ct.IsCancellationRequested && !result.Task.IsCompleted) view.Opacity = 1;
-                };
-                core.WebMessageReceived += (_, args) =>
+                }
+                void Received(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs args)
                 {
-                    if (args.Source != target.AbsoluteUri || core.Source != target.AbsoluteUri) return;
+                    if (args.Source != target.AbsoluteUri || sender.Source != target.AbsoluteUri) return;
                     try { result.TrySetResult(args.TryGetWebMessageAsString()); }
                     catch { Fail(); }
-                };
-                core.Navigate(target.AbsoluteUri);
-                return await result.Task.WaitAsync(TimeSpan.FromMinutes(2), ct);
+                }
+                core.NavigationStarting += Starting;
+                core.ProcessFailed += Interrupted;
+                core.NavigationCompleted += Completed;
+                core.WebMessageReceived += Received;
+                try
+                {
+                    core.Navigate(target.AbsoluteUri);
+                    return await result.Task.WaitAsync(TimeSpan.FromMinutes(2), ct);
+                }
+                finally
+                {
+                    core.NavigationStarting -= Starting;
+                    core.ProcessFailed -= Interrupted;
+                    core.NavigationCompleted -= Completed;
+                    core.WebMessageReceived -= Received;
+                }
             }
             finally
             {
-                view.Close();
-                host.Child = null;
-                host.Visibility = Visibility.Collapsed;
+                try { view.Close(); }
+                finally
+                {
+                    host.Child = null;
+                    host.Visibility = Visibility.Collapsed;
+                }
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
