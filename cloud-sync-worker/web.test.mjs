@@ -12,7 +12,7 @@ const headers = { origin, "x-stealth-web":"1", "sec-fetch-site":"same-origin",
 function setup(t) {
   const f = fixture();
   t.after(() => f.sqlite.close());
-  f.enableEmail();
+  t.mock.method(globalThis,"fetch",f.testSender());
   f.web = (path, body, session={}, extra={}) =>
     f.api("/account/api/"+path, body===undefined?"GET":"POST", body, undefined, {
       ...headers,...(session.cookie ? {cookie:session.cookie} : {}),
@@ -113,14 +113,14 @@ test("account page and favicon use the desktop Stealth aperture in light and dar
 
 test("only same-origin JSON requests reach the browser API, and guest responses have no account metadata",async t=>{
   const f=setup(t);
-  assert.deepEqual(await f.view(), {signedIn:false,service:{email:true,test:false,storage:"D1"}});
-  delete f.env.EMAIL;
+  assert.deepEqual(await f.view(), {signedIn:false,service:{email:true,test:true,storage:"D1"}});
+  delete f.env.RESEND_API_KEY;
   assert.equal((await f.view()).service.email,false);
   assert.equal((await f.web("code",{email:address})).status,503);
-  f.env.RESEND_API_KEY="not-a-real-key";
-  f.env.MAIL_FROM="Stealth <onboarding@resend.dev>";
-  assert.deepEqual((await f.view()).service,{email:true,test:true,storage:"D1"});
   f.enableEmail();
+  f.env.TURNSTILE_SITE_KEY="synthetic_widget";
+  f.env.TURNSTILE_SECRET_KEY=crypto.randomUUID();
+  assert.deepEqual((await f.view()).service,{email:true,test:false,humanVerification:true,storage:"D1"});
   for (const extra of [{origin:""},{origin:"null"},{origin:"https://other.invalid"},{"sec-fetch-site":"cross-site"},
       {"x-stealth-web":""},{authorization:"Bearer invalid"}]) {
     assert.equal((await f.web("code",{email:address},{},extra)).status,403);
@@ -129,7 +129,7 @@ test("only same-origin JSON requests reach the browser API, and guest responses 
   assert.equal((await f.web("code",{email:address},{},{"content-type":"text/plain"})).status,415);
   assert.equal((await f.web("logout")).status,404);
   assert.equal((await f.web("unknown",{})).status,404);
-  assert.equal((await f.web("code",{email:"a".repeat(2000)})).status,413);
+  assert.equal((await f.web("code",{email:"a".repeat(5000)})).status,413);
   assert.equal(f.inbox.length,0);
 });
 

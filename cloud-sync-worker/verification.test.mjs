@@ -12,11 +12,11 @@ const webHeaders={origin,"x-stealth-web":"1","sec-fetch-site":"same-origin","con
 function setup(t,protectedLogin=true) {
   const f=fixture();
   t.after(()=>f.sqlite.close());
-  f.enableEmail();
   if(protectedLogin) {
+    f.enableEmail();
     f.env.TURNSTILE_SECRET_KEY=crypto.randomUUID();
     f.env.TURNSTILE_SITE_KEY=site;
-  }
+  } else t.mock.method(globalThis,"fetch",f.testSender());
   const post=(data,web=false)=>f.api(web?"/account/api/code":"/v2/auth/code","POST",data,null,web?webHeaders:{});
   const view=async()=> (await f.api("/account/api/overview","GET",undefined,null,webHeaders)).json();
   const health=async()=> (await f.api("/health","GET")).json();
@@ -68,6 +68,27 @@ test("public Resend sending requires both keys, and a partial configuration neve
   assert.equal((await f.post({email})).status,403);
   f.env.AUTH_EMAIL_DAILY_LIMIT="bad";
   assert.equal((await f.health()).emailLogin,false);
+});
+test("a native email binding cannot inherit an exemption from a restricted test sender",async t=>{
+  const f=setup(t,false);
+  const testAddress=f.env.MAIL_FROM;
+  f.enableEmail();
+  f.env.MAIL_FROM=testAddress;
+  assert.deepEqual(mailPolicy(f.env),{required:true,test:false,ready:false,daily:1000});
+  assert.equal((await f.post({email})).status,503);
+  delete f.env.RESEND_API_KEY;
+  f.env.MAIL_FROM="stealth@example.invalid";
+  assert.equal((await f.post({email},true)).status,503);
+  f.env.TURNSTILE_SITE_KEY=site;
+  assert.equal((await f.health()).emailLogin,false);
+  f.env.TURNSTILE_SECRET_KEY=crypto.randomUUID();
+  assert.equal((await f.health()).emailLogin,true);
+  assert.equal((await f.post({email})).status,403);
+  f.env.AUTH_EMAIL_DAILY_LIMIT="0";
+  assert.equal((await f.health()).emailLogin,false);
+  assert.equal((await f.post({email},true)).status,503);
+  assert.equal(f.inbox.length,0);
+  assert.equal(f.sqlite.prepare(snapshotSql).get().send_attempts_today,null);
 });
 test("challenge assets are separate from the account page and never expose secrets",async t=>{
   const f=setup(t);
@@ -198,7 +219,7 @@ test("lost provider response and daily cap leave the delivered code and remainin
     f.env.AUTH_EMAIL_DAILY_LIMIT=failure==="limit"?"1":"5";
     const first=await f.send();
     f.sqlite.exec("UPDATE email_challenges SET resend=0,attempts=4");
-    if(failure==="delivery") f.env.EMAIL.send=async()=>{throw new Error("provider down")};
+    if(failure==="delivery") t.mock.method(globalThis,"fetch",async()=>{throw new Error("provider down")});
     const rejected=await f.post({email},true);
     assert.equal(rejected.status,failure==="limit"?429:503);
     const row=f.sqlite.prepare("SELECT attempts,id,delivered FROM email_challenges").get();

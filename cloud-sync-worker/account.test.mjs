@@ -31,7 +31,7 @@ function bind(f,token,first=false) {
 test("mail delivery is required, throttled and one-time even with concurrent verification",async t=>{
   const f=setup(t);
   assert.equal((await f.api("/v2/auth/code","POST",{email})).status,503);
-  f.enableEmail();
+  t.mock.method(globalThis,"fetch",f.testSender());
   const first = await code(f);
   assert.equal((await f.api("/v2/auth/code","POST",{email})).status,429);
   const second = await code(f);
@@ -50,7 +50,7 @@ test("mail delivery is required, throttled and one-time even with concurrent ver
   assert.equal(f.sqlite.prepare("SELECT count(*) AS n FROM users").get().n,1);
 });
 test("a verified email does not authorize vault reads, legacy downgrade, or overwriting an occupied slot",async t=>{
-  const f=setup(t); f.enableEmail();
+  const f=setup(t); t.mock.method(globalThis,"fetch",f.testSender());
   const a = await login(f,"home");
   assert.equal(a.bound,false);
   assert.equal((await f.api("/v2/devices","GET",undefined,a.accessToken)).status,200);
@@ -77,7 +77,7 @@ test("a legacy user must prove both factors before migration, then can read old 
   const v1 = await (await f.seedLegacy({email,...proof,kdfSaltHex:proof.kdfSaltHex.toUpperCase()})).json();
   const old = new Uint8Array([2,3,4]);
   assert.equal((await f.api("/v1/sync/blobs/abc.svault","PUT",old,v1.accessToken)).status,200);
-  f.enableEmail(); f.enableR2();
+  t.mock.method(globalThis,"fetch",f.testSender()); f.enableR2();
   const a=await login(f,"home");
   assert.equal(a.needsMigration,true);
   assert.equal((await f.api("/v2/devices","GET",undefined,a.accessToken)).status,403);
@@ -105,7 +105,7 @@ async function stage(f,token,base,data){
   return {stage:id,baseRevision:base,revision:base+1,partCount:0};
 }
 for(const kind of ["d1","r2"]) test(kind+" staged sync survives concurrent writers, rotation interruption and revoked writers",async t=>{
-  const f=setup(t); f.enableEmail();
+  const f=setup(t); t.mock.method(globalThis,"fetch",f.testSender());
   if(kind==="r2") f.enableR2();
   const a=(await login(f,"home")).accessToken;
   assert.equal((await bind(f,a,true)).status,200);
@@ -135,7 +135,7 @@ for(const kind of ["d1","r2"]) test(kind+" staged sync survives concurrent write
   assert.equal((await commit(b,stale)).status,401);
 });
 test("R2 accepts files over 25 MiB as independently verified resumable parts and fails closed on lost binding",async t=>{
-  const f=setup(t); f.enableEmail(); f.enableR2();
+  const f=setup(t); t.mock.method(globalThis,"fetch",f.testSender()); f.enableR2();
   const a=(await login(f,"home")).accessToken;
   await bind(f,a,true);
   for(let i=0;i<4;i++) {
@@ -155,7 +155,7 @@ test("R2 accepts files over 25 MiB as independently verified resumable parts and
 });
 
 for(const kind of ["d1","r2"]) test(kind+" staged manifests require all parts and retain the preceding snapshot",async t=>{
-  const f=setup(t); f.enableEmail();
+  const f=setup(t); t.mock.method(globalThis,"fetch",f.testSender());
   if(kind==="r2") f.enableR2();
   const user=await login(f,"machine"), token=user.accessToken;
   await bind(f,token,true);
@@ -191,7 +191,7 @@ for(const kind of ["d1","r2"]) test(kind+" staged manifests require all parts an
   if(kind==="r2") assert.equal(f.objects.size,4);
 });
 test("inaccessible R2 storage cannot publish an incomplete revision",async t=>{
-  const f=setup(t); f.enableEmail(); f.enableR2();
+  const f=setup(t); t.mock.method(globalThis,"fetch",f.testSender()); f.enableR2();
   const token=(await login(f,"machine")).accessToken;
   await bind(f,token,true);
   const first=await stage(f,token,0,Uint8Array.of(2));

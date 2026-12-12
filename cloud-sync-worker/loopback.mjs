@@ -8,7 +8,6 @@ import { mkdirSync,writeFileSync,existsSync } from "node:fs";
 const dir=resolve(process.argv[2]);
 mkdirSync(dir);
 const f=fixture();
-f.enableEmail();
 if(!process.argv.includes("--d1")) f.enableR2();
 // Only the isolated test process substitutes the provider. The real HTML, CSP,
 // message bridge, client callback and worker-side validation are still exercised.
@@ -17,6 +16,7 @@ const browser=process.argv.includes("--web");
 let expireOnce=process.argv.includes("--expire-first-check");
 const issued=new Map();
 if (verification) {
+  f.enableEmail();
   f.env.TURNSTILE_SITE_KEY="synthetic_widget";
   f.env.TURNSTILE_SECRET_KEY=crypto.randomUUID();
   globalThis.fetch=async(url, options)=>{
@@ -31,7 +31,7 @@ if (verification) {
     }
     return Response.json({success:!!action, hostname:"127.0.0.1", action});
   };
-}
+} else globalThis.fetch=f.testSender();
 const server=createServer(async(req,res)=>{
   try {
     if(req.headers.host!=="127.0.0.1:"+server.address().port ||

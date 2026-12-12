@@ -43,9 +43,26 @@ export function fixture() {
     return api("/v1/auth/login","POST",input);
   }
   const inbox = [];
+  function capture(message) {
+    if(!message.to.endsWith("@example.invalid")) throw new Error("Synthetic recipients only");
+    inbox.push({ ...message, code: message.text.match(/\b\d{6}\b/)[0] });
+  }
   function enableEmail() {
     env.MAIL_FROM = "stealth@example.invalid";
-    env.EMAIL = { async send(message) { inbox.push({ ...message, code: message.text.match(/\b\d{6}\b/)[0] }); } };
+    env.EMAIL = { async send(message) { capture(message); } };
+  }
+  // For tests that model the old restricted sender, replace the provider
+  // at the HTTP boundary instead of adding a verification exception to the Worker.
+  function testSender() {
+    delete env.EMAIL;
+    env.RESEND_API_KEY = crypto.randomUUID();
+    env.MAIL_FROM = "Stealth <onboarding@resend.dev>";
+    return async (url,init) => {
+      if (url !== "https://api.resend.com/emails" || init?.method !== "POST" ||
+          init.headers.authorization !== "Bearer " + env.RESEND_API_KEY) throw new Error("Unexpected request");
+      capture(JSON.parse(init.body));
+      return Response.json({ id:crypto.randomUUID() });
+    };
   }
   const objects = new Map();
   function enableR2() {
@@ -63,5 +80,5 @@ export function fixture() {
       async delete(key) { objects.delete(key); }
     };
   }
-  return { sqlite, db, env, api, seedLegacy, inbox, enableEmail, enableR2, objects };
+  return { sqlite, db, env, api, seedLegacy, inbox, enableEmail, testSender, enableR2, objects };
 }

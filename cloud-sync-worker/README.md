@@ -42,8 +42,8 @@ RC4.1.0 起，在浏览器访问服务根地址或 `/account` 即可进入账号
 
 1. 发布前按项目规约核准具体版本和提交，复核新版服务绑定、站点域名及回退版本。保留旧账号库、旧路由和更新渠道。先确保用户可以获取支持验证的桌面版。未支持 Turnstile 的客户端在启用后无法申请新验证码。
 2. 在 Turnstile 的托管组件中仅允许实际使用的主机名，包括仍提供服务的 Workers 开发域名。两个密钥必须配套。网页和桌面分别用 `stealth_web` 和 `stealth_desktop`，服务端在发信前核对一次性令牌、请求主机和用途。桌面在独立临时 WebView 中完成验证。通过边缘限流的请求也需要服务端验证。
-3. 保持测试发件人，启用两项 Turnstile 配置和发信额度。执行 `./tools/Test-AccountService.ps1 -Expect ProtectedTest`。用获准的测试邮箱验证网页和桌面端实际登录。仅部分配置时暂停发码。Resend 自定义发件人缺少验证配置时也暂停发码。
-4. 在 Resend 验证独立发件子域 `auth.stealthworkspace.win`。按该账号实际提供的记录设置 DNS。轮换曾经公开传递的密钥，使用仅用于该域发信的新密钥，通过 Worker Secret 保存。待确认新密钥可用后撤销旧密钥。将 `MAIL_FROM` 切换为已通过验证的发件地址，例如 `Stealth <noreply@auth.stealthworkspace.win>`。
+3. 如果密钥曾暴露，恢复账号访问后先[撤销旧密钥并检查使用记录](https://resend.com/docs/knowledge-base/how-to-handle-a-leaked-api-key)。新密钥通过 Worker Secret 保存，勿放入聊天、命令行参数、源代码或日志。保持测试发件人，启用两项 Turnstile 配置和发信额度。执行 `./tools/Test-AccountService.ps1 -Expect ProtectedTest`，用获准的测试邮箱验证网页和桌面端实际登录。
+4. 在 Resend 验证独立发件子域 `auth.stealthworkspace.win`。按该账号实际提供的记录设置 DNS。使用权限仅限该域发信的密钥，将 `MAIL_FROM` 切换为已通过验证的发件地址，例如 `Stealth <noreply@auth.stealthworkspace.win>`。只有 Resend 自带的受限测试发件人允许两项人机验证配置均为空。自定义发件人和 Cloudflare 邮件绑定都要求配置完整，同时存在两种通道时也适用。
 5. 执行 `./tools/Test-AccountService.ps1 -Expect ProtectedPublic`。默认的 `Inspect` 只查看当前状态。脚本仅发送匿名 GET 请求，不会触发验证码。检查配置后，还要用经同意的非管理员测试邮箱验证真实投递、登录和退出。异常时可将发信上限设为 0，保留已登录会话、原数据库和加密对象。不要切回不校验令牌的公开发信版本。
 
 ## 站长查看运行情况

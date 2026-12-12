@@ -4,12 +4,15 @@ const action = web => web ? "stealth_web" : "stealth_desktop";
 const siteKeyPattern = /^[A-Za-z0-9_-]{12,128}$/;
 
 export function mailPolicy(env) {
-  const resend = !env.EMAIL?.send && !!env.RESEND_API_KEY;
+  const native = typeof env.EMAIL?.send === "function";
+  const resend = !native && !!env.RESEND_API_KEY;
   const test = resend && /@resend\.dev\s*>?\s*$/i.test(env.MAIL_FROM || "");
-  const required = !!(env.TURNSTILE_SITE_KEY || env.TURNSTILE_SECRET_KEY || (resend && !test));
+  // A provider change must not disable verification. Only Resend's own
+  // restricted test sender may run without a widget while onboarding.
+  const required = !!(env.TURNSTILE_SITE_KEY || env.TURNSTILE_SECRET_KEY || native || (resend && !test));
   // Count provider attempts, even if an upstream response is lost. A bad limit must fail closed.
   const daily = Number(env.AUTH_EMAIL_DAILY_LIMIT ?? (resend ? 90 : 1000));
-  const ready = !!(env.MAIL_FROM && (env.EMAIL?.send || resend) && env.TOKEN_SECRET) &&
+  const ready = !!(env.MAIL_FROM && (native || resend) && env.TOKEN_SECRET) &&
     Number.isSafeInteger(daily) && daily >= 1 && daily <= 1000000 &&
     (!required || (siteKeyPattern.test(env.TURNSTILE_SITE_KEY || "") && !!env.TURNSTILE_SECRET_KEY?.trim()));
   return { required, ready, test, daily };

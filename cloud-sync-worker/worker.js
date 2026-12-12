@@ -466,7 +466,7 @@ async function sendCode(env, email, code, id) {
     text: "你的 Stealth 登录验证码是 " + code + "。5 分钟内有效，请勿转发。若未申请，请忽略这封邮件。",
     html: '<div style="font:16px system-ui"><b>Stealth</b><p>登录验证码</p><strong style="font-size:30px;letter-spacing:5px">' +
       code + "</strong><p>5 分钟内有效，请勿转发。若未申请，请忽略这封邮件。</p></div>" };
-  if (env.EMAIL?.send) return await env.EMAIL.send(message);
+  if (typeof env.EMAIL?.send === "function") return await env.EMAIL.send(message);
   const sent = await fetch("https://api.resend.com/emails", {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(10000),
     headers: { "content-type": "application/json", "authorization": "Bearer " + env.RESEND_API_KEY, "idempotency-key": id },
