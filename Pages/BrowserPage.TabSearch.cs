@@ -119,8 +119,9 @@ public sealed partial class BrowserPage
                 string address = TabAddress(item);
                 bool blank = string.IsNullOrEmpty(address) || address == "about:blank";
                 _tabSearchRows.Add(new BrowserTabSearchItem(item, title,
-                    blank ? "尚未打开网页" : BrowserTabControl.DisplayAddress(address), item.IconSource,
-                    BrowserTabView.TabItems.Count > 1 || !blank || item.Content is BrowserTabControl { HasBrowserControl: true }));
+                    blank ? "" : BrowserTabControl.DisplayAddress(address), item.IconSource,
+                    BrowserTabView.TabItems.Count > 1 || !blank || item.Content is BrowserTabControl { HasBrowserControl: true },
+                    ReferenceEquals(item, BrowserTabView.SelectedItem)));
             }
         }
         FilterTabList();

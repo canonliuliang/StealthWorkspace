@@ -14,7 +14,6 @@ public sealed partial class BrowserTabControl
 
     private void PrivacyFlyout_Opened(object sender, object args)
     {
-        if (PrivacySections.SelectedItem == PermissionsSection) PermissionShield.PlaySweep();
         if (!_focusHistoryOnOpen) return;
         _focusHistoryOnOpen = false;
         if (!_isDisposed && IsForegroundTab && PrivacySections.SelectedItem == HistorySection)

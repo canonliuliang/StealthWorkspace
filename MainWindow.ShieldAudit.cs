@@ -61,14 +61,18 @@ public sealed partial class MainWindow
             if (!systemContrast)
             {
                 byte[] pixels = await UiCapture.PixelsAsync(addressShield);
-                int ink = 0, clear = 0;
+                int ink = 0, clear = 0, opaque = 0, green = 0;
                 for (int i = 0; i < pixels.Length; i += 4)
                 {
                     if (pixels[i+3] < 16) clear++;
                     else if (pixels[i+3] > 72) ink++;
+                    if (pixels[i+3] > 245) { green += pixels[i+1]; opaque++; }
                 }
-                if (!addressShield.Compact || ink < 12 || clear < pixels.Length / 8)
-                    throw new InvalidOperationException($"Toolbar shield lost its outline in {theme}.");
+                int area = pixels.Length / 4;
+                if (ink < area / 3 || clear < area / 3)
+                    throw new InvalidOperationException($"Toolbar shield lost its silhouette in {theme}.");
+                if (opaque == 0 || (green / opaque > 165) != (theme == ElementTheme.Dark))
+                    throw new InvalidOperationException($"Toolbar shield did not follow the {theme} palette.");
             }
         }
 

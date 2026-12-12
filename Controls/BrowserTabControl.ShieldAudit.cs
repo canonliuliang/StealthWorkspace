@@ -14,10 +14,10 @@ public sealed partial class BrowserTabControl
         {
             for (int i = 0; i < 100 && PrivacyContent is not { IsLoaded: true }; i++) await Task.Delay(40);
             if (!PrivacyFlyout.IsOpen || PrivacyContent is not { IsLoaded: true }) throw new InvalidOperationException("The privacy menu did not open.");
-            await CheckPermissionSweepAsync("open");
+            await CheckStableShieldAsync("open");
             PrivacySections.SelectedItem = CookiesSection;
             PrivacySections.SelectedItem = PermissionsSection;
-            await CheckPermissionSweepAsync("return");
+            await CheckStableShieldAsync("return");
             PrivacySections.SelectedItem = CookiesSection;
             Button[] buttons = [SiteCookiesOnlyButton, AllCookiesOnlyButton, ForgetSiteButton, ClearAllAccountsBtn];
             for (int i = 0; i < 100 && !buttons.All(button => button.IsLoaded && button.IsEnabled && button.ActualHeight > 0); i++)
@@ -37,7 +37,7 @@ public sealed partial class BrowserTabControl
         finally { PrivacyFlyout.Hide(); }
     }
 
-    private async Task CheckPermissionSweepAsync(string entry)
+    private async Task CheckStableShieldAsync(string entry)
     {
         var frames = new List<byte[]>();
         for (int i = 0; i < 8; i++)
@@ -57,9 +57,8 @@ public sealed partial class BrowserTabControl
                     Math.Max(Math.Abs(frame[p + 1] - rest[p + 1]), Math.Abs(frame[p + 2] - rest[p + 2]))) > 30) visible++;
             return visible > rest.Length / 4 / 30;
         });
-        bool motion = UiMotion.AnimationsEnabled && !new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
-        SmokeTest.Report($"shield audit: {entry} visibly lit frames={changedFrames}, motion={motion}");
-        if (motion ? changedFrames < 2 : changedFrames != 0)
-            throw new InvalidOperationException("Unexpected shield illumination while permissions were visible.");
+        SmokeTest.Report($"shield audit: {entry} changed frames={changedFrames}");
+        if (changedFrames != 0 || !rest.Where((_, index) => index % 4 == 3).Any(alpha => alpha > 200))
+            throw new InvalidOperationException("Permission shield disappeared or flashed.");
     }
 }

@@ -124,7 +124,42 @@ public sealed partial class BrowserTabControl
         {
             string directory = BrowserDownloadFolders.Prepare(_workspace);
             const string name = "以往下载 菜单验收.txt", text = "previous file retained in the isolated workspace";
-            await File.WriteAllTextAsync(Path.Combine(directory, name), text);
+            static Task CaptureFolderAsync(DownloadFolderDialog dialog, string name)
+            {
+                // The outer ContentDialog covers the entire window, including the dimmed area.
+                for (DependencyObject? parent = dialog.Content as DependencyObject; parent != null;
+                    parent = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(parent))
+                    if (parent is Border { Name: "BackgroundElement" } surface) return UiCapture.SaveAsync(surface, name);
+                return UiCapture.SaveAsync(dialog, name);
+            }
+            if (!Directory.EnumerateFileSystemEntries(directory).Any())
+            {
+                await MenuAsync();
+                Click(FolderMenuButton);
+                await WaitAsync(() => FolderDialog()?.FindName("EmptyFolder") is FrameworkElement
+                    { Visibility: Visibility.Visible, ActualHeight: > 0 }, "empty downloads are shown without a blank list");
+                var empty = FolderDialog()!;
+                if (((TextBox)empty.FindName("FolderAddress")).Visibility != Visibility.Collapsed ||
+                    ((Button)empty.FindName("StoreFile")).Visibility != Visibility.Collapsed ||
+                    ((ListView)empty.FindName("Files")).Visibility != Visibility.Collapsed)
+                    throw new InvalidOperationException("Empty downloads exposed a path or inactive actions.");
+                await Task.Delay(300);
+                await CaptureFolderAsync(empty, "folder-empty.png");
+                Click((Button)empty.FindName("ShowPath"));
+                await WaitAsync(() => empty.FindName("FolderAddress") is TextBox
+                    { Visibility: Visibility.Visible, ActualHeight: > 0 } address && address.SelectedText == directory,
+                    "the full path can be revealed and copied");
+                Click((Button)empty.FindName("ShowPath"));
+                await File.WriteAllTextAsync(Path.Combine(directory, name), text);
+                Click((Button)empty.FindName("RefreshFiles"));
+                await WaitAsync(() => empty.FindName("Files") is ListView { Visibility: Visibility.Visible } files &&
+                    files.Items.OfType<DownloadFolderFile>().Any(file => file.Name == name) &&
+                    ((FrameworkElement)empty.FindName("EmptyFolder")).Visibility == Visibility.Collapsed,
+                    "refresh replaces the empty state with the new download");
+                Click((Button)empty.FindName("CloseFolder"));
+                await WaitAsync(() => FolderDialog() == null, "empty folder dialog closed");
+            }
+            else await File.WriteAllTextAsync(Path.Combine(directory, name), text);
             var download = await BeginDownloadAuditAsync(fixture.Address + "/download-slow?menu-actions");
             await WaitAsync(() => download.State == Microsoft.Web.WebView2.Core.CoreWebView2DownloadState.Completed, "the actual WebView download completed", 12000);
             if (Path.GetDirectoryName(download.ResultFilePath) != directory || new FileInfo(download.ResultFilePath).Length != 4194304)
@@ -160,6 +195,10 @@ public sealed partial class BrowserTabControl
                 if (store)
                 {
                     list.SelectedItem = list.Items.OfType<DownloadFolderFile>().Single(row => row.Name == name);
+                    await WaitAsync(() => dialog.FindName("StoreFile") is Button
+                        { Visibility: Visibility.Visible, ActualWidth: > 0, IsEnabled: true }, "a selection reveals the copy action");
+                    await Task.Delay(250);
+                    await CaptureFolderAsync(dialog, "folder-selection.png");
                     Click((Button)dialog.FindName("StoreFile"));
                     await WaitAsync(() => ((TextBlock)dialog.FindName("FolderStatus")).Text.Contains("原件已保留"), "copied an existing file to the encrypted vault while keeping the original");
                     var entry = VaultService.Instance.VisibleItems.Single(item => item.OriginalFileName == name);
@@ -179,11 +218,7 @@ public sealed partial class BrowserTabControl
                 }
                 else if (Environment.GetCommandLineArgs().Contains("--verify-explorer"))
                     await WaitAsync(() => File.Exists(acknowledgement), "Explorer showed the exact folder for " + button.Name, 14000);
-                Button? close = null;
-                await WaitAsync(() => (close = FindFixtureButton(dialog, "CloseButton")) is
-                    { IsLoaded: true, Visibility: Visibility.Visible, ActualWidth: > 0, ActualHeight: > 0 },
-                    "native folder Close button is ready");
-                Click(close!);
+                Click((Button)dialog.FindName("CloseFolder"));
                 await WaitAsync(() => FolderDialog() == null, "folder dialog closed");
             }
             await MenuAsync();

@@ -25,6 +25,11 @@ public sealed partial class DownloadFolderDialog : ContentDialog
         InitializeComponent();
         XamlRoot = root;
         _workspace = workspace;
+        FolderStatus.RegisterPropertyChangedCallback(TextBlock.TextProperty, static (sender, _) =>
+        {
+            var status = (TextBlock)sender;
+            status.Visibility = string.IsNullOrEmpty(status.Text) ? Visibility.Collapsed : Visibility.Visible;
+        });
         Opened += (_, _) =>
         {
             if (SmokeTest.BrowserAudit) SmokeTest.Report("downloads folder dialog opened");
@@ -35,9 +40,15 @@ public sealed partial class DownloadFolderDialog : ContentDialog
                 var places = new List<DownloadFolderLocation> { new(_workspace!.Temporary ? "本次临时下载" : "当前下载位置", current) };
                 if (BrowserDownloadFolders.Previous(_workspace) is { } previous) places.Add(new("另一下载位置", previous));
                 Locations.ItemsSource = places;
+                Locations.Visibility = places.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
                 Locations.SelectedIndex = 0;
+                CloseFolder.Focus(FocusState.Programmatic);
             }
-            catch (Exception ex) { FolderStatus.Text = BrowserDownloadFolders.FailureMessage(ex); }
+            catch (Exception ex)
+            {
+                Reading.Visibility = OpenExplorer.Visibility = Visibility.Collapsed;
+                FolderStatus.Text = BrowserDownloadFolders.FailureMessage(ex);
+            }
         };
         Closed += (_, _) =>
         {
@@ -56,14 +67,37 @@ public sealed partial class DownloadFolderDialog : ContentDialog
 
     private async void LocationChanged(object sender, SelectionChangedEventArgs e) => await RefreshAsync();
     private async void Refresh_Click(object sender, RoutedEventArgs e) => await RefreshAsync();
+    private void CloseFolder_Click(object sender, RoutedEventArgs e) => Hide();
+
+    private void ShowPath_Click(object sender, RoutedEventArgs e)
+    {
+        if (!IsCurrent) return;
+        bool reveal = FolderAddress.Visibility != Visibility.Visible;
+        FolderAddress.Visibility = reveal ? Visibility.Visible : Visibility.Collapsed;
+        PathChevron.Glyph = reveal ? "\uE70E" : "\uE70D";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ShowPath, reveal ? "收起文件夹路径" : "显示文件夹路径");
+        if (reveal)
+        {
+            FolderAddress.Focus(FocusState.Programmatic);
+            FolderAddress.SelectAll();
+        }
+    }
 
     private async Task RefreshAsync()
     {
         if (!IsCurrent || Locations.SelectedItem is not DownloadFolderLocation location) return;
-        FolderAddress.Text = location.Directory;
+        if (FolderAddress.Text != location.Directory)
+        {
+            FolderAddress.Text = location.Directory;
+            Files.ItemsSource = null;
+            Files.Visibility = EmptyFolder.Visibility = Visibility.Collapsed;
+            Reading.Visibility = Visibility.Visible;
+            FolderStatus.Text = "";
+        }
+        ShowPath.IsEnabled = OpenExplorer.IsEnabled = RefreshFiles.IsEnabled = true;
         int version = ++_scanVersion;
-        Files.ItemsSource = null;
-        FolderStatus.Text = "正在读取文件…";
+        Files.IsEnabled = false;
+        Files.SelectedItem = null;
         try
         {
             var result = await Task.Run(() =>
@@ -87,19 +121,32 @@ public sealed partial class DownloadFolderDialog : ContentDialog
                 return (Files: entries.OrderByDescending(f => f.Modified).ThenBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToArray(), Skipped: skipped);
             }, _lifetime.Token);
             if (!IsCurrent || _scanVersion != version) return;
+            Reading.Visibility = Visibility.Collapsed;
             Files.ItemsSource = result.Files;
+            Files.IsEnabled = true;
+            Files.Visibility = result.Files.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            EmptyFolder.Visibility = result.Files.Length == 0 && result.Skipped == 0 ? Visibility.Visible : Visibility.Collapsed;
+            string scope = _workspace!.Temporary ? "本次临时下载" : "";
             FolderStatus.Text = result.Skipped > 0 ? $"{result.Files.Length} 个文件，另有 {result.Skipped} 项暂时无法读取。"
-                : result.Files.Length == 0 ? "此位置还没有已下载文件。" : $"{result.Files.Length} 个文件";
+                : result.Files.Length == 0 ? scope : (scope.Length > 0 ? scope + " · " : "") + $"{result.Files.Length} 个文件";
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
-        catch (Exception ex) { if (IsCurrent && version == _scanVersion) FolderStatus.Text = BrowserDownloadFolders.FailureMessage(ex); }
+        catch (Exception ex)
+        {
+            if (!IsCurrent || version != _scanVersion) return;
+            Files.ItemsSource = null;
+            Files.Visibility = EmptyFolder.Visibility = Reading.Visibility = Visibility.Collapsed;
+            FolderStatus.Text = BrowserDownloadFolders.FailureMessage(ex);
+        }
     }
 
     private void FileChanged(object sender, SelectionChangedEventArgs e)
     {
         if (OpenExplorer == null || StoreFile == null) return;
         bool selected = Files.SelectedItem is DownloadFolderFile;
-        OpenExplorer.Content = selected ? "在资源管理器中显示所选文件" : "在资源管理器中打开";
+        ExplorerLabel.Text = selected ? "显示文件" : "打开文件夹";
+        ToolTipService.SetToolTip(OpenExplorer, selected ? "在资源管理器中显示所选文件" : "在资源管理器中打开");
+        StoreFile.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
         StoreFile.IsEnabled = IsCurrent && selected;
         _ = LoadSelectedPreviewAsync(Files.SelectedItem as DownloadFolderFile);
     }

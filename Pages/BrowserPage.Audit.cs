@@ -62,6 +62,7 @@ public sealed partial class BrowserPage
         if (!BrowserZoomInput.IsOwnerForeground(MainWindow.CurrentHandle)) throw new InvalidOperationException("Audit window must be activated");
         if (Environment.GetCommandLineArgs().Contains("--menu-actions-only"))
         {
+            if (!Environment.GetCommandLineArgs().Contains("--folder-locations-only")) await CheckNewTabPickerAsync();
             var selected = (BrowserTabControl)((TabViewItem)BrowserTabView.SelectedItem).Content;
             await selected.CheckMenuActionsAuditAsync();
             await CheckEndSessionAsync(selected);
@@ -213,6 +214,9 @@ public sealed partial class BrowserPage
         {
             await WaitAuditAsync(() => TabSearchContent.IsLoaded && TabSearchResults.Items.Count == 1);
             var row = (Models.BrowserTabSearchItem)TabSearchResults.Items[0];
+            AuditRequire(row.AddressVisibility == Microsoft.UI.Xaml.Visibility.Collapsed &&
+                row.CurrentVisibility == Microsoft.UI.Xaml.Visibility.Visible,
+                "a blank tab identifies the active tab without a placeholder address");
             AuditRequire(row.CloseVisibility == Microsoft.UI.Xaml.Visibility.Collapsed,
                 "closing the sole empty tab is not offered as a no-op");
             await Task.Delay(225);
@@ -223,6 +227,7 @@ public sealed partial class BrowserPage
             TabSearchScope.SelectedItem = ClosedTabsSection;
             TabSearchBox.Text = "";
             await WaitAuditAsync(() => TabSearchEmpty.Text.Contains("本次会话"));
+            await Task.Delay(250);
             await UiCapture.SaveAsync(TabSearchContent, "recent-tabs-empty.png");
             AuditRequire(TabSearchResults.Items.Count == 0, "tab picker shows its two empty states");
         }
