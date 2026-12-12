@@ -1,6 +1,8 @@
 // Stealth Cloud Sync Worker — Zero-Knowledge E2EE Sync API (Cloudflare Workers + D1 + optional R2)
 // Never receives plaintext master passwords, SyncKeys, bookmarks, or media.
 
+import { accountAPI, accountPage, browserName, browserSignedIn, WEB_LIFETIME } from "./account-web.js";
+
 const CHUNK_SIZE = 512 * 1024; // 512 KiB per D1 chunk (safe under D1 row limits)
 const MAX_META_BYTES = 16 * 1024 * 1024; // 16 MiB for sealed manifest/catalog
 const MAX_D1_BLOB_BYTES = 25 * 1024 * 1024; // 25 MiB per file for D1-only deployments
@@ -241,6 +243,20 @@ async function authenticate(request, env) {
   };
 }
 
+// D1's meta.changes includes cascading deletes from account_sessions. Only
+// count active parent rows returned by this statement, on web and desktop.
+async function revokeActiveDevices(db, uid, current, target = null) {
+  const now = Math.floor(Date.now()/1000);
+  const args = [uid,current,now,current,uid,now];
+  if (target !== null) args.push(target);
+  const result = await db.prepare(
+    "DELETE FROM sessions WHERE user_id=? AND id<>? AND expires_at>? " +
+    "AND EXISTS(SELECT 1 FROM sessions WHERE id=? AND user_id=? AND expires_at>?)" +
+    (target === null ? "" : " AND id=?") + " RETURNING 1 AS revoked"
+  ).bind(...args).all();
+  return result.results.length;
+}
+
 async function listActiveDevices(env, userId, currentSessionId) {
   const now = Math.floor(Date.now() / 1000);
   const { results } = await env.SYNC_DB.prepare(
@@ -469,7 +485,7 @@ async function consumeLimit(db, scope, now, period, max) {
   return limit.meta.changes === 1;
 }
 
-async function startEmail(request, env) {
+async function startEmail(request, env, web = false) {
   const failure = () => errorJson("邮件服务暂不可用，请稍后再试。", 503, "mail_unavailable");
   if (!mailConfigured(env)) return failure();
   const db = env.SYNC_DB, now = clockSeconds();
@@ -483,7 +499,7 @@ async function startEmail(request, env) {
   let n;
   do { n = crypto.getRandomValues(new Uint32Array(1))[0]; } while (n >= 4294000000);
   const code = String(n % 1000000).padStart(6, "0");
-  const proof = await privateDigest(env, id + "/" + key + "/" + code);
+  const proof = await privateDigest(env, (web ? "web/" : "") + id + "/" + key + "/" + code);
   const inserted = await db.prepare(
     "INSERT INTO email_challenges(email_key,id,proof,expires,resend) VALUES(?,?,?,?,?) " +
     "ON CONFLICT(email_key) DO UPDATE SET id=excluded.id,proof=excluded.proof,expires=excluded.expires," +
@@ -510,13 +526,13 @@ function accountEvent(db, user, device, type, now) {
   ];
 }
 
-async function verifyEmail(request, env) {
+async function verifyEmail(request, env, web = false) {
   const db = env.SYNC_DB, now = clockSeconds(), body = await readJson(request, 4096);
   const email = normalizeEmail(body?.email), id = body?.challengeId, code = body?.code;
   if (!email || typeof id !== "string" || !SESSION_ID_RE.test(id) || typeof code !== "string" || !/^\d{6}$/.test(code))
     return codeError();
   const key = await privateDigest(env, "email/" + email);
-  const proof = await privateDigest(env, id + "/" + key + "/" + code);
+  const proof = await privateDigest(env, (web ? "web/" : "") + id + "/" + key + "/" + code);
   // Both statements run in a single D1 transaction. Even simultaneous requests
   // cannot consume a code twice, nor succeed after five incorrect attempts.
   const checked = await db.batch([
@@ -534,13 +550,16 @@ async function verifyEmail(request, env) {
   ]);
   const u = await db.prepare("SELECT u.id,u.kdf_salt,u.kdf_iterations,u.revision,a.bound FROM users u LEFT JOIN accounts a ON a.user_id=u.id WHERE u.email=?").bind(email).first();
   const legacy = u.bound === null, bound = legacy || !!u.bound;
-  const expires = now + (legacy ? 600 : SESSION_TTL_SECONDS);
+  if (web && legacy) return errorJson("请先在桌面版 Stealth 中验证原保险箱，完成旧账号升级。",403,"legacy");
+  const expires = now + (web ? WEB_LIFETIME : legacy ? 600 : SESSION_TTL_SECONDS);
   const sid = crypto.randomUUID(), payload = [sid, u.id, expires, randomHex(24)].join(".");
-  const token = payload + "." + bytesToHex(await hmacSha256(env.TOKEN_SECRET, payload));
+  // A web cookie is opaque to the desktop bearer-token parser and never grants vault access.
+  const token = web ? "web." + sid + "." + randomHex(32) :
+    payload + "." + bytesToHex(await hmacSha256(env.TOKEN_SECRET, payload));
   const hash = await sha256Hex(new TextEncoder().encode(token));
-  const device = (typeof body.deviceName === "string" ? body.deviceName : "Windows").replace(/[\p{C}]/gu, "").trim().slice(0, 64) || "Windows";
-  const did = typeof body.deviceId === "string" && SESSION_ID_RE.test(body.deviceId) ? body.deviceId : crypto.randomUUID();
-  const ver = sanitizeAppVersion(body.appVersion);
+  const device = web ? browserName(request) : (typeof body.deviceName === "string" ? body.deviceName : "Windows").replace(/[\p{C}]/gu, "").trim().slice(0, 64) || "Windows";
+  const did = !web && typeof body.deviceId === "string" && SESSION_ID_RE.test(body.deviceId) ? body.deviceId : crypto.randomUUID();
+  const ver = web ? "Web" : sanitizeAppVersion(body.appVersion);
   await db.batch([
     db.prepare("DELETE FROM sessions WHERE user_id=? AND (expires_at<=? OR (device_id=? AND id IN (SELECT id FROM account_sessions)))")
       .bind(u.id,now,did),
@@ -549,6 +568,7 @@ async function verifyEmail(request, env) {
     db.prepare("INSERT INTO account_sessions(id) VALUES(?)").bind(sid),
     ...(legacy ? [] : accountEvent(db,u.id,device,"login",now))
   ]);
+  if (web) return browserSignedIn(token);
   return json({ userId: u.id, email, sessionId: sid, accessToken: token,
     expiresAtUtc: new Date(expires*1000).toISOString(), needsMigration: legacy,
     bound, revision: u.revision, kdfSaltHex: bound ? u.kdf_salt : "", kdfIterations: bound ? u.kdf_iterations : 0 });
@@ -807,6 +827,12 @@ export default {
       let path = url.pathname;
       const method = request.method.toUpperCase();
 
+      const page = accountPage(request, path);
+      if (page) return page;
+      if (path.startsWith("/account/api/")) return await accountAPI(request, env, url, {
+        readJson, sha256Hex, startEmail, verifyEmail, listActiveDevices, revokeActiveDevices, audit, mailConfigured
+      });
+
       if (path === "/health" && method === "GET") {
         return json({
           ok: true,
@@ -820,7 +846,7 @@ export default {
           updatesFeed: true,
           updatesProxy: true,
           deviceManagement: true,
-        });
+        }, 200, {vary:"Accept, Sec-Fetch-Dest"});
       }
 
       // --- Accelerated release package streaming proxy (strictly locked to official GitHub releases) ---
@@ -1019,11 +1045,9 @@ export default {
       }
 
       if (path === "/v1/auth/sessions/revoke-others" && method === "POST") {
-        const res = await env.SYNC_DB.prepare("DELETE FROM sessions WHERE user_id = ? AND id != ?")
-          .bind(session.userId, session.sessionId)
-          .run();
-        if (account && res.meta.changes) await audit(env,session,"revoke_others");
-        return json({ ok: true, revokedCount: Number(res?.meta?.changes || 0) });
+        const revokedCount = await revokeActiveDevices(env.SYNC_DB,session.userId,session.sessionId);
+        if (account && revokedCount) await audit(env,session,"revoke_others");
+        return json({ ok: true, revokedCount });
       }
 
       if (path.startsWith("/v1/auth/sessions/") && method === "DELETE") {
