@@ -178,7 +178,8 @@ public sealed partial class BrowserTabControl
             async Task CheckFolderAsync(Button button, string acknowledgement, bool store)
             {
                 Click(button);
-                await WaitAsync(() => FolderDialog()?.FindName("Files") is ListView v && v.Items.OfType<DownloadFolderFile>().Any(f => f.Name == name),
+                await WaitAsync(() => FolderDialog()?.FindName("Files") is ListView { IsLoaded: true, ActualHeight: > 0 } v &&
+                    v.Items.OfType<DownloadFolderFile>().Any(f => f.Name == name),
                     "folder displays existing files from disk after the download list was cleared");
                 var dialog = FolderDialog()!;
                 var list = (ListView)dialog.FindName("Files");
@@ -218,7 +219,11 @@ public sealed partial class BrowserTabControl
                 }
                 else if (Environment.GetCommandLineArgs().Contains("--verify-explorer"))
                     await WaitAsync(() => File.Exists(acknowledgement), "Explorer showed the exact folder for " + button.Name, 14000);
-                Click((Button)dialog.FindName("CloseFolder"));
+                // A cached scan can finish before WinUI attaches the command row to the popup.
+                var close = (Button)dialog.FindName("CloseFolder");
+                await WaitAsync(() => close is { IsLoaded: true, IsEnabled: true, Visibility: Visibility.Visible,
+                    ActualWidth: > 0, ActualHeight: > 0 }, "folder close action is visible and ready");
+                Click(close);
                 await WaitAsync(() => FolderDialog() == null, "folder dialog closed");
             }
             await MenuAsync();
