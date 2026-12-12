@@ -3,26 +3,21 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Grid RowSpacing="8">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <Grid ColumnSpacing="12">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock Text="网站组" Style="{StaticResource StealthSectionTitleStyle}" VerticalAlignment="Center"/>
+        <Grid ColumnSpacing="6">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock Text="网站组" Style="{StaticResource PanelTitleStyle}" VerticalAlignment="Center"/>
             <Button Grid.Column="1" x:Name="CreateGroupButton" Click="New_Click" Style="{ThemeResource SubtleButtonStyle}"
                     AutomationProperties.Name="新建网站组" Padding="8,4">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                     <FontIcon Glyph="&#xE710;" FontSize="12" /><TextBlock Text="新建网站组" />
                 </StackPanel>
             </Button>
+            <Button Grid.Column="2" x:Name="DismissGroups" Style="{StaticResource PanelDismissStyle}" Visibility="Collapsed" AutomationProperties.Name="关闭网站组"/>
         </Grid>
-        <Border Grid.Row="1" x:Name="EmptyGroupNotice" Visibility="Collapsed"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                CornerRadius="10" Padding="16,12">
-            <Grid ColumnSpacing="12">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                <FontIcon Glyph="&#xE8F1;" FontSize="20" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <TextBlock Grid.Column="1" Text="把常用网站存为一组，下次一起打开。" Style="{StaticResource StealthCaptionStyle}" VerticalAlignment="Center" />
-            </Grid>
-        </Border>
+        <StackPanel Grid.Row="1" x:Name="EmptyGroupNotice" Visibility="Collapsed" Margin="8,14,8,12" Spacing="6">
+            <FontIcon Glyph="&#xE80A;" Style="{StaticResource EmptyMarkStyle}"/>
+            <TextBlock Text="把常用网站存为一组，下次一起打开。" Style="{StaticResource EmptyMessageStyle}"/>
+        </StackPanel>
         <ListView Grid.Row="1" x:Name="GroupList" MaxHeight="240" SelectionMode="None" IsItemClickEnabled="False"
                   AutomationProperties.Name="网站组快捷打开">
             <ListView.ItemContainerStyle><Style TargetType="ListViewItem">
@@ -37,7 +32,7 @@
                             AutomationProperties.AutomationId="{x:Bind OpenId}">
                         <Grid ColumnSpacing="10">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <FontIcon Glyph="&#xE8F1;" FontSize="18" Foreground="{ThemeResource StealthBrandBrush}" />
+                            <FontIcon Glyph="&#xE80A;" FontSize="18" Foreground="{ThemeResource StealthBrandBrush}" />
                             <StackPanel Grid.Column="1" Spacing="2">
                                 <TextBlock Text="{x:Bind Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                                 <TextBlock Text="{x:Bind Detail}" Style="{StaticResource StealthCaptionStyle}" TextTrimming="CharacterEllipsis"/>

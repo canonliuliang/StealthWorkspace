@@ -116,7 +116,7 @@ public sealed partial class MainWindow
             Part<HyperlinkButton>("WebsiteLink").NavigateUri.AbsoluteUri == AboutInfo.Website &&
             Part<HyperlinkButton>("RepositoryLink").NavigateUri.AbsoluteUri == AboutInfo.Repository &&
             Part<HyperlinkButton>("IssuesLink").NavigateUri.AbsoluteUri == AboutInfo.Issues, "project and component links");
-        var close = FindAboutPart<Button>(dialog, "CloseButton") ?? throw new InvalidOperationException("About dialog close button missing.");
+        var close = FindAboutPart<Button>(dialog, "DismissAbout") ?? throw new InvalidOperationException("About dialog close button missing.");
         MediaAcceptance.Invoke(close);
         await WaitAboutAsync(() => FindPopup() == null, "dismiss to " + entry);
     }
@@ -133,7 +133,8 @@ public sealed partial class MainWindow
             {
                 host.RequestedTheme = theme;
                 await WaitAboutAsync(() => dialog.ActualTheme == theme, "live dialog theme " + theme);
-                await Task.Delay(220);
+                // Let the native popup finish compositing before checking exact, fully opaque pixels.
+                await Task.Delay(420);
                 byte[] pixels = await UiCapture.PixelsAsync(brand);
                 int mint = 0, graphite = 0;
                 for (int i = 0; i < pixels.Length; i += 4)

@@ -88,31 +88,16 @@
                             </Style>
                         </Flyout.FlyoutPresenterStyle>
                         <Grid x:Name="TabSearchContent" MaxHeight="470" RowSpacing="6" Background="{ThemeResource StealthSurfaceBrush}">
+                            <Grid.Resources>
+                                <ResourceDictionary Source="ms-appx:///Controls/PanelResources.xaml"/>
+                            </Grid.Resources>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" /><RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
                             <Grid Margin="2,2,2,0">
-                                <TextBox x:Name="TabSearchBox" Padding="36,8,8,8" CornerRadius="10" PlaceholderText="搜索标题或网址"
-                                         AutomationProperties.Name="搜索标签标题或网址" TextChanged="TabSearchBox_TextChanged" KeyDown="TabSearchBox_KeyDown">
-                                    <TextBox.Resources>
-                                        <ResourceDictionary>
-                                            <ResourceDictionary.ThemeDictionaries>
-                                                <ResourceDictionary x:Key="Light">
-                                                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="{ThemeResource SystemAccentColorDark1}" />
-                                                </ResourceDictionary>
-                                                <ResourceDictionary x:Key="Dark">
-                                                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="{ThemeResource SystemAccentColorLight2}" />
-                                                </ResourceDictionary>
-                                                <ResourceDictionary x:Key="HighContrast">
-                                                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="{ThemeResource SystemColorHighlightColor}" />
-                                                    <Thickness x:Key="TextControlBorderThemeThicknessFocused">2</Thickness>
-                                                </ResourceDictionary>
-                                            </ResourceDictionary.ThemeDictionaries>
-                                            <Thickness x:Key="TextControlBorderThemeThicknessFocused">1</Thickness>
-                                        </ResourceDictionary>
-                                    </TextBox.Resources>
-                                </TextBox>
+                                <TextBox x:Name="TabSearchBox" Style="{StaticResource PanelSearchStyle}" Padding="36,8,8,8" PlaceholderText="搜索标题或网址"
+                                         AutomationProperties.Name="搜索标签标题或网址" TextChanged="TabSearchBox_TextChanged" KeyDown="TabSearchBox_KeyDown" />
                                 <FontIcon Margin="12,0" HorizontalAlignment="Left" IsHitTestVisible="False" Glyph="&#xE721;"
                                           FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw" />
                             </Grid>
@@ -127,8 +112,6 @@
                                         <ResourceDictionary.ThemeDictionaries>
                                             <ResourceDictionary x:Key="Default">
                                                 <x:Boolean x:Key="ListViewItemSelectionIndicatorVisualEnabled">False</x:Boolean>
-                                                <StaticResource x:Key="ListViewItemBackgroundSelected" ResourceKey="StealthBrandSubtleBrush" />
-                                                <StaticResource x:Key="ListViewItemBackgroundSelectedPointerOver" ResourceKey="StealthBrandSubtleBrush" />
                                             </ResourceDictionary>
                                             <ResourceDictionary x:Key="HighContrast">
                                                 <x:Boolean x:Key="ListViewItemSelectionIndicatorVisualEnabled">True</x:Boolean>

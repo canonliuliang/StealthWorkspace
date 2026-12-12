@@ -33,26 +33,29 @@
                   AutomationProperties.Name="可清理的活动记录与缓存">
             <ListView.Header>
                 <StackPanel Spacing="8">
-                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
-                        <Grid RowSpacing="8" ColumnSpacing="16">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="可统计的文件大小" Style="{StaticResource StealthCaptionStyle}" />
-                                <TextBlock x:Name="ReclaimableSizeText" Text="—" FontSize="32" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}" TextWrapping="Wrap" />
-                                <TextBlock x:Name="StatsBadgeText" Text="等待扫描" Style="{StaticResource StealthCaptionStyle}" />
+                    <Border Background="{ThemeResource StealthSurfaceBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1" CornerRadius="12" Padding="14,10">
+                        <Grid RowSpacing="4" ColumnSpacing="12">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <StackPanel Spacing="1" VerticalAlignment="Center">
+                                <TextBlock x:Name="ReclaimableSizeText" Text="—" FontSize="23" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}"/>
+                                <TextBlock Text="可统计的大小" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                             </StackPanel>
-                            <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Right">
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3" BorderThickness="1,0,0,0"
+                                        Padding="12,0,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                                <TextBlock x:Name="StatsBadgeText" Text="等待扫描" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="SummaryText" Text="正在准备扫描…" Style="{StaticResource StealthCaptionStyle}" AutomationProperties.LiveSetting="Polite"/>
+                            </StackPanel>
+                            <Grid Grid.Column="2" VerticalAlignment="Center" MinWidth="92">
                                 <Button x:Name="ScanBtn" Click="ScanBtn_Click" AutomationProperties.Name="重新扫描">
-                                    <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE72C;" FontSize="14" /><TextBlock Text="重新扫描" /></StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE72C;" FontSize="14"/><TextBlock Text="重新扫描"/>
+                                    </StackPanel>
                                 </Button>
-                            </StackPanel>
-                            <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnSpacing="8">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                <ProgressRing x:Name="OpProgressRing" IsActive="False" Width="16" Height="16" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="SummaryText" Grid.Column="1" Text="正在准备扫描…" Style="{StaticResource StealthCaptionStyle}" AutomationProperties.LiveSetting="Polite" />
+                                <ProgressRing x:Name="OpProgressRing" IsActive="False" Width="16" Height="16" HorizontalAlignment="Center" IsHitTestVisible="False"/>
                             </Grid>
-                            <ProgressBar x:Name="OpProgressBar" Grid.Row="2" Grid.ColumnSpan="2" IsIndeterminate="True" Visibility="Collapsed" AutomationProperties.Name="清理或扫描进度" />
+                            <ProgressBar x:Name="OpProgressBar" Grid.Row="1" Grid.ColumnSpan="3" IsIndeterminate="True" Visibility="Collapsed" AutomationProperties.Name="清理或扫描进度" />
                         </Grid>
                     </Border>
                     <StackPanel x:Name="AccessPanel" Visibility="Collapsed" Spacing="8">
@@ -60,7 +63,7 @@
                         <Button x:Name="StorageSettingsButton" Content="打开 Windows 存储" Click="OpenStorage_Click" AutomationProperties.Name="打开 Windows 存储设置" />
                     </StackPanel>
 
-                    <Grid ColumnSpacing="8" RowSpacing="8" Margin="0,8,0,0" SizeChanged="ScopeHeader_SizeChanged">
+                    <Grid ColumnSpacing="8" RowSpacing="6" Margin="0,2,0,0" SizeChanged="ScopeHeader_SizeChanged">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                         <TextBlock Text="清理范围" Style="{StaticResource StealthSectionTitleStyle}" VerticalAlignment="Center" />

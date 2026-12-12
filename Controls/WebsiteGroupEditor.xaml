@@ -44,9 +44,9 @@
                     <Button Grid.Column="1" Content="收起" Click="CloseBookmarkPicker_Click" Style="{ThemeResource SubtleButtonStyle}" Padding="8,3" FontSize="12" />
                 </Grid>
                 <Grid>
-                    <TextBox x:Name="BookmarkSearchBox" Padding="10,5,32,5" PlaceholderText="搜索收藏标题、域名或文件夹"
+                    <TextBox x:Name="BookmarkSearchBox" Style="{StaticResource PanelSearchStyle}" Padding="34,6,8,6" PlaceholderText="搜索收藏标题、域名或文件夹"
                              AutomationProperties.Name="搜索收藏夹网站" TextChanged="BookmarkSearch_Changed" />
-                    <FontIcon Margin="10,0" HorizontalAlignment="Right" IsHitTestVisible="False" Glyph="&#xE721;" FontSize="13"
+                    <FontIcon Margin="11,0" HorizontalAlignment="Left" IsHitTestVisible="False" Glyph="&#xE721;" FontSize="14"
                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw" />
                 </Grid>
                 <Grid MinHeight="64">

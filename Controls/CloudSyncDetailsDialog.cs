@@ -179,21 +179,14 @@ internal static class CloudSyncDetailsDialog
             }
         };
 
-        var root = new StackPanel { Spacing = 12, MinWidth = 520 };
+        var root = new StackPanel { Spacing = 12, Width = Math.Clamp(xamlRoot.Size.Width - 96, 280, 520) };
         root.Children.Add(headerGrid);
         root.Children.Add(kpiGrid);
         root.Children.Add(statusBanner);
         root.Children.Add(tabBar);
         root.Children.Add(tabScroll);
 
-        var dialog = new ContentDialog
-        {
-            XamlRoot = xamlRoot,
-            Title = "云端同步 · 设备与明细",
-            Content = root,
-            CloseButtonText = "关闭",
-            DefaultButton = ContentDialogButton.Close
-        };
+        var dialog = WorkspaceDialogs.Details(xamlRoot, "云端同步 · 设备与明细", root);
         dialog.Resources["ContentDialogMaxWidth"] = 620d;
 
         bool isBusy = false;

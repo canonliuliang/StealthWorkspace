@@ -26,7 +26,7 @@
             </StackPanel>
             <Grid x:Name="SearchTools" Grid.Row="1" Grid.ColumnSpan="3" ColumnSpacing="6" Margin="0,4,2,0">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <TextBox x:Name="SearchField" MaxLength="120" MinWidth="0" PlaceholderText="搜索名称或格式"
+                <TextBox x:Name="SearchField" Style="{StaticResource PanelSearchStyle}" MaxLength="120" MinWidth="0" PlaceholderText="搜索名称或格式"
                          AutomationProperties.Name="搜索资源名称或格式" TextChanged="Search_Changed"/>
                 <Button x:Name="FilterButton" Grid.Column="1" MinWidth="0" Padding="9,4" AutomationProperties.Name="筛选和排序">
                     <StackPanel Orientation="Horizontal" Spacing="5">
@@ -135,7 +135,8 @@
                 </GridView.ItemTemplate>
             </GridView>
             <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="300" Margin="10" Spacing="6" Visibility="Collapsed">
-                <TextBlock x:Name="EmptyText" TextWrapping="Wrap" TextAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                <FontIcon Glyph="&#xEB9F;" Style="{StaticResource EmptyMarkStyle}"/>
+                <TextBlock x:Name="EmptyText" Style="{StaticResource EmptyMessageStyle}"/>
                 <Button x:Name="ResetFiltersButton" Content="清除筛选" HorizontalAlignment="Center" Click="EmptyAction_Click"/>
             </StackPanel>
             <ProgressBar x:Name="ScanProgress" Margin="0,0,0,0" VerticalAlignment="Top" Visibility="Collapsed"

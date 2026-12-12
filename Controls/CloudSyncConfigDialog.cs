@@ -83,7 +83,7 @@ internal static class CloudSyncConfigDialog
             Visibility = Visibility.Collapsed
         };
 
-        var body = new StackPanel { Spacing = 12, MinWidth = 400 };
+        var body = new StackPanel { Spacing = 12, Width = Math.Clamp(xamlRoot.Size.Width - 96, 260, 400) };
         body.Children.Add(new TextBlock
         {
             Text = restoreMode

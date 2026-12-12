@@ -45,9 +45,9 @@
             </Button>
         </Grid>
         <Grid Grid.Row="1" x:Name="SearchRow">
-            <TextBox x:Name="Filter" Padding="10,5,32,5" MaxLength="200" PlaceholderText="搜索收藏"
+            <TextBox x:Name="Filter" Style="{StaticResource PanelSearchStyle}" Padding="34,6,8,6" MaxLength="200" PlaceholderText="搜索收藏"
                      AutomationProperties.Name="搜索全部收藏和文件夹" TextChanged="Filter_Changed"/>
-            <FontIcon Margin="10,0" HorizontalAlignment="Right" IsHitTestVisible="False" Glyph="&#xE721;" FontSize="{StaticResource ToolbarIconSize}"
+            <FontIcon Margin="11,0" HorizontalAlignment="Left" IsHitTestVisible="False" Glyph="&#xE721;" FontSize="{StaticResource ToolbarIconSize}"
                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw"/>
         </Grid>
         <Grid Grid.Row="2" ColumnSpacing="4" x:Name="Actions">
@@ -110,9 +110,10 @@
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>
-            <StackPanel x:Name="EmptyState" Margin="4,10" Spacing="8" VerticalAlignment="Top">
-                <TextBlock x:Name="Empty" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" FontSize="13"/>
-                <Button x:Name="EmptyImport" Content="从 Chrome 导入…" Click="Import_Click" HorizontalAlignment="Left"/>
+            <StackPanel x:Name="EmptyState" Margin="8,20" Spacing="10" VerticalAlignment="Center">
+                <FontIcon Glyph="&#xE728;" Style="{StaticResource EmptyMarkStyle}"/>
+                <TextBlock x:Name="Empty" Style="{StaticResource EmptyMessageStyle}"/>
+                <Button x:Name="EmptyImport" Content="从 Chrome 导入…" Click="Import_Click" HorizontalAlignment="Center"/>
             </StackPanel>
             <ScrollViewer x:Name="EditorScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                 <StackPanel x:Name="Editor" Visibility="Collapsed" Spacing="10" Padding="2,2,4,6" KeyDown="Editor_KeyDown">

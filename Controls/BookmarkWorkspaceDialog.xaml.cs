@@ -19,6 +19,8 @@ public sealed record BookmarkWorkspaceRow(object Value, string Title, string Sub
 
 public sealed partial class BookmarkWorkspaceDialog : ContentDialog
 {
+    private void Dismiss_Click(object sender, RoutedEventArgs e) => Hide();
+
     private const string AllScopeId = "__ALL__";
     private readonly SettingsService _settings = SettingsService.Instance;
     private readonly SettingsService.BookmarkSession _session;
@@ -41,19 +43,41 @@ public sealed partial class BookmarkWorkspaceDialog : ContentDialog
         Opened += (_, _) =>
         {
             AdaptSize();
+            XamlRoot.Changed += RootChanged;
             _settings.SettingsChanged += OnSettingsChanged;
             RefreshAll();
         };
-        Closed += (_, _) => _settings.SettingsChanged -= OnSettingsChanged;
+        Closed += (_, _) =>
+        {
+            if (XamlRoot != null) XamlRoot.Changed -= RootChanged;
+            _settings.SettingsChanged -= OnSettingsChanged;
+        };
     }
+
+    private void RootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => AdaptSize();
+
+    private bool _firstUse;
 
     private void AdaptSize()
     {
         if (XamlRoot == null) return;
-        double w = Math.Clamp(XamlRoot.Size.Width - 96, 520, 780);
-        double h = Math.Clamp(XamlRoot.Size.Height - 160, 380, 520);
+        double w = Math.Clamp(XamlRoot.Size.Width - 90, 320, 780);
+        double h = Math.Clamp(XamlRoot.Size.Height - 120, 280, 520);
         WorkspaceRoot.Width = w;
-        WorkspaceRoot.Height = h;
+        WorkspaceRoot.MaxHeight = h;
+        WorkspaceRoot.Height = _firstUse ? double.NaN : h;
+        bool compact = w < 630;
+        AddLinkLabel.Visibility = AddFolderLabel.Visibility = LibrarySummary.Visibility =
+            w < 500 ? Visibility.Collapsed : Visibility.Visible;
+        FolderColumn.Width = new GridLength(Math.Clamp(w * 0.3, 110, 220));
+        Grid.SetColumnSpan(SearchHost, compact || BatchTools.Visibility == Visibility.Collapsed ? 2 : 1);
+        Grid.SetRow(BatchTools, compact ? 1 : 0);
+        Grid.SetColumn(BatchTools, compact ? 0 : 1);
+        Grid.SetColumnSpan(BatchTools, compact ? 2 : 1);
+        BatchTools.Margin = new Thickness(0, compact ? 6 : 0, 0, 0);
+        OpenBatchLabel.Visibility = MoveBatchLabel.Visibility = GroupBatchLabel.Visibility = DeleteBatchLabel.Visibility =
+            (compact ? w : w - 230) < 494 ? Visibility.Collapsed : Visibility.Visible;
+        EditScroller.MaxHeight = Math.Clamp(h - (compact ? 214 : 174), 108, 254);
     }
 
     private void OnSettingsChanged() => DispatcherQueue.TryEnqueue(() =>
@@ -140,7 +164,14 @@ public sealed partial class BookmarkWorkspaceDialog : ContentDialog
         }).Where(r => r != null).Cast<BookmarkWorkspaceRow>().ToArray();
 
         ItemsList.ItemsSource = rows;
-        ItemsEmptyText.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _firstUse = !searching && library.Folders.Count == 0 && library.Items.Count == 0;
+        ManagerTools.Visibility = FolderPane.Visibility = _firstUse ? Visibility.Collapsed : Visibility.Visible;
+        Grid.SetColumn(EntriesPane, _firstUse ? 0 : 1);
+        Grid.SetColumnSpan(EntriesPane, _firstUse ? 2 : 1);
+        BatchTools.Visibility = rows.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ManagerEmpty.Visibility = rows.Length == 0 && InlineEditorCard.Visibility != Visibility.Visible
+            ? Visibility.Visible : Visibility.Collapsed;
+        AdaptSize();
         ItemsEmptyText.Text = searching ? "没有匹配的收藏或文件夹" : "此位置暂无收藏条目";
         DeleteConfirmBar.Visibility = Visibility.Collapsed;
         UpdateBatchControls();
@@ -321,6 +352,7 @@ public sealed partial class BookmarkWorkspaceDialog : ContentDialog
             _ => ""
         };
         EditUrlBox.Text = target is BookmarkItem link ? link.Url : "";
+        ManagerEmpty.Visibility = Visibility.Collapsed;
         InlineEditorCard.Visibility = Visibility.Visible;
         EditNameBox.Focus(FocusState.Programmatic);
     }
@@ -329,6 +361,7 @@ public sealed partial class BookmarkWorkspaceDialog : ContentDialog
     {
         _editingTarget = null;
         InlineEditorCard.Visibility = Visibility.Collapsed;
+        ManagerEmpty.Visibility = ItemsList.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void SaveInlineEdit_Click(object sender, RoutedEventArgs e)
@@ -349,6 +382,7 @@ public sealed partial class BookmarkWorkspaceDialog : ContentDialog
             if (!ok) { ShowNotice("请输入有效且不重名的文件夹名称。"); return; }
         }
         InlineEditorCard.Visibility = Visibility.Collapsed;
+        ManagerEmpty.Visibility = ItemsList.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         _editingTarget = null;
         ShowNotice("已保存更改。");
         RefreshAll();

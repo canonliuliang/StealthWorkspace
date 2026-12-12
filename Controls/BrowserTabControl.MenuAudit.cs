@@ -124,13 +124,37 @@ public sealed partial class BrowserTabControl
         {
             string directory = BrowserDownloadFolders.Prepare(_workspace);
             const string name = "以往下载 菜单验收.txt", text = "previous file retained in the isolated workspace";
-            static Task CaptureFolderAsync(DownloadFolderDialog dialog, string name)
+            static Task CaptureDialogAsync(ContentDialog dialog, string name)
             {
                 // The outer ContentDialog covers the entire window, including the dimmed area.
                 for (DependencyObject? parent = dialog.Content as DependencyObject; parent != null;
                     parent = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(parent))
                     if (parent is Border { Name: "BackgroundElement" } surface) return UiCapture.SaveAsync(surface, name);
                 return UiCapture.SaveAsync(dialog, name);
+            }
+            if (!Environment.GetCommandLineArgs().Contains("--folder-locations-only"))
+            {
+                async Task CheckPanelAsync(ContentDialog panel, Func<Button?> dismiss, string image)
+                {
+                    var shown = WorkspaceDialogs.ShowAsync(panel);
+                    await WaitAsync(() => dismiss() is { IsLoaded: true, ActualWidth: > 0 }, "visible dismiss action for " + image);
+                    await Task.Delay(320);
+                    var close = dismiss()!;
+                    var content = (FrameworkElement)panel.Content;
+                    var point = close.TransformToVisual(content).TransformPoint(default);
+                    if (content.ActualWidth > XamlRoot.Size.Width - 40 || point.X < 0 ||
+                        point.X + close.ActualWidth > content.ActualWidth + 1 || point.Y < 0)
+                        throw new InvalidOperationException("Clipped panel or close action: " + image);
+                    await CaptureDialogAsync(panel, image);
+                    Click(close);
+                    if (await shown.WaitAsync(TimeSpan.FromSeconds(5)) != ContentDialogResult.None)
+                        throw new InvalidOperationException("Dismiss unexpectedly submitted " + image);
+                }
+                var library = new BookmarkWorkspaceDialog(_workspace!) { XamlRoot = XamlRoot };
+                await CheckPanelAsync(library, () => (Button)library.FindName("DismissLibrary"), "bookmark-manager.png");
+                var details = WorkspaceDialogs.Details(XamlRoot, "未导入的文件", new TextBlock
+                    { Text = "示例图片.png\n找不到原文件。", TextWrapping = TextWrapping.Wrap });
+                await CheckPanelAsync(details, () => FindFixtureButton(details, "DismissDetails"), "import-details.png");
             }
             if (!Directory.EnumerateFileSystemEntries(directory).Any())
             {
@@ -144,7 +168,7 @@ public sealed partial class BrowserTabControl
                     ((ListView)empty.FindName("Files")).Visibility != Visibility.Collapsed)
                     throw new InvalidOperationException("Empty downloads exposed a path or inactive actions.");
                 await Task.Delay(300);
-                await CaptureFolderAsync(empty, "folder-empty.png");
+                await CaptureDialogAsync(empty, "folder-empty.png");
                 Click((Button)empty.FindName("ShowPath"));
                 await WaitAsync(() => empty.FindName("FolderAddress") is TextBox
                     { Visibility: Visibility.Visible, ActualHeight: > 0 } address && address.SelectedText == directory,
@@ -199,7 +223,7 @@ public sealed partial class BrowserTabControl
                     await WaitAsync(() => dialog.FindName("StoreFile") is Button
                         { Visibility: Visibility.Visible, ActualWidth: > 0, IsEnabled: true }, "a selection reveals the copy action");
                     await Task.Delay(250);
-                    await CaptureFolderAsync(dialog, "folder-selection.png");
+                    await CaptureDialogAsync(dialog, "folder-selection.png");
                     Click((Button)dialog.FindName("StoreFile"));
                     await WaitAsync(() => ((TextBlock)dialog.FindName("FolderStatus")).Text.Contains("原件已保留"), "copied an existing file to the encrypted vault while keeping the original");
                     var entry = VaultService.Instance.VisibleItems.Single(item => item.OriginalFileName == name);
@@ -234,6 +258,8 @@ public sealed partial class BrowserTabControl
             var flyout = EnsureDownloadsFlyout();
             await WaitAsync(() => flyout.IsOpen && flyout.Content is DownloadListControl list && list.IsLoaded, "downloads list opened");
             var list = (DownloadListControl)flyout.Content;
+            await Task.Delay(240);
+            await UiCapture.SaveAsync(list, "download-tasks.png");
             var openFolder = (Button)list.FindName("CurrentFolderButton");
             await WaitAsync(() => openFolder.IsLoaded && openFolder.IsEnabled && openFolder.ActualWidth > 0,
                 "download list folder command is ready");

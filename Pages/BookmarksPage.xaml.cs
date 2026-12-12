@@ -74,6 +74,7 @@ public sealed partial class BookmarksPage : Page
         var find = new KeyboardAccelerator { Key = VirtualKey.F, Modifiers = VirtualKeyModifiers.Control };
         find.Invoked += (_, e) =>
         {
+            SearchStrip.Visibility = Visibility.Visible;
             SearchBox.Focus(FocusState.Keyboard);
             SearchBox.SelectAll();
             e.Handled = true;
@@ -340,13 +341,19 @@ public sealed partial class BookmarksPage : Page
         ScopeCountText.Text = $"{rows.Count:N0} 项";
 
         bool isEmpty = rows.Count == 0;
+        bool firstUse = !searching && library.Items.Count == 0 && library.Folders.Count == 0 &&
+            typeFilter == 0 && _selectedScope == AllScopeId;
+        LibrarySummary.Visibility = ScopeHeader.Visibility = AddLinkButton.Visibility =
+            firstUse ? Visibility.Collapsed : Visibility.Visible;
+        SearchStrip.Visibility = firstUse && SearchBox.FocusState == FocusState.Unfocused ? Visibility.Collapsed : Visibility.Visible;
+        Filters.Visibility = firstUse ? Visibility.Collapsed : Visibility.Visible;
         EmptyStateTitle.Text = searching ? "没有匹配的收藏" : _selectedScope == GroupsScopeId ? "还没有保存的网站组" : "此位置暂无收藏";
         EmptyStateSubtitle.Text = searching
             ? "试试更换关键词，或清空搜索框查看全部条目。"
             : _selectedScope == GroupsScopeId
                 ? "勾选几条书签点击「存为网站组」，或点击上方「新建网站组」即可一键组合常用站点。"
                 : "添加一个常用网址，或导入浏览器书签。";
-        EmptyStateActions.Visibility = !searching && _selectedScope != GroupsScopeId ? Visibility.Visible : Visibility.Collapsed;
+        EmptyStateActions.Visibility = firstUse ? Visibility.Visible : Visibility.Collapsed;
         UiMotion.SetVisible(EmptyStatePanel, isEmpty, MotionCue.Fade);
 
         HideDeleteConfirm();

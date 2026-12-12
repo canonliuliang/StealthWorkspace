@@ -31,6 +31,9 @@ public sealed partial class BrowserTabControl
                     origin.Y + button.ActualHeight > PanelCookie.ActualHeight + 1)
                     throw new InvalidOperationException("Unavailable or clipped site account action: " + button.Name);
             }
+            await UiMotion.ObserveTransitionAsync(PanelCookie).WaitAsync(TimeSpan.FromSeconds(4));
+            if (PrivacyPanels.Children.Count(child => child.Visibility == Microsoft.UI.Xaml.Visibility.Visible) != 1)
+                throw new InvalidOperationException("More than one privacy section is visible.");
             await UiCapture.SaveAsync(PrivacyContent, "site-account-panel-light.png");
             SmokeTest.Report("shield audit: all four site account actions visible and enabled on isolated loopback page.");
         }

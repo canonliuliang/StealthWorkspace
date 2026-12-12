@@ -118,6 +118,8 @@ public sealed partial class DownloadListControl : UserControl
     internal void SetPageAvailable(bool available)
     {
         ChooseResources.IsEnabled = available;
+        ChooseResources.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+        UpdateClearAction();
         ToolTipService.SetToolTip(ChooseResources, available ? "预览当前页面的图片、媒体与文档" : "打开网页后可选择资源");
     }
     private void UpdateQueue()
@@ -130,7 +132,22 @@ public sealed partial class DownloadListControl : UserControl
     private void ChooseResources_Click(object sender, RoutedEventArgs args) { if (IsCurrent) PickResourcesRequested?.Invoke(); }
     private void ToggleQueue_Click(object sender, RoutedEventArgs args) { if (IsCurrent) BrowserDownloads.ToggleQueuePause(); }
     private void ShowVault_Click(object sender, RoutedEventArgs args) => Apply(sender, item => ShowVaultItemRequested?.Invoke(item));
-    private void UpdateEmpty() => UiMotion.SetVisible(EmptyText, (_batch?.TotalCount ?? BrowserDownloads.Items.Count) == 0, MotionCue.Fade);
+    private void UpdateClearAction()
+    {
+        // An active WebView may still hold native download records after the UI list is empty.
+        ClearTasks.Visibility = ChooseResources.IsEnabled || BrowserDownloads.Items.Count > 0
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void UpdateEmpty()
+    {
+        UpdateClearAction();
+        bool empty = (_batch?.TotalCount ?? BrowserDownloads.Items.Count) == 0;
+        EmptyText.Text = _batch == null ? "本次会话暂无下载" : "此批次暂无任务";
+        DownloadList.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        RetentionNote.Visibility = empty && _workspace?.Temporary != true ? Visibility.Collapsed : Visibility.Visible;
+        UiMotion.SetVisible(EmptyState, empty, MotionCue.Fade);
+    }
     private async void ClearFinished_Click(object sender, RoutedEventArgs args)
     {
         if (!IsCurrent) return;

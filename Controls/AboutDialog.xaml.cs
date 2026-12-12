@@ -17,6 +17,8 @@ public sealed partial class AboutDialog : ContentDialog
     private CancellationTokenSource? _updateCts;
     internal Func<DataPackage, ClipboardContentOptions, bool> WriteDiagnostics { private get; set; } = Clipboard.SetContentWithOptions;
 
+    private void Dismiss_Click(object sender, RoutedEventArgs e) => Hide();
+
     private AboutDialog(XamlRoot root)
     {
         InitializeComponent();
@@ -66,8 +68,8 @@ public sealed partial class AboutDialog : ContentDialog
     private void HostSizeChanged(XamlRoot sender, XamlRootChangedEventArgs args) => UpdateSize();
     private void UpdateSize()
     {
-        AboutScroll.Width = Math.Clamp(_host.Size.Width - 108, 160, 450);
-        AboutScroll.MaxHeight = Math.Clamp(_host.Size.Height - 205, 110, 570);
+        AboutFrame.Width = Math.Clamp(_host.Size.Width - 108, 160, 450);
+        AboutFrame.MaxHeight = Math.Clamp(_host.Size.Height - 136, 110, 570);
     }
 
     private void CopyDiagnostics_Click(object sender, RoutedEventArgs args)

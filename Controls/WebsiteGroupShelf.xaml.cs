@@ -22,6 +22,12 @@ public sealed partial class WebsiteGroupShelf : UserControl
         };
     }
 
+    internal void EnableDismiss(Action dismiss)
+    {
+        DismissGroups.Visibility = Visibility.Visible;
+        DismissGroups.Click += (_, _) => dismiss();
+    }
+
     internal void EnsurePopulated() => Refresh();
 
     private void SettingsChanged()

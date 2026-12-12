@@ -231,25 +231,34 @@
                                                     <TextBlock Text="网站登录" FontWeight="SemiBold" FontSize="14"/>
                                                     <TextBlock x:Name="AccountModeDescription" FontSize="12" TextWrapping="Wrap"
                                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                                    <Grid ColumnSpacing="6">
+                                                    <Grid RowSpacing="6" ColumnSpacing="6">
+                                                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                                        <Button x:Name="SiteCookiesOnlyButton" Click="ClearCookiesOnly_Click" Style="{StaticResource DestructiveButtonStyle}" AutomationProperties.Name="仅清除本站 Cookie"
-                                                                IsEnabled="False" HorizontalAlignment="Stretch">
-                                                            <TextBlock Text="仅清除本站 Cookie…" TextWrapping="Wrap"/>
+                                                        <TextBlock Text="当前网站" FontWeight="SemiBold" FontSize="13" HorizontalAlignment="Center"/>
+                                                        <TextBlock Grid.Column="1" Text="所有网站" FontWeight="SemiBold" FontSize="13" HorizontalAlignment="Center"/>
+                                                        <Button Grid.Row="1" x:Name="SiteCookiesOnlyButton" Click="ClearCookiesOnly_Click" IsEnabled="False"
+                                                                AutomationProperties.Name="仅清除本站 Cookie" HorizontalAlignment="Stretch" Padding="4,7">
+                                                            <TextBlock Text="仅清除 Cookie…" FontSize="13" TextWrapping="Wrap"/>
                                                         </Button>
-                                                        <Button x:Name="AllCookiesOnlyButton" Grid.Column="1" Click="ClearCookiesOnly_Click" Style="{StaticResource DestructiveButtonStyle}" AutomationProperties.Name="仅清除所有 Cookie"
-                                                                IsEnabled="False" HorizontalAlignment="Stretch">
-                                                            <TextBlock Text="仅清除所有 Cookie…" TextWrapping="Wrap"/>
+                                                        <Button Grid.Row="1" Grid.Column="1" x:Name="AllCookiesOnlyButton" Click="ClearCookiesOnly_Click" IsEnabled="False"
+                                                                AutomationProperties.Name="仅清除所有 Cookie" HorizontalAlignment="Stretch" Padding="4,7">
+                                                            <TextBlock Text="仅清除 Cookie…" FontSize="13" TextWrapping="Wrap"/>
+                                                        </Button>
+                                                        <Button Grid.Row="2" x:Name="ForgetSiteButton" Click="ForgetSite_Click" Style="{StaticResource DestructiveButtonStyle}"
+                                                                HorizontalAlignment="Stretch" AutomationProperties.Name="清除本站账号和数据" Padding="4,7">
+                                                            <TextBlock Text="清除账号和数据…" FontSize="13" TextWrapping="Wrap"/>
+                                                        </Button>
+                                                        <Button Grid.Row="2" Grid.Column="1" x:Name="ClearAllAccountsBtn" Click="ClearAllAccounts_Click" Style="{StaticResource DestructiveButtonStyle}"
+                                                                HorizontalAlignment="Stretch" AutomationProperties.Name="清除所有网站账号和数据" Padding="4,7">
+                                                            <TextBlock Text="清除账号和数据…" FontSize="13" TextWrapping="Wrap"/>
                                                         </Button>
                                                     </Grid>
-                                                    <Button x:Name="ForgetSiteButton" Click="ForgetSite_Click" Style="{StaticResource DestructiveButtonStyle}" Content="清除本站账号和数据…" HorizontalAlignment="Stretch" />
-                                                    <Button x:Name="ClearAllAccountsBtn" Click="ClearAllAccounts_Click" Style="{StaticResource DestructiveButtonStyle}" Content="清除所有网站账号和数据…" HorizontalAlignment="Stretch" />
                                                     <Expander Header="查看 Cookie 详情" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                                                         <StackPanel Spacing="6">
                                                             <TextBlock Text="这些是网站保存在本机的小记录，可能用于登录、偏好或识别设备。" FontSize="12" TextWrapping="Wrap" />
                                                             <Grid ColumnSpacing="4">
                                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                                                <TextBox x:Name="CookieSearchBox" PlaceholderText="搜索名称或域名" AutomationProperties.Name="搜索 Cookie 名称或域名" TextChanged="CookieSearchBox_TextChanged"/>
+                                                                <TextBox x:Name="CookieSearchBox" Style="{StaticResource PanelSearchStyle}" PlaceholderText="搜索名称或域名" AutomationProperties.Name="搜索 Cookie 名称或域名" TextChanged="CookieSearchBox_TextChanged"/>
                                                                 <Button Grid.Column="1" Click="RefreshCookies_Click" Style="{ThemeResource SubtleButtonStyle}" AutomationProperties.Name="刷新 Cookie 列表"><FontIcon Glyph="&#xE72C;" FontSize="{StaticResource ToolbarIconSize}"/></Button>
                                                             </Grid>
                                                             <Grid MinHeight="54">
@@ -262,7 +271,7 @@
                                                                         </Grid>
                                                                     </DataTemplate></ListView.ItemTemplate>
                                                                 </ListView>
-                                                                <StackPanel x:Name="CookieEmptyNotice" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"><TextBlock Text="没有匹配的记录" FontSize="12"/></StackPanel>
+                                                                <StackPanel x:Name="CookieEmptyNotice" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"><TextBlock Text="没有匹配的记录" Style="{StaticResource EmptyMessageStyle}"/></StackPanel>
                                                             </Grid>
                                                         </StackPanel>
                                                     </Expander>
@@ -342,7 +351,7 @@
                                                     <RowDefinition Height="Auto" />
                                                 </Grid.RowDefinitions>
 
-                                                <TextBox x:Name="HistorySearchBox" PlaceholderText="搜索本次会话的标题或网址" AutomationProperties.Name="搜索本次会话历史" TextChanged="HistorySearchBox_TextChanged" PreviewKeyDown="HistorySearchBox_KeyDown" />
+                                                <TextBox x:Name="HistorySearchBox" Style="{StaticResource PanelSearchStyle}" PlaceholderText="搜索本次会话的标题或网址" AutomationProperties.Name="搜索本次会话历史" TextChanged="HistorySearchBox_TextChanged" PreviewKeyDown="HistorySearchBox_KeyDown" />
                                                 <Grid Grid.Row="1">
                                                     <ListView x:Name="HistoryListView" IsItemClickEnabled="True" ItemClick="HistoryListView_ItemClick"
                                                               HorizontalContentAlignment="Stretch" AutomationProperties.Name="本次会话历史记录"
@@ -367,7 +376,7 @@
                                                                         <TextBlock Grid.Column="1" Text="{Binding FormattedTime}" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" VerticalAlignment="Center" />
                                                                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="1">
                                                                             <Button AutomationProperties.Name="删除" Click="HistoryDelete_Click" Tag="{Binding}" Style="{StaticResource DestructiveButtonStyle}" ToolTipService.ToolTip="删除" Width="32" Height="32" Padding="0">
-                                                                                <FontIcon Glyph="&#xE74D;" FontSize="{StaticResource AuxiliaryIconSize}" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+                                                                                <FontIcon Glyph="&#xE74D;" FontSize="{StaticResource AuxiliaryIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                                                             </Button>
                                                                         </StackPanel>
                                                                     </Grid>
@@ -377,12 +386,12 @@
                                                     </ListView>
 
                                                     <StackPanel x:Name="HistoryEmptyNotice" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="4" Visibility="Collapsed">
-                                                        <FontIcon Glyph="&#xE81C;" FontSize="20" Foreground="{ThemeResource TextFillColorTertiaryBrush}" HorizontalAlignment="Center" />
-                                                        <TextBlock x:Name="HistoryEmptyText" Text="本次还没有浏览记录" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
+                                                        <FontIcon Glyph="&#xE81C;" Style="{StaticResource EmptyMarkStyle}"/>
+                                                        <TextBlock x:Name="HistoryEmptyText" Text="本次还没有浏览记录" Style="{StaticResource EmptyMessageStyle}" />
                                                     </StackPanel>
                                                 </Grid>
 
-                                                <Button Grid.Row="2" Content="清空本次浏览记录" HorizontalAlignment="Stretch" Click="ClearSessionHistory_Click" Style="{StaticResource DestructiveButtonStyle}" Padding="4,4" FontSize="12" />
+                                                <Button Grid.Row="2" x:Name="ClearHistoryAction" Content="清空本次浏览记录" HorizontalAlignment="Right" Click="ClearSessionHistory_Click" Style="{StaticResource DestructiveButtonStyle}" Padding="10,5" FontSize="13" />
                                             </Grid>
                                         </Grid>
 

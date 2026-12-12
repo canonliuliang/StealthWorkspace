@@ -3,19 +3,11 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:StealthWorkspace.Controls"
-    AutomationProperties.Name="下载文件夹" Style="{StaticResource DefaultContentDialogStyle}"
-    CornerRadius="16" Background="{ThemeResource StealthSurfaceBrush}"
-    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+    AutomationProperties.Name="下载文件夹" Style="{StaticResource WorkspaceDialogStyle}">
     <ContentDialog.Resources>
         <Thickness x:Key="ContentDialogPadding">20,16,20,20</Thickness>
         <Thickness x:Key="ContentDialogSeparatorThickness">0</Thickness>
         <SolidColorBrush x:Key="ContentDialogTopOverlay" Color="Transparent" />
-        <Style x:Key="FolderTool" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
-            <Setter Property="Width" Value="32"/>
-            <Setter Property="Height" Value="32"/>
-            <Setter Property="Padding" Value="0"/>
-            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
-        </Style>
     </ContentDialog.Resources>
     <Grid Width="352" RowSpacing="12">
         <Grid.RowDefinitions>
@@ -24,7 +16,7 @@
         </Grid.RowDefinitions>
         <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock Text="下载文件夹" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1"/>
+            <TextBlock Text="下载文件夹" Style="{StaticResource PanelTitleStyle}"/>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
                 <Button x:Name="ShowPath" Click="ShowPath_Click" Style="{StaticResource SubtleButtonStyle}"
                         IsEnabled="False" Padding="8,4" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -34,14 +26,12 @@
                         <FontIcon x:Name="PathChevron" Glyph="&#xE70D;" FontSize="10"/>
                     </StackPanel>
                 </Button>
-                <Button x:Name="RefreshFiles" Style="{StaticResource FolderTool}" Click="Refresh_Click" IsEnabled="False"
+                <Button x:Name="RefreshFiles" Style="{StaticResource PanelToolStyle}" Click="Refresh_Click" IsEnabled="False"
                         AutomationProperties.Name="刷新" ToolTipService.ToolTip="刷新">
                     <FontIcon Glyph="&#xE72C;" FontSize="14"/>
                 </Button>
-                <Button x:Name="CloseFolder" Style="{StaticResource FolderTool}" Click="CloseFolder_Click"
-                        AutomationProperties.Name="关闭下载文件夹" ToolTipService.ToolTip="关闭 (Esc)">
-                    <FontIcon Glyph="&#xE711;" FontSize="13"/>
-                </Button>
+                <Button x:Name="CloseFolder" Style="{StaticResource PanelDismissStyle}" Click="CloseFolder_Click"
+                        AutomationProperties.Name="关闭下载文件夹"/>
             </StackPanel>
         </Grid>
         <StackPanel Grid.Row="1" Spacing="8">
@@ -67,11 +57,6 @@
                 <TextBlock Text="暂无下载文件" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center"/>
             </StackPanel>
             <ListView x:Name="Files" Visibility="Collapsed" MaxHeight="224" SelectionChanged="FileChanged" AutomationProperties.Name="已下载文件">
-                <ListView.Resources>
-                    <CornerRadius x:Key="ListViewItemCornerRadius">9</CornerRadius>
-                    <StaticResource x:Key="ListViewItemBackgroundSelected" ResourceKey="StealthBrandSubtleBrush"/>
-                    <StaticResource x:Key="ListViewItemBackgroundSelectedPointerOver" ResourceKey="StealthBrandSubtleBrush"/>
-                </ListView.Resources>
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="controls:DownloadFolderFile" x:DefaultBindMode="OneTime">
                         <Grid ColumnSpacing="12" Padding="0,6">

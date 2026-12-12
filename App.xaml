@@ -141,6 +141,89 @@
             <Style TargetType="CheckBox" BasedOn="{StaticResource DefaultCheckBoxStyle}">
                 <Setter Property="CornerRadius" Value="4" />
             </Style>
+            <!-- Dialogs share the same surface and keep WinUI's native focus, dismissal and confirmation handling. -->
+            <Thickness x:Key="ContentDialogPadding">20,16,20,18</Thickness>
+            <Thickness x:Key="ContentDialogTitleMargin">0,0,0,10</Thickness>
+            <Thickness x:Key="ContentDialogSeparatorThickness">0,0,0,1</Thickness>
+            <SolidColorBrush x:Key="ContentDialogTopOverlay" Color="Transparent"/>
+            <Style x:Key="WorkspaceDialogStyle" TargetType="ContentDialog" BasedOn="{StaticResource DefaultContentDialogStyle}">
+                <Setter Property="CornerRadius" Value="16"/>
+                <Setter Property="Background" Value="{ThemeResource StealthSurfaceBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+            </Style>
+            <Style x:Key="WorkspaceFlyoutStyle" TargetType="FlyoutPresenter" BasedOn="{StaticResource DefaultFlyoutPresenterStyle}">
+                <Setter Property="CornerRadius" Value="14"/>
+                <Setter Property="Padding" Value="14"/>
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+                <Setter Property="Background" Value="{ThemeResource StealthSurfaceBrush}"/>
+                <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+            </Style>
+            <Style TargetType="FlyoutPresenter" BasedOn="{StaticResource WorkspaceFlyoutStyle}"/>
+            <Style x:Key="PanelTitleStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="18"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="TextWrapping" Value="Wrap"/>
+                <Setter Property="AutomationProperties.HeadingLevel" Value="Level1"/>
+            </Style>
+            <Style x:Key="PanelToolStyle" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
+                <Setter Property="Width" Value="32"/>
+                <Setter Property="Height" Value="32"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+            </Style>
+            <Style x:Key="PanelDismissStyle" TargetType="Button" BasedOn="{StaticResource PanelToolStyle}">
+                <Setter Property="Content" Value="关闭"/>
+                <Setter Property="ContentTemplate">
+                    <Setter.Value><DataTemplate><FontIcon Glyph="&#xE711;" FontSize="13"/></DataTemplate></Setter.Value>
+                </Setter>
+                <Setter Property="ToolTipService.ToolTip" Value="关闭 (Esc)"/>
+                <Setter Property="AutomationProperties.Name" Value="关闭"/>
+            </Style>
+            <Style x:Key="EmptyArtworkStyle" TargetType="ContentControl">
+                <Setter Property="IsTabStop" Value="False"/>
+                <Setter Property="IsHitTestVisible" Value="False"/>
+                <Setter Property="HorizontalAlignment" Value="Center"/>
+                <Setter Property="AutomationProperties.AccessibilityView" Value="Raw"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ContentControl">
+                            <Grid Width="82" Height="68">
+                                <Border Width="62" Height="45" Background="{ThemeResource StealthBrandBrush}"
+                                        VerticalAlignment="Top" Margin="0,6,0,0" CornerRadius="9" RenderTransformOrigin=".5,.5">
+                                    <Border.RenderTransform><RotateTransform Angle="-10"/></Border.RenderTransform>
+                                </Border>
+                                <Border Width="68" Height="48" VerticalAlignment="Top" Margin="0,13,0,0" CornerRadius="9"
+                                        Background="{ThemeResource StealthBrandSubtleBrush}" BorderBrush="{ThemeResource StealthBrandBrush}" BorderThickness="1.5">
+                                    <ContentPresenter Content="{TemplateBinding Content}" Foreground="{ThemeResource StealthBrandBrush}"
+                                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="EmptyMarkStyle" TargetType="FontIcon">
+                <Setter Property="HorizontalAlignment" Value="Center"/>
+                <Setter Property="FontSize" Value="27"/>
+                <Setter Property="Foreground" Value="{ThemeResource StealthBrandBrush}"/>
+                <Setter Property="Margin" Value="0,2,0,4"/>
+                <Setter Property="AutomationProperties.AccessibilityView" Value="Raw"/>
+            </Style>
+            <Style x:Key="EmptyMessageStyle" TargetType="TextBlock">
+                <Setter Property="TextAlignment" Value="Center"/>
+                <Setter Property="TextWrapping" Value="Wrap"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+                <Setter Property="HorizontalAlignment" Value="Center"/>
+            </Style>
+            <Style x:Key="PanelSearchStyle" TargetType="TextBox" BasedOn="{StaticResource DefaultTextBoxStyle}">
+                <Setter Property="CornerRadius" Value="10"/>
+                <Setter Property="Padding" Value="12,8"/>
+                <Setter Property="MinHeight" Value="36"/>
+            </Style>
             <Style x:Key="DestructiveButtonStyle" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
                 <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
             </Style>

@@ -222,8 +222,16 @@ public sealed partial class CleanerPage : Page
 
         var searchBox = new TextBox
         {
+            Style = (Style)Application.Current.Resources["PanelSearchStyle"],
             PlaceholderText = "筛选路径或条目名称",
             Margin = new Thickness(0, 0, 0, 4)
+        };
+        var noMatches = new TextBlock
+        {
+            Text = "没有匹配的条目",
+            Style = (Style)Application.Current.Resources["EmptyMessageStyle"],
+            Margin = new Thickness(0, 16, 0, 16),
+            Visibility = Visibility.Collapsed
         };
         searchBox.TextChanged += (_, _) =>
         {
@@ -232,9 +240,11 @@ public sealed partial class CleanerPage : Page
             foreach (string entry in allEntries)
                 if (q.Length == 0 || entry.Contains(q, StringComparison.OrdinalIgnoreCase))
                     filtered.Add(entry);
+            list.Visibility = filtered.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            noMatches.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         };
 
-        var content = new StackPanel { Spacing = 8 };
+        var content = new StackPanel { Spacing = 8, Width = Math.Clamp(XamlRoot.Size.Width - 96, 260, 532) };
         content.Children.Add(new TextBlock
         {
             Text = item.IsSizeKnown
@@ -245,15 +255,9 @@ public sealed partial class CleanerPage : Page
         });
         content.Children.Add(searchBox);
         content.Children.Add(list);
+        content.Children.Add(noMatches);
 
-        var dialog = new ContentDialog
-        {
-            XamlRoot = this.XamlRoot,
-            Title = $"{item.Name} · 扫描明细",
-            Content = content,
-            CloseButtonText = "关闭",
-            DefaultButton = ContentDialogButton.None
-        };
+        var dialog = WorkspaceDialogs.Details(XamlRoot, $"{item.Name} · 扫描明细", content);
         dialog.Resources["ContentDialogMaxWidth"] = 640d;
 
         try { await WorkspaceDialogs.ShowAsync(dialog); }
@@ -529,6 +533,7 @@ public sealed partial class CleanerPage : Page
     {
         _isBusy = busy;
         ScanBtn.IsEnabled = !busy;
+        ScanBtn.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
         CancelBtn.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         CleanBtn.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
         UpdateCleanAction();

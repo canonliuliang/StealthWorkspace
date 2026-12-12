@@ -240,8 +240,10 @@
                 <Border Grid.Row="1" CornerRadius="{StaticResource OverlayCornerRadius}" Background="{ThemeResource StealthSurfaceBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" Padding="16">
                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="16">
-                        <FontIcon Glyph="&#xE768;" FontSize="48" Foreground="{ThemeResource StealthBrandBrush}"/>
-                        <TextBlock Text="尚未选择媒体" FontSize="20" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap"/>
+                        <ContentControl Style="{StaticResource EmptyArtworkStyle}">
+                            <Path Fill="{ThemeResource StealthBrandBrush}" Data="M2,2 Q2,0 4,1 L19,10 Q21,11.5 19,13 L4,22 Q2,23 2,21 Z"/>
+                        </ContentControl>
+                        <TextBlock Text="尚未选择媒体" Style="{StaticResource PanelTitleStyle}" TextAlignment="Center"/>
                         <Button x:Name="OpenLibraryButton" Content="打开媒体库" Click="OpenLibrary_Click" Style="{ThemeResource AccentButtonStyle}" HorizontalAlignment="Center" Padding="16,6"/>
                     </StackPanel>
                 </Border>

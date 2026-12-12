@@ -25,8 +25,9 @@ public sealed partial class BrowserPage
             await EditWebsiteGroupAsync(null, includeOpen: true);
             return;
         }
-        var shelf = new WebsiteGroupShelf();
-        var dialog = new ContentDialog { Content = shelf, XamlRoot = XamlRoot, CloseButtonText = "关闭" };
+        var shelf = new WebsiteGroupShelf { Width = Math.Clamp(XamlRoot.Size.Width - 96, 260, 380) };
+        var dialog = new ContentDialog { Content = shelf, XamlRoot = XamlRoot };
+        shelf.EnableDismiss(dialog.Hide);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(dialog, "管理网站组");
         (string? Id, bool Edit)? action = null;
         shelf.Requested += (id, edit) => { action = (id, edit); dialog.Hide(); };

@@ -62,14 +62,14 @@
         </Grid>
 
         <!-- Search, filter and sort -->
-        <Grid Grid.Row="1" Margin="0,0,0,12" ColumnSpacing="8">
+        <Grid x:Name="SearchStrip" Grid.Row="1" Margin="0,0,0,12" ColumnSpacing="8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <Grid x:Name="SearchHost">
-                <TextBox x:Name="SearchBox" Padding="34,6,10,6" MaxLength="200"
+                <TextBox x:Name="SearchBox" Style="{StaticResource PanelSearchStyle}" Padding="34,6,10,6" MaxLength="200"
                          PlaceholderText="搜索标题、网址或文件夹  (Ctrl+F)"
                          AutomationProperties.Name="搜索收藏夹" TextChanged="SearchBox_TextChanged" />
                 <FontIcon Margin="10,0" HorizontalAlignment="Left" IsHitTestVisible="False" Glyph="&#xE721;"
@@ -163,7 +163,7 @@
                     </Grid.RowDefinitions>
 
                     <!-- Scope Header Bar -->
-                    <Grid ColumnSpacing="8" Padding="4,2,4,6" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+                    <Grid x:Name="ScopeHeader" ColumnSpacing="8" Padding="4,2,4,6" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
@@ -316,12 +316,14 @@
                         </ListView>
 
                         <StackPanel x:Name="EmptyStatePanel" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="360">
-                            <FontIcon Glyph="&#xE728;" FontSize="36" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
-                            <TextBlock x:Name="EmptyStateTitle" Text="此位置暂无收藏" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                            <ContentControl Style="{StaticResource EmptyArtworkStyle}">
+                                <FontIcon Glyph="&#xE728;" FontSize="23" Foreground="{ThemeResource StealthBrandBrush}"/>
+                            </ContentControl>
+                            <TextBlock x:Name="EmptyStateTitle" Text="此位置暂无收藏" Style="{StaticResource PanelTitleStyle}" HorizontalAlignment="Center" />
                             <TextBlock x:Name="EmptyStateSubtitle" Text="添加一个常用网址，或导入浏览器书签。"
                                        Style="{StaticResource StealthCaptionStyle}" TextAlignment="Center" TextWrapping="Wrap" />
                             <StackPanel x:Name="EmptyStateActions" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
-                                <Button Content="添加链接" Style="{ThemeResource AccentButtonStyle}" Click="BeginAddLink_Click" />
+                                <Button Content="添加链接" AutomationProperties.Name="添加收藏链接" Style="{ThemeResource AccentButtonStyle}" Click="BeginAddLink_Click" />
                                 <Button x:Name="EmptyImportBtn" Content="导入书签…" Click="Import_Click" />
                             </StackPanel>
                         </StackPanel>

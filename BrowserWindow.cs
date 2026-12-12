@@ -40,6 +40,7 @@ internal sealed class BrowserWindow : Window
         if (MainWindow.Current?.Content is Panel shell) _frame.Background = shell.Background;
         _frame.Navigate(typeof(BrowserPage));
         Page.DetachedHost = this;
+        _frame.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("ms-appx:///Controls/PanelResources.xaml") });
         Content = _frame;
         WindowsById.Add(_id, this);
         Closed += OnClosed;

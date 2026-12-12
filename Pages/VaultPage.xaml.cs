@@ -631,13 +631,8 @@ public sealed partial class VaultPage : Page
     {
         if (_busy || XamlRoot == null) return;
         var text = new TextBlock { Text = string.Join("\n\n", _failedImports.Select(f => $"{Path.GetFileName(f.Path)}\n{f.Reason}")), TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
-        await WorkspaceDialogs.ShowAsync(new ContentDialog
-        {
-            XamlRoot = XamlRoot,
-            Title = "未导入的文件",
-            Content = new ScrollViewer { Content = text, MaxHeight = 340 },
-            CloseButtonText = "关闭"
-        });
+        await WorkspaceDialogs.ShowAsync(WorkspaceDialogs.Details(XamlRoot, "未导入的文件",
+            new ScrollViewer { Content = text, MaxHeight = 340 }));
     }
 
     private static string DescribeImportFailure(Exception error) => error switch

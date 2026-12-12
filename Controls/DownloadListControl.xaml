@@ -2,7 +2,7 @@
     x:Class="StealthWorkspace.Controls.DownloadListControl"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Grid Width="360" RowSpacing="12">
+    <Grid Width="344" RowSpacing="8" Background="{ThemeResource StealthSurfaceBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -12,16 +12,11 @@
         <StackPanel Spacing="10">
             <Grid ColumnSpacing="8">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <TextBlock Text="下载" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
-                <Button Grid.Column="1" Content="清除已结束记录" ToolTipService.ToolTip="移除本次会话中已结束的任务记录，已保存的文件仍可使用" Click="ClearFinished_Click" HorizontalAlignment="Right" Style="{ThemeResource SubtleButtonStyle}" />
+                <TextBlock Text="下载" Style="{StaticResource PanelTitleStyle}"/>
+                <Button Grid.Column="1" x:Name="ClearTasks" Content="清除已结束记录" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        ToolTipService.ToolTip="移除本次会话中已结束的任务记录，已保存的文件仍可使用" Click="ClearFinished_Click" HorizontalAlignment="Right" Style="{ThemeResource SubtleButtonStyle}" />
             </Grid>
-            <Grid ColumnSpacing="8">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <Button x:Name="ChooseResources" Click="ChooseResources_Click" HorizontalAlignment="Stretch" Style="{ThemeResource AccentButtonStyle}" AutomationProperties.Name="选择网页资源">
-                    <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xEB9F;" FontSize="{StaticResource ToolbarIconSize}"/><TextBlock Text="选择网页资源"/></StackPanel>
-                </Button>
-                <Button x:Name="QueueButton" Grid.Column="1" Click="ToggleQueue_Click" Content="暂停收藏队列" />
-            </Grid>
+            <Button x:Name="QueueButton" Click="ToggleQueue_Click" Content="暂停收藏队列" Visibility="Collapsed" />
             <StackPanel x:Name="BatchPanel" Spacing="6" Visibility="Collapsed">
                 <Grid ColumnSpacing="6">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -41,8 +36,11 @@
                 </StackPanel>
             </StackPanel>
         </StackPanel>
-        <Grid Grid.Row="1" MinHeight="110">
-            <TextBlock x:Name="EmptyText" Text="本次会话还没有下载" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        <Grid Grid.Row="1">
+            <StackPanel x:Name="EmptyState" Spacing="6" Margin="0,14,0,10" VerticalAlignment="Center" IsHitTestVisible="False">
+                <FontIcon Glyph="&#xE896;" Style="{StaticResource EmptyMarkStyle}"/>
+                <TextBlock x:Name="EmptyText" Text="本次会话暂无下载" Style="{StaticResource EmptyMessageStyle}"/>
+            </StackPanel>
             <ListView x:Name="DownloadList" MaxHeight="360" SelectionMode="None" IsItemClickEnabled="False"
                       ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="本次会话下载列表">
                 <ListView.ItemContainerStyle>
@@ -72,9 +70,24 @@
             </ListView>
         </Grid>
         <InfoBar x:Name="ActionError" Grid.Row="2" IsOpen="False" Severity="Warning" />
-        <StackPanel Grid.Row="3" Spacing="8">
+        <StackPanel Grid.Row="3" Spacing="8" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" Padding="0,8,0,0">
             <TextBlock x:Name="RetentionNote" Text="结束会话会清除任务记录和未入库的临时附件。已收藏的文件留在媒体库。" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            <Button x:Name="CurrentFolderButton" Content="打开下载文件夹" Click="OpenFolder_Click" HorizontalAlignment="Stretch" />
+            <Grid ColumnSpacing="6">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Button x:Name="CurrentFolderButton" Click="OpenFolder_Click" Style="{StaticResource SubtleButtonStyle}" Padding="8,6" AutomationProperties.Name="打开下载文件夹">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE8DA;" FontSize="15" Foreground="{ThemeResource StealthBrandBrush}"/>
+                        <TextBlock Text="打开下载文件夹" FontSize="13"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="ChooseResources" Grid.Column="1" Click="ChooseResources_Click" Style="{StaticResource SubtleButtonStyle}"
+                        Padding="8,6" AutomationProperties.Name="选择网页资源">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xEB9F;" FontSize="15" Foreground="{ThemeResource StealthBrandBrush}"/>
+                        <TextBlock Text="选择网页资源" FontSize="13"/>
+                    </StackPanel>
+                </Button>
+            </Grid>
         </StackPanel>
     </Grid>
 </UserControl>

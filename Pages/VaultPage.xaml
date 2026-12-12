@@ -154,8 +154,10 @@
                     VerticalAlignment="Stretch" HorizontalAlignment="Stretch"
                     Visibility="Collapsed">
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="360" Spacing="8">
-                    <FontIcon x:Name="EmptyGlyph" Glyph="&#xEB9F;" FontSize="48" Margin="0,0,0,8" Foreground="{ThemeResource StealthBrandBrush}"/>
-                    <TextBlock x:Name="EmptyTitleText" Text="媒体库为空" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" />
+                    <ContentControl Style="{StaticResource EmptyArtworkStyle}">
+                        <FontIcon x:Name="EmptyGlyph" Glyph="&#xEB9F;" FontSize="23" Foreground="{ThemeResource StealthBrandBrush}"/>
+                    </ContentControl>
+                    <TextBlock x:Name="EmptyTitleText" Text="媒体库为空" Style="{StaticResource PanelTitleStyle}" TextAlignment="Center" />
                     <TextBlock x:Name="EmptyDescriptionText" TextWrapping="Wrap" TextAlignment="Center"
                                Style="{StaticResource StealthCaptionStyle}"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -288,8 +290,10 @@
                     </CommandBar>
                 </Grid>
                 <StackPanel Grid.Row="1" x:Name="ExplorerEmpty" Spacing="16" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
-                    <FontIcon Glyph="&#xE8B7;" Foreground="{ThemeResource StealthBrandBrush}" FontSize="48"/>
-                    <TextBlock x:Name="ExplorerEmptyTitle" Text="文件夹为空" FontSize="20" FontWeight="SemiBold" TextAlignment="Center"/>
+                    <ContentControl Style="{StaticResource EmptyArtworkStyle}">
+                        <FontIcon Glyph="&#xE8B7;" FontSize="23" Foreground="{ThemeResource StealthBrandBrush}"/>
+                    </ContentControl>
+                    <TextBlock x:Name="ExplorerEmptyTitle" Text="文件夹为空" Style="{StaticResource PanelTitleStyle}" TextAlignment="Center"/>
                 </StackPanel>
                 <GridView x:Name="ExplorerGrid" Grid.Row="1" AutomationProperties.Name="文件夹内容" AutomationProperties.AutomationId="VaultDirectoryItems"
                           SelectionMode="Extended" DoubleTapped="ExplorerGrid_DoubleTapped" PreviewKeyDown="ExplorerGrid_KeyDown"

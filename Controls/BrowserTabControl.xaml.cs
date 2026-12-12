@@ -1998,8 +1998,9 @@ public sealed partial class BrowserTabControl : UserControl
         Canvas.SetZIndex(outgoing, 0);
         Canvas.SetZIndex(incoming, 1);
         _privacySectionIndex = index;
-        UiMotion.SetOverlayVisible(outgoing, false, fromRight ? MotionCue.FromLeft : MotionCue.FromRight);
-        UiMotion.SetOverlayVisible(incoming, true, fromRight ? MotionCue.FromRight : MotionCue.FromLeft);
+        // Text from two different sections should never be painted on top of itself.
+        UiMotion.SetVisible(outgoing, false);
+        UiMotion.SetVisible(incoming, true, fromRight ? MotionCue.FromRight : MotionCue.FromLeft);
         if (selection == CookiesSection)
         {
             UpdateAccountActionAvailability();
@@ -2988,6 +2989,7 @@ public sealed partial class BrowserTabControl : UserControl
         if (_historySearchActive && HistoryEmptyNotice != null)
         {
             bool empty = string.IsNullOrWhiteSpace(HistorySearchBox.Text) ? _sessionHistory.Count == 0 : HistoryListView.Items.Count == 0;
+            ClearHistoryAction.Visibility = _sessionHistory.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             UiMotion.SetVisible(HistoryEmptyNotice, empty, MotionCue.Fade);
         }
     }

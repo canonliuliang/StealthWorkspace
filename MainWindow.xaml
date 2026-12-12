@@ -10,6 +10,9 @@
     mc:Ignorable="d">
 
     <Grid x:Name="RootGrid" Background="{ThemeResource WorkspaceChromeBrush}">
+        <Grid.Resources>
+            <ResourceDictionary Source="ms-appx:///Controls/PanelResources.xaml"/>
+        </Grid.Resources>
       <Grid x:Name="WorkspaceContent">
         <Grid.RowDefinitions>
             <RowDefinition x:Name="TitleBarRow" Height="44" />

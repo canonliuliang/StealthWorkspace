@@ -6,6 +6,30 @@ namespace StealthWorkspace.Services;
 
 internal static class WorkspaceDialogs
 {
+    // Informational panels put dismiss next to the heading. Confirmation dialogs keep
+    // their native command bar and the caller's explicit safe default.
+    internal static ContentDialog Details(XamlRoot host, string title, FrameworkElement body)
+    {
+        var dialog = new ContentDialog { XamlRoot = host };
+        dialog.Resources["ContentDialogMinHeight"] = 112d;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(dialog, title);
+        var panel = new Grid { RowSpacing = 12, ColumnSpacing = 12 };
+        panel.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        panel.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
+        panel.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        panel.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        panel.Children.Add(new TextBlock { Text = title, Style = (Style)Application.Current.Resources["PanelTitleStyle"] });
+        var close = new Button { Name = "DismissDetails", Style = (Style)Application.Current.Resources["PanelDismissStyle"] };
+        close.Click += (_, _) => dialog.Hide();
+        Grid.SetColumn(close, 1);
+        panel.Children.Add(close);
+        Grid.SetRow(body, 1);
+        Grid.SetColumnSpan(body, 2);
+        panel.Children.Add(body);
+        dialog.Content = panel;
+        return dialog;
+    }
+
     // Dialogs in this workspace are created in code and shown as native popups.
     // Track the ShowAsync lifetime: a newly requested popup may not be in the
     // visual tree yet, and a button's result may still be waiting for its exit.
@@ -54,6 +78,12 @@ internal static class WorkspaceDialogs
             catch (TimeoutException) { if (StillCurrent()) IndicateActiveDialog(previous.Dialog); return ContentDialogResult.None; }
         }
         if (!StillCurrent()) return ContentDialogResult.None;
+
+        dialog.Style = (Style)Application.Current.Resources["WorkspaceDialogStyle"];
+        dialog.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("ms-appx:///Controls/PanelResources.xaml") });
+        if (string.IsNullOrEmpty(dialog.PrimaryButtonText) && string.IsNullOrEmpty(dialog.SecondaryButtonText) &&
+            string.IsNullOrEmpty(dialog.CloseButtonText))
+            dialog.Resources["ContentDialogSeparatorThickness"] = new Thickness(0);
 
         var themeOwner = dialog.RequestedTheme == ElementTheme.Default ? dialog.XamlRoot?.Content as FrameworkElement : null;
         void SyncTheme(FrameworkElement owner, object _) => dialog.RequestedTheme = owner.ActualTheme;

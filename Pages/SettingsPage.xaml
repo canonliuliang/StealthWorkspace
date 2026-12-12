@@ -115,7 +115,7 @@
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <TextBlock Text="设置" VerticalAlignment="Center" Style="{StaticResource StealthPageTitleStyle}"/>
         <Grid x:Name="SearchSettingControls" Grid.Column="1" Width="272" VerticalAlignment="Center">
-          <TextBox x:Name="SettingsSearch" Padding="36,6,8,6" PlaceholderText="搜索全部设置" AutomationProperties.Name="查找设置"
+          <TextBox x:Name="SettingsSearch" Style="{StaticResource PanelSearchStyle}" Padding="36,6,8,6" PlaceholderText="搜索全部设置" AutomationProperties.Name="查找设置"
                    ToolTipService.ToolTip="搜索全部设置 (Ctrl+F)" KeyDown="SettingsSearch_KeyDown"/>
           <FontIcon Margin="12,0" HorizontalAlignment="Left" IsHitTestVisible="False" Glyph="&#xE721;"
                     FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw"/>
@@ -141,7 +141,7 @@
                   HorizontalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto" Padding="0,4,0,8">
       <StackPanel x:Name="SettingsSections" Spacing="20" HorizontalAlignment="Stretch">
         <StackPanel x:Name="EmptyResults" Visibility="Collapsed" Spacing="8" Margin="12,36">
-          <FontIcon Glyph="&#xE721;" FontSize="28" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+          <FontIcon Glyph="&#xE721;" Style="{StaticResource EmptyMarkStyle}"/>
           <TextBlock Text="没有找到相关设置" Style="{StaticResource StealthSectionTitleStyle}" TextAlignment="Center"/>
           <TextBlock Text="试试“锁定”、“主题”或“下载”。" Style="{StaticResource StealthCaptionStyle}" TextAlignment="Center"/>
         </StackPanel>
