@@ -8,6 +8,7 @@ public sealed partial class WebsiteGroupShelf : UserControl
 {
     internal event Action<string?, bool>? Requested;
     private BookmarkLibrary? _snapshot;
+    private int _refreshQueued;
 
     public WebsiteGroupShelf()
     {
@@ -23,7 +24,15 @@ public sealed partial class WebsiteGroupShelf : UserControl
 
     internal void EnsurePopulated() => Refresh();
 
-    private void SettingsChanged() => DispatcherQueue.TryEnqueue(() => { if (IsLoaded) Refresh(); });
+    private void SettingsChanged()
+    {
+        if (Interlocked.Exchange(ref _refreshQueued, 1) != 0) return;
+        if (!DispatcherQueue.TryEnqueue(() =>
+        {
+            Interlocked.Exchange(ref _refreshQueued, 0);
+            if (IsLoaded) Refresh();
+        })) Interlocked.Exchange(ref _refreshQueued, 0);
+    }
 
     private void Refresh()
     {
@@ -40,6 +49,7 @@ public sealed partial class WebsiteGroupShelf : UserControl
                 string summary = string.Join(" · ", sites.Take(3).Select(s => s.ToString()));
                 return new WebsiteGroupRow(group.Id, group.Name, sites.Length, summary);
             }).ToArray();
+        if (groups != null && GroupList.ItemsSource is WebsiteGroupRow[] current && current.SequenceEqual(groups)) return;
         GroupList.ItemsSource = groups;
         bool hasGroups = groups?.Length > 0;
         GroupList.Visibility = hasGroups ? Visibility.Visible : Visibility.Collapsed;

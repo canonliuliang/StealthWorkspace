@@ -87,8 +87,8 @@ public sealed partial class PlayerPage
         }
         if (SlideshowProgressTrack != null)
             SlideshowProgressTrack.Visibility = Visibility.Collapsed;
-        if (SlideshowProgressFill != null)
-            SlideshowProgressFill.Width = 0;
+        if (SlideshowProgressScale != null)
+            SlideshowProgressScale.ScaleX = 0;
         UpdateSlideshowUi();
         if (!_cleanedUp) UpdateNavigation();
         if (!string.IsNullOrEmpty(statusHint) && NavigationHint != null && _showingImage)
@@ -105,7 +105,7 @@ public sealed partial class PlayerPage
     {
         _slideshowElapsedMs = 0;
         _slideshowLastTickMs = Stopwatch.GetTimestamp();
-        if (SlideshowProgressFill != null) SlideshowProgressFill.Width = 0;
+        if (SlideshowProgressScale != null) SlideshowProgressScale.ScaleX = 0;
     }
 
     private void UpdateSlideshowUi()
@@ -208,16 +208,8 @@ public sealed partial class PlayerPage
 
         _slideshowElapsedMs += deltaMs;
 
-        if (SlideshowProgressTrack != null && SlideshowProgressFill != null &&
-            SlideshowProgressTrack.Visibility == Visibility.Visible)
-        {
-            double trackW = SlideshowProgressTrack.ActualWidth;
-            if (trackW > 0)
-            {
-                double frac = Math.Clamp(_slideshowElapsedMs / Math.Max(100.0, targetMs), 0.0, 1.0);
-                SlideshowProgressFill.Width = trackW * frac;
-            }
-        }
+        if (SlideshowProgressTrack.Visibility == Visibility.Visible)
+            SlideshowProgressScale.ScaleX = Math.Clamp(_slideshowElapsedMs / targetMs, 0.0, 1.0);
 
         if (_slideshowElapsedMs >= targetMs)
         {

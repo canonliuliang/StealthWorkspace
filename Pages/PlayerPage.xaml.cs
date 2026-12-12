@@ -72,7 +72,7 @@ public sealed partial class PlayerPage : Page
             _loadingDelay.Stop();
             if (_cleanedUp || !VaultService.Instance.IsUnlocked) return;
             LoadingRing.IsActive = true;
-            UiMotion.SetVisible(LoadingFeedback, true, MotionCue.Fade);
+            LoadingFeedback.Visibility = Visibility.Visible;
         };
         Loaded += PlayerPage_Loaded;
         Unloaded += (_, _) => Cleanup();
@@ -219,6 +219,19 @@ public sealed partial class PlayerPage : Page
 
     private Task _imageRelease = Task.CompletedTask;
 
+    private void PresentImage(int direction)
+    {
+        RotateButton.IsEnabled = true;
+        ApplyImageLayout(resetViewport: true);
+        if (direction == 0)
+        {
+            if (XamlRoot is { } root && FocusManager.GetFocusedElement(root) is not Microsoft.UI.Xaml.Controls.Primitives.ButtonBase)
+                ImageContainer.Focus(FocusState.Programmatic);
+        }
+        else UiMotion.Reveal(ImageViewer, direction > 0 ? MotionCue.ContentForward : MotionCue.ContentBack);
+        ScheduleNextImagePrefetch();
+    }
+
     private void ReleaseImage()
     {
         StopImageDrag();
@@ -291,18 +304,7 @@ public sealed partial class PlayerPage : Page
                         _originalPixelWidth = prefetched.OriginalPixelWidth;
                         _imageLayout = _preferredImageLayout ?? (_imagePixelHeight >= _imagePixelWidth * 2.0 ? ImageLayoutMode.Width : ImageLayoutMode.Window);
                         ImageViewer.Source = fastSource;
-                        RotateButton.IsEnabled = true;
-                        ApplyImageLayout(resetViewport: true);
-                        if (direction == 0 && XamlRoot is { } rootFast &&
-                            FocusManager.GetFocusedElement(rootFast) is not Microsoft.UI.Xaml.Controls.Primitives.ButtonBase)
-                            ImageContainer.Focus(FocusState.Programmatic);
-                        UiMotion.Reveal(ImageViewer, direction switch
-                        {
-                            < 0 => MotionCue.FromLeft,
-                            > 0 => MotionCue.FromRight,
-                            _ => MotionCue.Fade
-                        });
-                        ScheduleNextImagePrefetch();
+                        PresentImage(direction);
                         return;
                     }
                     catch
@@ -375,18 +377,7 @@ public sealed partial class PlayerPage : Page
                     openedImage = null;
                     previewRead = null;
                 }
-                RotateButton.IsEnabled = true;
-                ApplyImageLayout(resetViewport: true);
-                if (direction == 0 && XamlRoot is { } root &&
-                    FocusManager.GetFocusedElement(root) is not Microsoft.UI.Xaml.Controls.Primitives.ButtonBase)
-                    ImageContainer.Focus(FocusState.Programmatic);
-                UiMotion.Reveal(ImageViewer, direction switch
-                {
-                    < 0 => MotionCue.FromLeft,
-                    > 0 => MotionCue.FromRight,
-                    _ => MotionCue.Fade
-                });
-                ScheduleNextImagePrefetch();
+                PresentImage(direction);
                 return;
             }
 
@@ -439,7 +430,7 @@ public sealed partial class PlayerPage : Page
     {
         _loadingDelay.Stop();
         LoadingRing.IsActive = false;
-        UiMotion.SetVisible(LoadingFeedback, false);
+        LoadingFeedback.Visibility = Visibility.Collapsed;
     }
 
     private void OnMediaOpened(MediaPlayer sender, object args)

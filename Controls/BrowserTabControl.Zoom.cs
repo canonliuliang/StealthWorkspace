@@ -11,6 +11,8 @@ public sealed partial class BrowserTabControl
     private static readonly double[] StartZoomSteps = [.5, .67, .75, .8, .9, 1, 1.1, 1.25, 1.5, 1.75, 2];
     private readonly SemaphoreSlim _zoomCommands = new(1);
     private ushort? _zoomAfterMenuClose;
+    private float? _requestedStartZoom;
+    private float _displayedStartZoom = 1;
     private bool _nativeZoomDispatching;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _zoomPanelTimer;
 
@@ -34,26 +36,12 @@ public sealed partial class BrowserTabControl
     private async Task<bool> SendNativeZoomAsync(ushort key)
     {
         if (_isDisposed || !IsForegroundTab) return false;
-        bool start = StartSurface.Visibility == Visibility.Visible;
+        if (StartSurface.Visibility == Visibility.Visible) return ChangeStartZoom(key);
         var document = _imageDocumentId;
         await _zoomCommands.WaitAsync();
         try
         {
-            if (_isDisposed || !IsForegroundTab || start != (StartSurface.Visibility == Visibility.Visible) || document != _imageDocumentId) return false;
-            if (start)
-            {
-                double old = StartPageScroller.ZoomFactor;
-                double target = key == 0x30 ? 1 : key == 0xBB
-                    ? StartZoomSteps.FirstOrDefault(z => z > old + .01, StartZoomSteps[^1])
-                    : StartZoomSteps.LastOrDefault(z => z < old - .01, StartZoomSteps[0]);
-                if (Math.Abs(target - old) > .01)
-                {
-                    StartPageScroller.ChangeView(null, null, (float)target, disableAnimation: true);
-                    for (int i = 0; i < 20 && Math.Abs(StartPageScroller.ZoomFactor - target) > .01; i++) await Task.Delay(20);
-                }
-                UpdateZoomLabel(StartPageScroller.ZoomFactor, true);
-                return Math.Abs(StartPageScroller.ZoomFactor - target) < .01;
-            }
+            if (_isDisposed || !IsForegroundTab || StartSurface.Visibility == Visibility.Visible || document != _imageDocumentId) return false;
 
             if (_browserControl is not { } browser || _hookedCore is not { } core) return false;
             double? before = await ReadPageZoomAsync(core);
@@ -102,6 +90,29 @@ public sealed partial class BrowserTabControl
             return false;
         }
         finally { _nativeZoomDispatching = false; _zoomCommands.Release(); }
+    }
+
+    private bool ChangeStartZoom(ushort key)
+    {
+        float current = _requestedStartZoom ?? StartPageScroller.ZoomFactor;
+        float target = (float)(key == 0x30 ? 1 : key == 0xBB
+            ? StartZoomSteps.FirstOrDefault(z => z > current + .01, StartZoomSteps[^1])
+            : StartZoomSteps.LastOrDefault(z => z < current - .01, StartZoomSteps[0]));
+        if (Math.Abs(target - current) < .01) return true;
+        _requestedStartZoom = target;
+        if (StartPageScroller.ChangeView(null, null, target, disableAnimation: !UiMotion.AnimationsEnabled)) return true;
+        _requestedStartZoom = null;
+        return false;
+    }
+
+    private void StartPageScroller_ViewChanged(object? sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs args)
+    {
+        if (args.IsIntermediate || sender is not Microsoft.UI.Xaml.Controls.ScrollViewer scroller) return;
+        _requestedStartZoom = null;
+        if (_displayedStartZoom == scroller.ZoomFactor) return;
+        _displayedStartZoom = scroller.ZoomFactor;
+        if (IsLoaded && !_isDisposed && StartSurface.Visibility == Visibility.Visible)
+            UpdateZoomLabel(_displayedStartZoom, true);
     }
 
     private async Task<double?> ReadPageZoomAsync(Microsoft.Web.WebView2.Core.CoreWebView2 core)

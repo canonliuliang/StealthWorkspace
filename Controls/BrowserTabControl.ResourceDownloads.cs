@@ -70,7 +70,14 @@ public sealed partial class BrowserTabControl
     private void OpenResourcePane()
     {
         if (_resourcePane != null || !CanPickPageResources || _isBrowserFullScreen) return;
-        if (SettingsService.Instance.ActiveBookmarkSession?.RailExpanded == true) CloseBookmarkPane();
+        if (SettingsService.Instance.ActiveBookmarkSession is { } bookmarks &&
+            (bookmarks.RailExpanded == true || BookmarkBar.Visibility == Visibility.Visible))
+        {
+            // Both panes share the same edge; retire its previous owner before
+            // presenting resource results. Keep focus on the resource command.
+            bookmarks.RailExpanded = false;
+            RefreshBookmarkBar(animate: false);
+        }
         var token = ResourceDocumentToken;
         BrowserResourcePicker? pane = null;
         bool Current() => pane != null && ReferenceEquals(_resourcePane, pane) && !token.IsCancellationRequested && CanPickPageResources;
@@ -122,12 +129,16 @@ public sealed partial class BrowserTabControl
     {
         // Keep the address field usable when the native command buttons would consume most of its row.
         bool narrow = args.NewSize.Width < 584;
-        BrowserToolbarLayout.RowSpacing = narrow ? 4 : 0;
-        Grid.SetRow(BrowserNavigationButtons, narrow ? 1 : 0);
-        Grid.SetRow(BrowserToolbarActions, narrow ? 1 : 0);
-        Grid.SetColumn(AddressBarChrome, narrow ? 0 : 1);
-        Grid.SetColumnSpan(AddressBarChrome, narrow ? 3 : 1);
-        FindBar.Width = Math.Clamp(args.NewSize.Width - FindBar.Margin.Left - FindBar.Margin.Right, 0, 446);
+        if (narrow != (Grid.GetRow(BrowserNavigationButtons) == 1))
+        {
+            BrowserToolbarLayout.RowSpacing = narrow ? 4 : 0;
+            Grid.SetRow(BrowserNavigationButtons, narrow ? 1 : 0);
+            Grid.SetRow(BrowserToolbarActions, narrow ? 1 : 0);
+            Grid.SetColumn(AddressBarChrome, narrow ? 0 : 1);
+            Grid.SetColumnSpan(AddressBarChrome, narrow ? 3 : 1);
+        }
+        if (args.NewSize.Width != args.PreviousSize.Width)
+            FindBar.Width = Math.Clamp(args.NewSize.Width - FindBar.Margin.Left - FindBar.Margin.Right, 0, 446);
         UpdateResourcePaneSize();
     }
 
@@ -136,12 +147,17 @@ public sealed partial class BrowserTabControl
         if (_resourcePane == null) return;
         double width = BrowserBody.ActualWidth, height = BrowserBody.ActualHeight;
         bool below = width < 700;
-        if (Grid.GetRow(ResourcePaneHost) != (below ? 1 : 0)) UiMotion.Reset(ResourcePaneHost);
-        Grid.SetColumn(ResourcePaneHost, below ? 0 : 1);
-        Grid.SetRow(ResourcePaneHost, below ? 1 : 0);
-        ResourcePaneHost.Width = below ? double.NaN : Math.Clamp(width * .38, 342, 460);
-        ResourcePaneHost.Height = below ? Math.Min(Math.Max(height * .53, 244), height * .68) : double.NaN;
-        ResourcePaneHost.BorderThickness = below ? new(0, 1, 0, 0) : new(1, 0, 0, 0);
+        if (below != (Grid.GetRow(ResourcePaneHost) == 1))
+        {
+            UiMotion.Reset(ResourcePaneHost);
+            Grid.SetColumn(ResourcePaneHost, below ? 0 : 1);
+            Grid.SetRow(ResourcePaneHost, below ? 1 : 0);
+            ResourcePaneHost.BorderThickness = below ? new(0, 1, 0, 0) : new(1, 0, 0, 0);
+            if (below) ResourcePaneHost.Width = double.NaN;
+            else ResourcePaneHost.Height = double.NaN;
+        }
+        if (below) ResourcePaneHost.Height = Math.Min(Math.Max(height * .53, 244), height * .68);
+        else ResourcePaneHost.Width = Math.Clamp(width * .38, 342, 460);
     }
 
     private IReadOnlyList<BrowserDownloadItem> QueuePageResources(IReadOnlyList<BrowserPageResource> selection)

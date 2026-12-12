@@ -66,6 +66,27 @@ public sealed partial class BrowserTabControl
             throw new InvalidOperationException("Settled overlay retained input or opacity state.");
         SmokeTest.Report($"motion interruption: 32 repeated reveals coalesced; instant dismissal restored hit testing; custom={UiMotion.AnimationsEnabled}");
 
+        // Reverse in flight and allow old batch completions to run before checking
+        // that the newest request still owns visibility and input.
+        for (int i = 0; i < 6; i++)
+        {
+            UiMotion.SetOverlayVisible(ZoomPanel, true, MotionCue.FromAbove);
+            await Task.Delay(38);
+            UiMotion.SetOverlayVisible(ZoomPanel, false, MotionCue.FromAbove);
+            if (ZoomPanel.Visibility == Visibility.Visible && ZoomPanel.IsHitTestVisible)
+                throw new InvalidOperationException("Outgoing zoom feedback intercepted input.");
+            await Task.Delay(25);
+        }
+        UiMotion.SetOverlayVisible(ZoomPanel, true, MotionCue.FromAbove);
+        await UiMotion.ObserveTransitionAsync(ZoomPanel).WaitAsync(TimeSpan.FromSeconds(3));
+        var zoomVisual = ElementCompositionPreview.GetElementVisual(ZoomPanel);
+        if (ZoomPanel.Visibility != Visibility.Visible || !ZoomPanel.IsHitTestVisible ||
+            zoomVisual.Opacity < .99f || (zoomVisual.Properties.TryGetVector3("Translation", out var offset)
+                == Microsoft.UI.Composition.CompositionGetValueStatus.Succeeded && offset.Length() > .01f))
+            throw new InvalidOperationException("Interrupted zoom feedback did not settle at its visible position.");
+        UiMotion.SetVisible(ZoomPanel, false);
+        SmokeTest.Report("motion reversal: 6 interrupted exits, final opacity, position and input OK");
+
         var hostTicks = new List<double>();
         var watch = Stopwatch.StartNew();
         double previousTick = 0;

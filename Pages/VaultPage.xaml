@@ -296,6 +296,7 @@
                           ContainerContentChanging="MediaGridView_ContainerContentChanging" SelectionChanged="ExplorerGrid_SelectionChanged"
                           CanDragItems="True" DragItemsStarting="ExplorerGrid_DragItemsStarting" DragItemsCompleted="ExplorerGrid_DragItemsCompleted"
                           ContextRequested="ExplorerGrid_ContextRequested">
+                    <GridView.ItemContainerTransitions><TransitionCollection/></GridView.ItemContainerTransitions>
                     <GridView.ItemContainerStyle>
                         <Style TargetType="GridViewItem" BasedOn="{StaticResource DefaultGridViewItemStyle}">
                             <Setter Property="Padding" Value="4"/><Setter Property="Margin" Value="0,0,8,12"/>

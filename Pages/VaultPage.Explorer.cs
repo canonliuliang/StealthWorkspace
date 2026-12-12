@@ -33,6 +33,8 @@ public sealed partial class VaultPage
         RefreshCollectionChoices();
         ApplyFilterAndSearch();
         UpdateUIState();
+        if (InExplorer) RevealExplorerLocation(MotionCue.ContentForward);
+        else if (_displayedItems.Count != 0) UiMotion.Reveal(MediaGridView, MotionCue.ContentBack);
         SettingsService.Instance.Data.MediaFolderView = InExplorer;
         if (!await SettingsService.Instance.QueuePreferences() && _loaded) StatusText.Text = "视图已切换，本次未能保存偏好。";
     }
@@ -118,26 +120,31 @@ public sealed partial class VaultPage
         ExplorerGrid.ScrollIntoView(selected);
     }
 
-    private void Explore(string id)
+    private void RevealExplorerLocation(MotionCue direction) =>
+        UiMotion.Reveal(_entries.Count == 0 ? (FrameworkElement)ExplorerEmpty : ExplorerGrid, direction);
+
+    private void Explore(string id, bool returning = false)
     {
+        bool moved = _folderId != id;
         _folderId = id;
         ExplorerGrid.SelectedItem = null;
         SearchBox.Text = "";
         RefreshExplorer();
         UpdateUIState();
         ExplorerGrid.Focus(FocusState.Programmatic);
+        if (moved) RevealExplorerLocation(returning ? MotionCue.ContentBack : MotionCue.ContentForward);
     }
 
     private void ExplorerUp_Click(object sender, RoutedEventArgs e) => ExploreParent();
     private void ExplorerPath_ItemClicked(BreadcrumbBar sender, BreadcrumbBarItemClickedEventArgs args)
     {
-        if (args.Item is Destination crumb && crumb.Id != _folderId) Explore(crumb.Id);
+        if (args.Item is Destination crumb && crumb.Id != _folderId) Explore(crumb.Id, returning: true);
     }
     private void ExploreParent()
     {
         if (MediaVault.GetMediaFolders().FirstOrDefault(f => f.Id == _folderId) is { } folder)
         {
-            Explore(folder.Parent);
+            Explore(folder.Parent, returning: true);
             SelectExplorerEntry(folder.Id);
         }
     }

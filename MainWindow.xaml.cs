@@ -44,12 +44,10 @@ public sealed partial class MainWindow : Window
     private bool _bossKeyMinimized;
     private bool _restoreAppAudioAfterCover;
     private bool _paneVisibleBeforeFullScreen = true;
-    private bool _browserNavigationLayout;
     private bool _contentFullScreen;
     private UIElement? _dragRegion;
     private XamlRoot? _layoutRoot;
     private AppWindow? _layoutWindow;
-    private bool _paneOpenBeforeBrowser;
     private MotionCue _navigationCue;
     private bool _shutdownStarted;
     private bool _shutdownComplete;
@@ -1419,11 +1417,10 @@ public sealed partial class MainWindow : Window
             bool samePage = NavFrame.CurrentSourcePageType == pageType;
             if (!force && samePage && parameter == null) return;
 
-            // Only the incoming content moves. A frame-level outgoing transition
-            // can keep an old page (including a WebView or media surface) on screen.
-            _navigationCue = parameter is MediaOpenRequest ? MotionCue.FromRight
-                : pageType == typeof(VaultPage) && NavFrame.CurrentSourcePageType == typeof(PlayerPage) ? MotionCue.FromLeft
-                : MotionCue.Page;
+            var from = NavFrame.CurrentSourcePageType;
+            _navigationCue = parameter is MediaOpenRequest ? MotionCue.ContentForward
+                : pageType == typeof(VaultPage) && from == typeof(PlayerPage) ? MotionCue.ContentBack
+                : NavigationPosition(pageType) < NavigationPosition(from) ? MotionCue.PageBack : MotionCue.Page;
             NavFrame.Navigate(pageType, parameter, new SuppressNavigationTransitionInfo());
 
             if (pageType == typeof(CleanerPage))
@@ -1515,6 +1512,12 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    // Match the order in the navigation pane, including Settings in its footer.
+    private static int NavigationPosition(Type? type) =>
+        type == typeof(BrowserPage) ? 0 : type == typeof(BookmarksPage) ? 1 :
+        type == typeof(VaultPage) ? 2 : type == typeof(PlayerPage) ? 3 :
+        type == typeof(CleanerPage) ? 4 : type == typeof(SettingsPage) ? 5 : -1;
+
     private void NavFrame_Navigating(object sender, NavigatingCancelEventArgs e)
     {
         if (e.SourcePageType != typeof(LockPage) && !CanAccessWorkspace) e.Cancel = true;
@@ -1526,37 +1529,21 @@ public sealed partial class MainWindow : Window
         // Do not retain old media queues and plaintext names in the frame journal.
         NavFrame.BackStack.Clear();
         NavFrame.ForwardStack.Clear();
-        if (e.Content is FrameworkElement page && page is not LockPage)
+        // Keep the pane at the user's chosen width across all destinations. Settle
+        // the caption first and animate only the incoming content, never a copy
+        // of the previous page, the navigation surface or live WebView/video.
+        UpdateTitleLayout();
+        if (!_camouflageVisible && !_isLocked && e.Content is Page page && page is not LockPage)
         {
-            UIElement target = page switch
+            var target = page switch
             {
                 BrowserPage browser => browser.NavigationChrome,
-                PlayerPage player => player.NavigationChrome,
-                _ => page
+                PlayerPage player when e.Parameter is MediaOpenRequest => player.NavigationChrome,
+                _ => page.Content
             };
-            // Seed the incoming visual before XAML presents the first frame.
-            if (!_camouflageVisible && !_isLocked)
-                UiMotion.Reveal(target, page is BrowserPage || _browserNavigationLayout ? MotionCue.Fade : _navigationCue);
+            if (target != null)
+                UiMotion.Reveal(target, page is BrowserPage ? MotionCue.Fade : _navigationCue);
         }
-        bool isBrowser = e.SourcePageType == typeof(BrowserPage);
-        if (_navigation != null && isBrowser != _browserNavigationLayout)
-        {
-            _browserNavigationLayout = isBrowser;
-            if (isBrowser)
-            {
-                _paneOpenBeforeBrowser = _navigation.IsPaneOpen;
-                _navigation.PaneDisplayMode = NavigationViewPaneDisplayMode.LeftCompact;
-                _navigation.IsPaneOpen = false;
-            }
-            else
-            {
-                _navigation.PaneDisplayMode = SettingsService.Instance.Data.IsCompactNav
-                    ? NavigationViewPaneDisplayMode.LeftCompact : NavigationViewPaneDisplayMode.Auto;
-                _navigation.IsPaneOpen = !_isLocked && _paneOpenBeforeBrowser;
-            }
-        }
-
-        UpdateTitleLayout();
         if (AppTitleBar != null)
         {
             AppTitleBar.IsBackButtonVisible = false;

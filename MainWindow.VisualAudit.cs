@@ -53,6 +53,15 @@ namespace StealthWorkspace
             await Capture("unlock");
             var lockPage = (LockPage)NavFrame.Content;
             var password = (PasswordBox)lockPage.FindName("UnlockPasswordBox");
+            var beforeFeedback = password.TransformToVisual(RootGrid).TransformPoint(default);
+            MediaAcceptance.Invoke((Button)lockPage.FindName("UnlockButton"));
+            await WaitAboutAsync(() => lockPage.FindName("MsgInfoBar") is InfoBar { IsOpen: true }, "empty password feedback");
+            await Capture("unlock-feedback");
+            var afterFeedback = password.TransformToVisual(RootGrid).TransformPoint(default);
+            if (RootGrid.ActualHeight >= 640 && (Math.Abs(afterFeedback.Y - beforeFeedback.Y) > 1 ||
+                Math.Abs(afterFeedback.X - beforeFeedback.X) > 1))
+                throw new InvalidOperationException("Validation feedback displaced the password field.");
+            SmokeTest.Report(FormattableString.Invariant($"motion: password field displacement={afterFeedback.Y - beforeFeedback.Y:F1} DIP"));
             SmokeTest.Report(FormattableString.Invariant($"unlock inputWidth={password.ActualWidth:F0} keyboardTarget={ReferenceEquals(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(RootGrid.XamlRoot), password)}"));
             using var verify = await vault.VerifyPasswordAsync("Fixture-VisualTest#123");
             if (!vault.ApplyUnlock(verify)) throw new InvalidOperationException("Visual fixture unlock failed.");
@@ -82,12 +91,16 @@ namespace StealthWorkspace
                     new BookmarkItem { Title = "Cloudflare", Url = "https://dash.cloudflare.com/" }
                 ]);
             }
+            double browserWidth = NavFrame.ActualWidth;
             foreach (var (type, name) in new[] { (typeof(BookmarksPage), "bookmarks"), (typeof(VaultPage), "vault"),
                 (typeof(PlayerPage), "player"), (typeof(CleanerPage), "cleaner"), (typeof(SettingsPage), "settings") })
             {
                 NavigateToPage(type, null, name, force: true);
                 await WaitAboutAsync(() => NavFrame.Content is Page p && p.GetType() == type && p.IsLoaded, name);
                 await Capture(name);
+                if (Math.Abs(NavFrame.ActualWidth - browserWidth) > 1)
+                    throw new InvalidOperationException($"Pane change shifted {name} from {browserWidth} to {NavFrame.ActualWidth}.");
+                SmokeTest.Report(FormattableString.Invariant($"motion: stable frame width={NavFrame.ActualWidth:F1} DIP on {name}"));
                 if (NavFrame.Content is BookmarksPage bookmarks)
                 {
                     var bar = (Border)bookmarks.FindName("BatchBar");

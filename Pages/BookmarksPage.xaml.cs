@@ -58,6 +58,7 @@ public sealed partial class BookmarksPage : Page
     private object? _editingTarget;
     private bool _addingLink;
     private bool _syncingTree;
+    private bool _showingSearchResults;
     private bool _isLoaded;
     private object[]? _pendingDeleteEntries;
     private CancellationTokenSource? _transferCts;
@@ -68,7 +69,7 @@ public sealed partial class BookmarksPage : Page
         _searchTimer = DispatcherQueue.CreateTimer();
         _searchTimer.Interval = TimeSpan.FromMilliseconds(120);
         _searchTimer.IsRepeating = false;
-        _searchTimer.Tick += (_, _) => { if (SessionActive) RefreshItems(animate: false); };
+        _searchTimer.Tick += (_, _) => { if (SessionActive) RefreshItems(); };
 
         var find = new KeyboardAccelerator { Key = VirtualKey.F, Modifiers = VirtualKeyModifiers.Control };
         find.Invoked += (_, e) =>
@@ -106,7 +107,7 @@ public sealed partial class BookmarksPage : Page
         _settings.SettingsChanged -= OnSettingsChanged;
         _settings.SettingsChanged += OnSettingsChanged;
         AdaptLayout(ActualWidth);
-        RefreshAll(animateItems: false);
+        RefreshAll();
     }
 
     private void BookmarksPage_Unloaded(object sender, RoutedEventArgs e)
@@ -166,10 +167,10 @@ public sealed partial class BookmarksPage : Page
 
     private void OnSettingsChanged() => DispatcherQueue.TryEnqueue(() =>
     {
-        if (SessionActive) RefreshAll(animateItems: false);
+        if (SessionActive) RefreshAll();
     });
 
-    private void RefreshAll(bool animateItems = false)
+    private void RefreshAll(MotionCue? cue = null)
     {
         if (!SessionActive) return;
         var library = _settings.GetBookmarkLibrary();
@@ -218,15 +219,16 @@ public sealed partial class BookmarksPage : Page
         }
         finally { _syncingTree = false; }
 
-        RefreshItems(animateItems, library);
+        RefreshItems(library, cue);
     }
 
-    private void RefreshItems(bool animate, BookmarkLibrary? provided = null, MotionCue cue = MotionCue.Fade)
+    private void RefreshItems(BookmarkLibrary? provided = null, MotionCue? cue = null)
     {
         if (!SessionActive) return;
         var library = provided ?? _settings.GetBookmarkLibrary();
         string query = SearchBox.Text.Trim();
-        bool searching = query.Length > 0;
+        _searchTimer.Stop();
+        bool searching = _showingSearchResults = query.Length > 0;
         int typeFilter = TypeFilterCombo?.SelectedIndex ?? 0; // 0=all, 1=links, 2=folders
         int sortMode = SortCombo?.SelectedIndex ?? 0; // 0=default, 1=name, 2=domain, 3=newest
 
@@ -349,8 +351,8 @@ public sealed partial class BookmarksPage : Page
 
         HideDeleteConfirm();
         UpdateBatchControls();
-        if (animate && rows.Count > 0)
-            UiMotion.Reveal(ItemsList, cue);
+        if (cue.HasValue && !isEmpty)
+            UiMotion.Reveal(ItemsList, cue.Value);
     }
 
     private void UpdateBatchControls()
@@ -360,7 +362,7 @@ public sealed partial class BookmarksPage : Page
         int linkCount = selected.Count(r => r.Value is BookmarkItem b && SettingsService.IsGroupAddress(b.Url));
         bool temporary = _session?.Temporary == true;
 
-        BatchBar.Visibility = selected.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UiMotion.SetVisible(BatchBar, selected.Length > 0, MotionCue.Inline);
         BatchGroupBtn.Visibility = temporary ? Visibility.Collapsed : Visibility.Visible;
         SelectionSummary.Text = $"已选 {selected.Length} 项";
         SelectAllToggleBtn.Content = total > 0 && selected.Length == total ? "取消全选" : "全选";
@@ -392,9 +394,10 @@ public sealed partial class BookmarksPage : Page
         if (_syncingTree || FolderTreeList.SelectedItem is not BookmarksPageFolderNode node) return;
         if (SplitRoot.DisplayMode == SplitViewDisplayMode.Overlay) SplitRoot.IsPaneOpen = false;
         if (_selectedScope == node.Id) return;
+        bool back = node.Depth < ((e.RemovedItems.FirstOrDefault() as BookmarksPageFolderNode)?.Depth ?? 0);
         _selectedScope = node.Id;
         if (SearchBox.Text.Length > 0) SearchBox.Text = "";
-        RefreshItems(animate: true, cue: MotionCue.FromRight);
+        RefreshItems(cue: back ? MotionCue.ContentBack : MotionCue.ContentForward);
     }
 
     private void ScopeBack_Click(object sender, RoutedEventArgs e)
@@ -403,27 +406,27 @@ public sealed partial class BookmarksPage : Page
         if (SearchBox.Text.Length > 0)
         {
             SearchBox.Text = "";
-            RefreshItems(animate: true, cue: MotionCue.FromLeft);
+            RefreshItems(cue: MotionCue.ContentBack);
             return;
         }
         if (_selectedScope is AllScopeId or GroupsScopeId or "") return;
         var current = _settings.GetBookmarkLibrary().Folders.Find(f => f.Id == _selectedScope);
         _selectedScope = current?.ParentId ?? "";
-        RefreshAll(animateItems: false);
-        UiMotion.Reveal(ItemsList, MotionCue.FromLeft);
+        RefreshAll(MotionCue.ContentBack);
     }
 
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (!SessionActive) return;
         _searchTimer.Stop();
-        if (SearchBox.Text.Length == 0) RefreshItems(animate: false);
-        else _searchTimer.Start();
+        // A directory change may have already cleared and refreshed the search.
+        if (SearchBox.Text.Length > 0) _searchTimer.Start();
+        else if (_showingSearchResults) RefreshItems();
     }
 
     private void FilterOption_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (SessionActive) RefreshItems(animate: true, cue: MotionCue.Fade);
+        if (SessionActive) RefreshItems();
     }
 
     private void ItemsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -456,8 +459,7 @@ public sealed partial class BookmarksPage : Page
             {
                 _selectedScope = folder.Id;
                 SearchBox.Text = "";
-                RefreshAll(animateItems: false);
-                UiMotion.Reveal(ItemsList, MotionCue.FromRight);
+                RefreshAll(MotionCue.ContentForward);
             }
         }
         else if (row.Value is BookmarkItem link && SettingsService.IsGroupAddress(link.Url))

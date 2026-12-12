@@ -227,9 +227,11 @@ public sealed partial class BrowserPage : Page
             tabItem.Tag = savedTab;
             ToolTipService.SetToolTip(tabItem, savedTab.ToString());
         }
-        else AttachBrowser(tabItem, savedTab?.Url ?? initialUrl);
-        bool animateStripEntrance = BrowserTabView.IsLoaded && BrowserTabView.TabItems.Count > 0;
-        BrowserTabHeader.Configure(tabItem, animateEntrance: animateStripEntrance);
+        else AttachBrowser(tabItem, savedTab?.Url ?? initialUrl, animateBlank: select && BrowserTabView.TabItems.Count > 0);
+        // A foreground insertion is the user's point of attention. Creating a group of
+        // background tabs should not replay an entrance for every virtualized header.
+        bool animateHeader = select && BrowserTabView.IsLoaded && BrowserTabView.TabItems.Count > 0;
+        BrowserTabHeader.Configure(tabItem, animateEntrance: animateHeader);
         AttachTabMenu(tabItem);
         if (position is int index) BrowserTabView.TabItems.Insert(Math.Clamp(index, 0, BrowserTabView.TabItems.Count), tabItem);
         else BrowserTabView.TabItems.Add(tabItem);
@@ -241,7 +243,7 @@ public sealed partial class BrowserPage : Page
     private static string TabAddress(TabViewItem item) => item.Tag is BookmarkItem saved ? saved.Url :
         (item.Content as BrowserTabControl)?.CurrentUrl ?? "";
 
-    private void AttachBrowser(TabViewItem tabItem, string? initialUrl)
+    private void AttachBrowser(TabViewItem tabItem, string? initialUrl, bool animateBlank = false)
     {
         var tabControl = new BrowserTabControl { InSecondaryWindow = DetachedHost != null, SharedBookmarkRail = () => _bookmarkRail ??= new BookmarkManager(),
             ReservedInitialUrl = initialUrl };
@@ -249,7 +251,7 @@ public sealed partial class BrowserPage : Page
         tabControl.CreateGroupFromBookmarksRequested = links => EditWebsiteGroupAsync(null, includeOpen: false, initialMembers: links);
         tabControl.FindOpenTabRequested += FindOpenTab;
         tabControl.ResolveWebShortcut = ResolveShortcut;
-        if (initialUrl == null) tabControl.FocusAddressWhenLoaded();
+        if (initialUrl == null) tabControl.FocusAddressWhenLoaded(animateBlank);
 
         tabControl.TitleChanged += title =>
         {

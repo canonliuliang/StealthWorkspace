@@ -20,7 +20,16 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="20">
             <Grid>
-                <Border x:Name="LockCard" VerticalAlignment="Center" HorizontalAlignment="Stretch" MaxWidth="416"
+                <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                <TextBlock x:Name="OpeningStatus" Grid.Row="1" HorizontalAlignment="Center"
+                           Text="正在打开工作区…" Style="{StaticResource StealthCaptionStyle}" />
+                <StackPanel MaxWidth="416" HorizontalAlignment="Stretch" VerticalAlignment="Bottom" Spacing="4" Margin="0,0,0,8">
+                    <InfoBar x:Name="MsgInfoBar" x:Load="False" IsOpen="False" Severity="Informational"
+                             AutomationProperties.LiveSetting="Polite" />
+                    <TextBlock x:Name="CooldownText" Visibility="Collapsed" HorizontalAlignment="Center"
+                               AutomationProperties.LiveSetting="Off" Style="{StaticResource StealthCaptionStyle}" />
+                </StackPanel>
+                <Border x:Name="LockCard" Grid.Row="1" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Stretch" MaxWidth="416"
                         Background="{ThemeResource LockPanelBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                         CornerRadius="{StaticResource OverlayCornerRadius}" Padding="28,28,28,16">
@@ -33,9 +42,6 @@
                                 <TextBlock Text="私人工作区" Style="{StaticResource StealthCaptionStyle}"/>
                             </StackPanel>
                         </Grid>
-                        <TextBlock x:Name="OpeningStatus" Text="正在打开工作区…" Style="{StaticResource StealthCaptionStyle}" />
-                        <InfoBar x:Name="MsgInfoBar" x:Load="False" IsOpen="False" Severity="Informational" AutomationProperties.LiveSetting="Polite" />
-
                         <!-- Existing vault -->
                         <StackPanel x:Name="UnlockPanel" Spacing="16" Visibility="Collapsed">
                             <PasswordBox x:Name="UnlockPasswordBox" AutomationProperties.AutomationId="UnlockPasswordBox"
@@ -51,8 +57,6 @@
                                     HorizontalAlignment="Stretch"
                                     MinHeight="40"
                                     Click="UnlockBtn_Click" />
-
-                            <TextBlock x:Name="CooldownText" Visibility="Collapsed" HorizontalAlignment="Center" AutomationProperties.LiveSetting="Off" Style="{StaticResource StealthCaptionStyle}" />
 
                         </StackPanel>
 
@@ -105,20 +109,25 @@
                             </StackPanel>
                         </StackPanel>
 
-                        <StackPanel x:Name="BusyPanel" x:Load="False" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
-                            <ProgressRing x:Name="BusyRing" IsActive="False" Width="18" Height="18" />
-                            <TextBlock x:Name="BusyText" FontSize="12" AutomationProperties.LiveSetting="Polite"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
-                        </StackPanel>
                         <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="0,8,0,0">
-                            <Button x:Name="LockAboutButton" MinHeight="32" Padding="8,2" HorizontalAlignment="Center"
-                                    Style="{ThemeResource SubtleButtonStyle}" Click="OpenAbout_Click"
-                                    AutomationProperties.Name="关于 Stealth" ToolTipService.ToolTip="查看版本、构建时间与版权信息">
-                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                    <FontIcon Glyph="&#xE946;" FontSize="13" AutomationProperties.AccessibilityView="Raw"/>
-                                    <TextBlock x:Name="BuildLabel" Style="{StaticResource StealthCaptionStyle}"/>
-                                </StackPanel>
-                            </Button>
+                            <Grid MinHeight="40">
+                                <Grid x:Name="BusyPanel" x:Load="False" Visibility="Collapsed" HorizontalAlignment="Center"
+                                      VerticalAlignment="Center" ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <ProgressRing x:Name="BusyRing" IsActive="False" Width="18" Height="18" />
+                                    <TextBlock x:Name="BusyText" Grid.Column="1" MaxLines="2" TextTrimming="CharacterEllipsis"
+                                               Style="{StaticResource StealthCaptionStyle}" AutomationProperties.LiveSetting="Polite"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+                                <Button x:Name="LockAboutButton" MinHeight="32" Padding="8,2" HorizontalAlignment="Center"
+                                        Style="{ThemeResource SubtleButtonStyle}" Click="OpenAbout_Click"
+                                        AutomationProperties.Name="关于 Stealth" ToolTipService.ToolTip="查看版本、构建时间与版权信息">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <FontIcon Glyph="&#xE946;" FontSize="13" AutomationProperties.AccessibilityView="Raw"/>
+                                        <TextBlock x:Name="BuildLabel" Style="{StaticResource StealthCaptionStyle}"/>
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
                         </Border>
                     </StackPanel>
                 </Border>

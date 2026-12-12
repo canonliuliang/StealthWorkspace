@@ -95,7 +95,7 @@ public sealed partial class BrowserTabControl : UserControl
     private bool _focusPageAfterNavigation;
     private bool _navigationFailed;
     private bool _focusAddressOnLoad;
-    private bool _playedNewTabEntrance;
+    private bool _pendingStartEntrance;
     private bool _settingsSubscribed;
     private bool _environmentAcquired;
     private CancellationTokenSource? _initializationLifetime;
@@ -201,16 +201,17 @@ public sealed partial class BrowserTabControl : UserControl
 
     private void PlayNewTabEntrance()
     {
-        if (!_focusAddressOnLoad || _playedNewTabEntrance || StartSurface.Visibility != Visibility.Visible ||
-            ReservedInitialUrl != null || _lastRequestedUrl != null || _isInitializing)
-            return;
-        _playedNewTabEntrance = true;
-        UiMotion.Reveal(StartHeroPanel, MotionCue.NewTab);
-        if (StartSiteGroups is { Visibility: Visibility.Visible } shelf)
-            UiMotion.Reveal(shelf, MotionCue.NewTabSecondary);
+        if (!_pendingStartEntrance) return;
+        _pendingStartEntrance = false;
+        if (StartSurface.Visibility == Visibility.Visible && ReservedInitialUrl == null && _lastRequestedUrl == null && !_isInitializing)
+            UiMotion.Reveal(StartContent, MotionCue.NewTab);
     }
 
-    internal void FocusAddressWhenLoaded() => _focusAddressOnLoad = true;
+    internal void FocusAddressWhenLoaded(bool animateStart = false)
+    {
+        _focusAddressOnLoad = true;
+        if (animateStart) _pendingStartEntrance = true;
+    }
 
     private void QueueInitialAddressFocus()
     {
@@ -236,9 +237,14 @@ public sealed partial class BrowserTabControl : UserControl
             QueueBookmarkRefresh();
             FlushDeferredEnhancementsIfDirty();
         }
-        else ClearBookmarkRail();
-        if (!selected) ExitPageFullScreen();
-        if (!selected) HideZoomPanel();
+        else
+        {
+            _requestedStartZoom = null;
+            UiMotion.Reset(StartContent);
+            ClearBookmarkRail();
+            ExitPageFullScreen();
+            HideZoomPanel();
+        }
         UpdateBrowserVisibility();
         if (IsForegroundTab)
         {
@@ -2803,7 +2809,11 @@ public sealed partial class BrowserTabControl : UserControl
 
     private void RefreshBtn_Click(object sender, RoutedEventArgs e) => ReloadCurrentPage();
 
-    private void BrowserTab_SizeChanged(object sender, SizeChangedEventArgs args) => QueueBookmarkRefresh();
+    private void BrowserTab_SizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (args.NewSize.Width != args.PreviousSize.Width && BookmarkBar.Visibility == Visibility.Visible)
+            UpdateBookmarkRailWidth();
+    }
 
     private static void BlockExternalScheme(CoreWebView2 sender, CoreWebView2LaunchingExternalUriSchemeEventArgs args) => args.Cancel = true;
 

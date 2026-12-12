@@ -44,7 +44,7 @@ public sealed partial class BrowserTabControl
         }
     }
 
-    private void RefreshBookmarkBar()
+    private void RefreshBookmarkBar(bool animate = true)
     {
         if (_isDisposed || !_isSelected || !IsLoaded || BookmarkManagerHost == null) return;
         var settings = SettingsService.Instance;
@@ -58,14 +58,12 @@ public sealed partial class BrowserTabControl
         ManageBarBookmarks.IsEnabled = session != null;
         if (session == null) return;
 
-        var library = settings.GetBookmarkLibrary();
-        bool changed = !Equals(_barSnapshot, library);
         bool expanded = session.RailExpanded == true;
         BookmarkRailIndicator.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(ManageBarBookmarks, expanded ? "expanded" : "collapsed");
-        if (expanded && _resourcePane != null) CloseResourcePane();
-        BookmarkBar.Width = Math.Min(ActualWidth, Math.Clamp(ActualWidth * 0.28, 280, 336));
-        if (!_bookmarkBarSynced)
+        if (expanded && ResourcePaneHost.Child != null) CloseResourcePane();
+        if (expanded) UpdateBookmarkRailWidth();
+        if (!_bookmarkBarSynced || !animate)
         {
             _bookmarkBarSynced = true;
             BookmarkBar.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
@@ -76,6 +74,8 @@ public sealed partial class BrowserTabControl
             UiMotion.SetOverlayVisible(BookmarkBar, expanded, MotionCue.Drawer);
         }
         if (!expanded) return;
+        var library = settings.GetBookmarkLibrary();
+        bool changed = !Equals(_barSnapshot, library);
         _barSnapshot = library;
         if (_railManager == null)
         {
@@ -108,6 +108,9 @@ public sealed partial class BrowserTabControl
             if (changed) _railManager.RefreshLibrary();
         }
     }
+
+    private void UpdateBookmarkRailWidth() =>
+        BookmarkBar.Width = Math.Min(ActualWidth, Math.Clamp(ActualWidth * 0.28, 280, 336));
 
     private async Task OpenBookmarkWorkspaceAsync()
     {
@@ -183,6 +186,7 @@ public sealed partial class BrowserTabControl
 
     private void StartPageScroller_SizeChanged(object sender, SizeChangedEventArgs args)
     {
+        if (args.NewSize.Width == args.PreviousSize.Width) return;
         double width = args.NewSize.Width;
         double gutter = width < 480 ? 16 : 32;
         double verticalMargin = width < 480 ? 16 : 24;

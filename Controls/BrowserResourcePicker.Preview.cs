@@ -111,7 +111,6 @@ public sealed partial class BrowserResourcePicker
                 {
                     image.Source = bitmap;
                     glyph.Visibility = Visibility.Collapsed;
-                    if (image.IsLoaded) UiMotion.Reveal(image, MotionCue.Fade);
                 }
             }
             finally { _previewSlots.Release(); }

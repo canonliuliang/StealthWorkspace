@@ -90,11 +90,8 @@ public sealed partial class CleanerPage : Page
     private void GroupFilterBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
         _activeGroupFilter = (sender.SelectedItem as SelectorBarItem)?.Tag?.ToString() ?? "";
-        if (_isPageLoaded)
-        {
-            RefreshVisibleItems();
-            UiMotion.Reveal(CleanerListView, MotionCue.FromBelow);
-        }
+        // The selector is inside the list header. Keep it anchored during filtering.
+        if (_isPageLoaded) RefreshVisibleItems();
     }
 
     private void RefreshVisibleItems()

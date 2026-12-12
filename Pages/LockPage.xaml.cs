@@ -14,6 +14,7 @@ public sealed partial class LockPage : Page
 {
     private bool _busy;
     private int _failedUnlocks;
+    private DispatcherTimer? _busyFeedbackDelay;
     private CancellationTokenSource? _cooldownCts;
     private CancellationTokenSource? _restoreCts;
 
@@ -22,11 +23,16 @@ public sealed partial class LockPage : Page
         InitializeComponent();
         BuildLabel.Text = "关于 Stealth · " + AppInfo.DisplayVersion;
         Loaded += LockPage_Loaded;
-        Unloaded += (_, _) => { _cooldownCts?.Cancel(); _restoreCts?.Cancel(); };
+        Unloaded += (_, _) => { _busyFeedbackDelay?.Stop(); _cooldownCts?.Cancel(); _restoreCts?.Cancel(); };
     }
 
     internal void ClearSensitiveInputs()
     {
+        if (_busy)
+        {
+            FinishBusyFeedback();
+            LockAboutButton.IsEnabled = false;
+        }
         _cooldownCts?.Cancel();
         _restoreCts?.Cancel();
         UnlockPasswordBox.Password = string.Empty;
@@ -62,12 +68,20 @@ public sealed partial class LockPage : Page
         }
 
         if (CorruptPanel != null) ResumeResetPanel.Visibility = corrupted && vault.CanResumeReset ? Visibility.Visible : Visibility.Collapsed;
-        UiMotion.SetVisible(UnlockPanel, unlock);
         bool setup = !corrupted && !unlock;
         if (setup && SetupPanel == null) FindName(nameof(SetupPanel));
-        if (SetupPanel != null) UiMotion.SetVisible(SetupPanel, setup);
-        if (CorruptPanel != null) UiMotion.SetVisible(CorruptPanel, corrupted);
+        var form = (unlock ? UnlockPanel : setup ? SetupPanel : CorruptPanel)
+            ?? throw new InvalidOperationException("锁屏表单未能加载。");
+        bool firstPresentation = LockCard.Visibility != Visibility.Visible;
+        bool switchedForm = form.Visibility != Visibility.Visible;
+        UnlockPanel.Visibility = unlock ? Visibility.Visible : Visibility.Collapsed;
+        if (SetupPanel != null) SetupPanel.Visibility = setup ? Visibility.Visible : Visibility.Collapsed;
+        if (CorruptPanel != null) CorruptPanel.Visibility = corrupted ? Visibility.Visible : Visibility.Collapsed;
         OpeningStatus.Visibility = Visibility.Collapsed;
+        LockCard.Visibility = Visibility.Visible;
+        // Animate the completed layout once. Focus and password input are ready immediately.
+        if (firstPresentation) UiMotion.Reveal(LockCard, MotionCue.Inline);
+        else if (switchedForm) UiMotion.Reveal(form, MotionCue.Fade);
         if (unlock && vault.UnlockRetryAfterSeconds is > 0 and var seconds)
         {
             _ = CoolDownAsync(seconds);
@@ -215,12 +229,7 @@ public sealed partial class LockPage : Page
         using var cts = new CancellationTokenSource();
         _cooldownCts = cts;
 
-        if (BusyPanel != null)
-        {
-            BusyRing.IsActive = false;
-            BusyPanel.Visibility = Visibility.Collapsed;
-        }
-        LockAboutButton.Visibility = Visibility.Visible;
+        FinishBusyFeedback();
         UnlockButton.IsEnabled = false;
         UnlockPasswordBox.IsEnabled = false;
         try
@@ -357,14 +366,20 @@ public sealed partial class LockPage : Page
     private void SetBusy(bool busy, string text)
     {
         _busy = busy;
-        if (busy && BusyPanel == null) FindName(nameof(BusyPanel));
-        if (BusyPanel != null)
+        if (busy)
         {
+            if (BusyPanel == null) FindName(nameof(BusyPanel));
+            if (MsgInfoBar != null) MsgInfoBar.IsOpen = false;
             BusyText.Text = text;
-            UiMotion.SetVisible(BusyPanel, busy, MotionCue.Fade);
-            BusyRing.IsActive = busy;
+            LockAboutButton.IsEnabled = false;
+            if (_busyFeedbackDelay == null)
+            {
+                _busyFeedbackDelay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
+                _busyFeedbackDelay.Tick += ShowBusyFeedback;
+            }
+            _busyFeedbackDelay.Start();
         }
-        LockAboutButton.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+        else FinishBusyFeedback();
         UnlockButton.IsEnabled = !busy && _cooldownCts == null;
         if (SetupPanel != null)
         {
@@ -373,6 +388,28 @@ public sealed partial class LockPage : Page
             RestoreCloudButton.IsEnabled = RestoreBackupButton.IsEnabled = !busy;
         }
         UnlockPasswordBox.IsEnabled = !busy && _cooldownCts == null;
+    }
+
+    private void ShowBusyFeedback(object? sender, object args)
+    {
+        _busyFeedbackDelay?.Stop();
+        if (!_busy || !IsLoaded || _cooldownCts != null || BusyPanel == null) return;
+        LockAboutButton.Visibility = Visibility.Collapsed;
+        BusyRing.IsActive = true;
+        UiMotion.SetVisible(BusyPanel, true, MotionCue.Fade);
+    }
+
+    private void FinishBusyFeedback()
+    {
+        _busyFeedbackDelay?.Stop();
+        if (BusyPanel != null)
+        {
+            BusyRing.IsActive = false;
+            UiMotion.SetVisible(BusyPanel, false, MotionCue.Fade);
+        }
+        LockAboutButton.IsEnabled = true;
+        if (IsLoaded) UiMotion.SetVisible(LockAboutButton, true, MotionCue.Fade);
+        else LockAboutButton.Visibility = Visibility.Visible;
     }
 
     private async void OpenAbout_Click(object sender, RoutedEventArgs args) => await AboutDialog.OpenAsync(this);
@@ -497,7 +534,11 @@ public sealed partial class LockPage : Page
         var messageBar = MsgInfoBar ?? (InfoBar)FindName(nameof(MsgInfoBar));
         messageBar.Message = message;
         messageBar.Severity = severity;
-        UiMotion.Open(messageBar);
+        if (!messageBar.IsOpen)
+        {
+            messageBar.IsOpen = true;
+            UiMotion.Reveal(messageBar, MotionCue.Fade);
+        }
         if (focusTarget != null) FocusField(focusTarget);
     }
 }

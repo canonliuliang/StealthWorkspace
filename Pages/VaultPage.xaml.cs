@@ -241,7 +241,6 @@ public sealed partial class VaultPage : Page
                     image.Source = preview;
                     ShowThumbnailPlaceholder(image, false);
                     if (SmokeTest.Enabled && item.MediaType == "Video") SmokeTest.Report("video preview: rendered " + item.DisplayDuration);
-                    if (image.IsLoaded) UiMotion.Reveal(image, MotionCue.Fade);
                 }
                 else preview.Dispose();
             }
@@ -553,7 +552,7 @@ public sealed partial class VaultPage : Page
             }
             CancelImportButton.Visibility = Visibility.Visible;
             ImportProgressBar.Value = 0;
-            UiMotion.SetOverlayVisible(OperationProgress, true, MotionCue.FromBelow);
+            UiMotion.SetVisible(OperationProgress, true, MotionCue.Fade);
             var progress = new Progress<(int Index, double Fraction)>(p =>
             {
                 if (!ReferenceEquals(_importLifetime, importLifetime) || token.IsCancellationRequested) return;
@@ -602,9 +601,9 @@ public sealed partial class VaultPage : Page
             if (!_loaded || !VaultService.Instance.IsUnlocked) _failedImports.Clear();
             if (_loaded)
             {
-                UiMotion.SetOverlayVisible(OperationProgress, false, MotionCue.FromBelow);
+                UiMotion.SetVisible(OperationProgress, false);
                 CancelImportButton.Visibility = Visibility.Collapsed;
-                UiMotion.SetVisible(FailureActions, _failedImports.Count > 0, MotionCue.FromBelow);
+                UiMotion.SetVisible(FailureActions, _failedImports.Count > 0, MotionCue.Fade);
             }
             SetBusy(false);
             if (_loaded && VaultService.Instance.IsUnlocked)
@@ -823,7 +822,7 @@ public sealed partial class VaultPage : Page
         var current = MediaGridView.SelectedItem;
         MediaGridView.SelectionMode = multiple ? ListViewSelectionMode.Multiple : ListViewSelectionMode.Single;
         MediaGridView.SelectedItem = current;
-        UiMotion.SetOverlayVisible(BatchActions, multiple, MotionCue.FromAbove);
+        UiMotion.SetVisible(BatchActions, multiple, MotionCue.Fade);
         UpdateSelectionCommands();
     }
 
@@ -938,7 +937,7 @@ public sealed partial class VaultPage : Page
             using var work = VaultWork.TryBegin("正在解密导出");
             if (work == null) { StatusText.Text = "请等待当前保险箱任务完成，再重试导出。"; return; }
             ImportProgressBar.Value = 0;
-            UiMotion.SetOverlayVisible(OperationProgress, true, MotionCue.FromBelow);
+            UiMotion.SetVisible(OperationProgress, true, MotionCue.Fade);
             int success = 0;
             string? firstFailure = null;
             for (int i = 0; i < items.Count; i++)
@@ -975,7 +974,7 @@ public sealed partial class VaultPage : Page
         }
         finally
         {
-            if (_loaded) UiMotion.SetOverlayVisible(OperationProgress, false, MotionCue.FromBelow);
+            if (_loaded) UiMotion.SetVisible(OperationProgress, false);
             SetBusy(false);
         }
     }
@@ -1013,7 +1012,7 @@ public sealed partial class VaultPage : Page
             if (work == null) { StatusText.Text = "请等待当前保险箱任务完成，再重试删除。"; return; }
             StatusText.Text = "正在粉碎删除…";
             ImportProgressBar.Value = 0;
-            UiMotion.SetOverlayVisible(OperationProgress, true, MotionCue.FromBelow);
+            UiMotion.SetVisible(OperationProgress, true, MotionCue.Fade);
             var selected = items.ToHashSet();
             var pending = _thumbnailLoads.Where(entry => selected.Contains(entry.Value.Item)).ToArray();
             foreach (var entry in pending) entry.Value.Token.Cancel();
@@ -1031,7 +1030,7 @@ public sealed partial class VaultPage : Page
             SetBusy(false);
             if (_loaded)
             {
-                UiMotion.SetOverlayVisible(OperationProgress, false, MotionCue.FromBelow);
+                UiMotion.SetVisible(OperationProgress, false);
                 ApplyFilterAndSearch();
                 UpdateUIState();
             }
@@ -1040,11 +1039,8 @@ public sealed partial class VaultPage : Page
 
     private void SetBusy(bool busy)
     {
-        bool finished = _busy && !busy;
         _busy = busy;
         if (_loaded) UpdateSelectionCommands();
-        if (finished && _loaded && VaultService.Instance.IsUnlocked)
-            UiMotion.Reveal(StatusText, MotionCue.Fade);
     }
 
     private void MediaGridView_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateSelectionCommands();

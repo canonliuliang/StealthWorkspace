@@ -208,8 +208,9 @@
             <Border x:Name="SlideshowProgressTrack" VerticalAlignment="Top" HorizontalAlignment="Stretch" Height="3"
                     Canvas.ZIndex="12" Visibility="Collapsed" IsHitTestVisible="False"
                     Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                <Border x:Name="SlideshowProgressFill" HorizontalAlignment="Left" Width="0" Height="3"
-                        Background="{ThemeResource StealthBrandBrush}" />
+                <Border x:Name="SlideshowProgressFill" Height="3" Background="{ThemeResource StealthBrandBrush}" RenderTransformOrigin="0,0.5">
+                    <Border.RenderTransform><ScaleTransform x:Name="SlideshowProgressScale" ScaleX="0"/></Border.RenderTransform>
+                </Border>
             </Border>
 
             <!-- WinUI Video Player -->
@@ -233,7 +234,7 @@
                 </Button>
             </StackPanel>
 
-            <controls:WorkspacePageLayout x:Name="PlayerEmptyNotice" Background="{ThemeResource StealthCanvasBrush}" RowSpacing="16">
+            <controls:WorkspacePageLayout x:Name="PlayerEmptyNotice" Visibility="Collapsed" Background="{ThemeResource StealthCanvasBrush}" RowSpacing="16">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                 <TextBlock Text="播放器" Style="{StaticResource StealthPageTitleStyle}"/>
                 <Border Grid.Row="1" CornerRadius="{StaticResource OverlayCornerRadius}" Background="{ThemeResource StealthSurfaceBrush}"

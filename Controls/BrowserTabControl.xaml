@@ -675,7 +675,7 @@
             </Border>
 
             <Border x:Name="StartSurface" Background="{ThemeResource StealthCanvasBrush}">
-                <ScrollViewer x:Name="StartPageScroller" SizeChanged="StartPageScroller_SizeChanged" ZoomMode="Enabled" MinZoomFactor="0.5" MaxZoomFactor="2"
+                <ScrollViewer x:Name="StartPageScroller" SizeChanged="StartPageScroller_SizeChanged" ViewChanged="StartPageScroller_ViewChanged" ZoomMode="Enabled" MinZoomFactor="0.5" MaxZoomFactor="2"
                               HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                               HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
                     <Grid>

@@ -49,7 +49,13 @@ public sealed partial class BrowserTabControl
             Click(ZoomMenuMinus);
             await WaitAsync(() => StartPageScroller.ZoomFactor < .91, "new-tab minus reduced the start surface");
             Click(ZoomResetBtn);
-            await WaitAsync(() => Math.Abs(StartPageScroller.ZoomFactor - 1) < .01, "new-tab reset restored its layout");
+            await WaitAsync(() => Math.Abs(StartPageScroller.ZoomFactor - 1) < .01 && Equals(ZoomResetBtn.Content, "100%"), "new-tab reset restored its layout");
+            Click(ZoomMenuPlus);
+            Click(ZoomMenuPlus);
+            await WaitAsync(() => Math.Abs(StartPageScroller.ZoomFactor - 1.25) < .01 && Equals(ZoomResetBtn.Content, "125%"),
+                "consecutive new-tab zoom commands reached the requested scale");
+            Click(ZoomResetBtn);
+            await WaitAsync(() => Math.Abs(StartPageScroller.ZoomFactor - 1) < .01 && Equals(ZoomResetBtn.Content, "100%"), "new-tab zoom settled before navigation");
             MoreActionsFlyout.Hide();
             await WaitAsync(() => !MoreActionsFlyout.IsOpen, "new-tab menu closed");
 

@@ -215,7 +215,7 @@ public sealed partial class BookmarkManager : UserControl
         var leaving = _current;
         _session!.RailFolderId = _current = _settings.GetBookmarkLibrary().Folders.Find(f => f.Id == leaving)?.ParentId ?? "";
         Refresh();
-        UiMotion.Reveal(Rows, MotionCue.FromLeft);
+        UiMotion.Reveal(Rows, MotionCue.ContentBack);
         var previous = Rows.Items.OfType<BookmarkManagerEntry>().FirstOrDefault(x => x.Value is BookmarkFolder f && f.Id == leaving);
         if (previous != null) FocusRow(previous);
     }
@@ -248,7 +248,7 @@ public sealed partial class BookmarkManager : UserControl
             AllLevels.IsChecked = false;
             Filter.Text = "";
             Refresh();
-            UiMotion.Reveal(Rows, MotionCue.FromRight);
+            UiMotion.Reveal(Rows, MotionCue.ContentForward);
             if (Rows.Items.Count > 0 && Rows.Items[0] is BookmarkManagerEntry first) FocusRow(first);
             else Up.Focus(FocusState.Programmatic);
         }
@@ -466,7 +466,7 @@ public sealed partial class BookmarkManager : UserControl
     {
         Editor.Visibility = EditorScroll.Visibility = Feedback.Visibility = Visibility.Collapsed;
         Rows.Visibility = DirectoryHeader.Visibility = Actions.Visibility = SearchRow.Visibility = Visibility.Visible;
-        UiMotion.Reveal(Rows, MotionCue.FromLeft);
+        UiMotion.Reveal(Rows, MotionCue.ContentBack);
         _editing = null;
         _deletePending = false;
         _confirmedDeletion = null;
