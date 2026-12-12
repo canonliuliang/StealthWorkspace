@@ -171,7 +171,12 @@
             <controls:SettingRow x:Name="MailboxRow" Glyph="&#xE715;" Title="登录方式" Description="邮箱验证码">
               <controls:SettingRow.Editor><Button x:Name="UpgradeAccount" Content="验证邮箱" Click="Upgrade_Click" Visibility="Collapsed"/></controls:SettingRow.Editor>
             </controls:SettingRow>
-            <controls:SettingRow x:Name="ServiceRow" Glyph="&#xE753;" Title="同步服务"/>
+            <controls:SettingRow x:Name="ServiceRow" Glyph="&#xE753;" Title="同步服务">
+              <controls:SettingRow.Editor>
+                <HyperlinkButton x:Name="WebAccount" Content="网页账号中心" Visibility="Collapsed"
+                                 ToolTipService.ToolTip="在默认浏览器中打开，需单独登录"/>
+              </controls:SettingRow.Editor>
+            </controls:SettingRow>
             <controls:SettingRow x:Name="SignOutRow" Glyph="&#xE8AC;" Title="退出当前账号" Description="保留本机资料和云端副本，停止这台电脑的同步。">
               <controls:SettingRow.Editor><Button x:Name="SignOut" Content="退出登录" Click="SignOut_Click"/></controls:SettingRow.Editor>
             </controls:SettingRow>

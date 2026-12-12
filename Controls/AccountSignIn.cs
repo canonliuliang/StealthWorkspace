@@ -20,7 +20,9 @@ internal static class AccountSignIn
         using var lifetime = new CancellationTokenSource();
         var panel = new StackPanel { Spacing = 14, Width = Math.Clamp(host.Size.Width - 112,240,346) };
         var dialog = WorkspaceDialogs.Details(host,"登录 Stealth",panel);
-        var hint = new TextBlock { Text = "输入邮箱获取验证码。首次验证后会自动创建账号。", TextWrapping = TextWrapping.Wrap,
+        const string instructions = "输入邮箱获取验证码。首次验证后会自动创建账号。";
+        const string legacyInstructions = "使用旧版服务的邮箱和原保险箱主密码继续。原有资料保留在旧服务。";
+        var hint = new TextBlock { Text = instructions, TextWrapping = TextWrapping.Wrap,
             Style = Style("StealthCaptionStyle") };
         var email = new TextBox { Header = "邮箱", Text = savedEmail ?? "", PlaceholderText = "you@example.com", MaxLength=254 };
         AutomationProperties.SetAutomationId(email,"AccountEmail");
@@ -35,14 +37,17 @@ internal static class AccountSignIn
         var back = new Button { Content="更换邮箱", Style=Style("SubtleButtonStyle"), Visibility=Visibility.Collapsed };
         var resend = new Button { Content="重新发送", HorizontalAlignment=HorizontalAlignment.Right,
             Style=Style("SubtleButtonStyle"), Visibility=Visibility.Collapsed };
-        var custom = new Button { Content="服务器设置", Style=Style("SubtleButtonStyle"), HorizontalAlignment=HorizontalAlignment.Center };
+        var custom = new Button { Content="服务器设置", Style=Style("SubtleButtonStyle"), HorizontalAlignment=HorizontalAlignment.Right };
+        var switchMode = new Button { Content="旧版账号", Style=Style("SubtleButtonStyle") };
+        AutomationProperties.SetAutomationId(switchMode,"LegacySignIn");
+        var verification = new Border { Height = panel.Width < 330 ? 155 : 76, Visibility=Visibility.Collapsed };
         var address = new TextBox { Header="同步服务器",Text=string.IsNullOrWhiteSpace(server)?CloudSyncConfig.DefaultServerUrl:server,MaxLength=2048,
             Visibility=server is {Length:>0} && server!=CloudSyncConfig.DefaultServerUrl ? Visibility.Visible : Visibility.Collapsed };
         if (verifyCurrent)
         {
             email.IsReadOnly = true;
             address.IsReadOnly = true;
-            custom.Visibility = Visibility.Collapsed;
+            switchMode.Visibility = custom.Visibility = Visibility.Collapsed;
             hint.Text = "验证当前邮箱以继续。邮箱验证码只用于账号登录。";
         }
         AutomationProperties.SetAutomationId(address,"AccountServer");
@@ -54,10 +59,12 @@ internal static class AccountSignIn
         aux.Children.Add(back);
         aux.Children.Add(resend);
         aux.Children.Add(custom);
+        aux.Children.Add(switchMode);
         panel.Children.Add(hint);
         panel.Children.Add(email);
         panel.Children.Add(address);
         panel.Children.Add(code);
+        panel.Children.Add(verification);
         panel.Children.Add(status);
         panel.Children.Add(action);
         panel.Children.Add(aux);
@@ -65,7 +72,9 @@ internal static class AccountSignIn
         SignInChallenge? challenge = null;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         DateTime next = DateTime.MinValue;
-        bool busy = false, legacy = false, closed = false;
+        bool busy = false, requesting = false, closed = false;
+        bool IsOldService() => CloudSyncConfig.IsLegacyService(address.Text);
+        bool legacy = !verifyCurrent && IsOldService();
         void Tick()
         {
             int delay = Math.Max(0,(int)Math.Ceiling((next-DateTime.UtcNow).TotalSeconds));
@@ -76,22 +85,24 @@ internal static class AccountSignIn
         timer.Tick += (_,_)=>Tick();
         void Caption()
         {
-            action.Content = busy ? (challenge==null ? "正在发送…" : "正在验证…")
+            action.Content = busy ? (requesting ? "正在发送…" : "正在验证…")
                 : legacy ? "使用旧账号继续" : challenge==null ? "发送验证码" : "验证并登录";
             action.IsEnabled = !busy;
-            email.IsEnabled = address.IsEnabled = code.IsEnabled = back.IsEnabled = custom.IsEnabled = !busy;
+            email.IsEnabled = address.IsEnabled = code.IsEnabled = back.IsEnabled = custom.IsEnabled = switchMode.IsEnabled = !busy;
+            switchMode.Content = legacy ? "验证码登录" : "旧版账号";
+            custom.Content = address.Visibility == Visibility.Visible ? "恢复默认" : "服务器设置";
             Tick();
         }
         void Reset()
         {
             if (verifyCurrent) return;
             challenge = null;
-            legacy = false;
+            legacy = IsOldService();
             code.Password="";
             code.Visibility = back.Visibility = resend.Visibility = status.Visibility = Visibility.Collapsed;
-            email.Visibility = custom.Visibility = Visibility.Visible;
-            address.Visibility = address.Text == CloudSyncConfig.DefaultServerUrl ? Visibility.Collapsed : Visibility.Visible;
-            hint.Text="输入邮箱获取验证码。首次验证后会自动创建账号。";
+            email.Visibility = custom.Visibility = switchMode.Visibility = Visibility.Visible;
+            address.Visibility = legacy || address.Text == CloudSyncConfig.DefaultServerUrl ? Visibility.Collapsed : Visibility.Visible;
+            hint.Text = legacy ? legacyInstructions : instructions;
             timer.Stop();
             Caption();
         }
@@ -100,29 +111,42 @@ internal static class AccountSignIn
             status.Text=message;
             status.Visibility=Visibility.Visible;
         }
+        async Task<string> VerifyHuman(Uri target, CancellationToken ct)
+        {
+            string previous = hint.Text;
+            hint.Text = "完成安全验证后，将自动发送验证码。";
+            action.Content = "正在验证…";
+            try { return await AccountVerification.VerifyAsync(verification,target,ct); }
+            finally
+            {
+                if (!closed) { hint.Text = previous; Caption(); }
+            }
+        }
         async Task Submit(bool again=false)
         {
             if (busy || closed) return;
-            if (legacy)
-            {
-                result = new(null,CloudSyncCrypto.NormalizeEmail(email.Text),address.Text.Trim());
-                dialog.Hide();
-                return;
-            }
-            bool requesting = again || challenge==null;
+            requesting = again || challenge==null;
             busy=true;
             status.Visibility=Visibility.Collapsed;
             Caption();
             try
             {
+                if (legacy)
+                {
+                    result = new(null,CloudSyncService.ValidateEmail(email.Text),address.Text.Trim());
+                    dialog.Hide();
+                    return;
+                }
                 if (requesting)
                 {
-                    var pending=await CloudSyncService.RequestCodeAsync(email.Text,address.Text,lifetime.Token);
+                    var pending=await CloudSyncService.RequestCodeAsync(email.Text,address.Text,lifetime.Token,VerifyHuman);
                     if (closed) return;
                     challenge=pending;
                     next=DateTime.UtcNow.AddSeconds(pending.Challenge.ResendSeconds);
-                    hint.Text="验证码已发往 "+pending.Email+"，5 分钟内有效。";
-                    email.Visibility = custom.Visibility = address.Visibility = Visibility.Collapsed;
+                    int seconds = pending.Challenge.ExpiresSeconds;
+                    string validity = seconds % 60 == 0 ? $"{seconds / 60} 分钟" : $"{seconds} 秒";
+                    hint.Text=$"验证码已发往 {pending.Email}，{validity}内有效。";
+                    email.Visibility = custom.Visibility = switchMode.Visibility = address.Visibility = Visibility.Collapsed;
                     code.Visibility = resend.Visibility = Visibility.Visible;
                     back.Visibility = verifyCurrent ? Visibility.Collapsed : Visibility.Visible;
                     code.Password="";
@@ -139,7 +163,7 @@ internal static class AccountSignIn
                     dialog.Hide();
                 }
             }
-            catch (NotSupportedException e) when (!closed)
+            catch (NotSupportedException e) when (!closed && !CloudSyncConfig.IsOfficialService(address.Text))
             {
                 legacy = !verifyCurrent;
                 Error(verifyCurrent ? "当前服务尚未开放邮箱验证，请稍后再试。" : e.Message);
@@ -155,18 +179,38 @@ internal static class AccountSignIn
                 {
                     Caption();
                     if (challenge!=null) code.Focus(FocusState.Programmatic);
+                    else if (!verifyCurrent && string.IsNullOrWhiteSpace(email.Text)) email.Focus(FocusState.Programmatic);
+                    else action.Focus(FocusState.Programmatic);
                 }
             }
         }
-        email.TextChanged += (_,_)=> { if(legacy) Reset(); };
-        address.TextChanged += (_,_)=> { if(legacy) Reset(); };
+        Reset();
+        email.TextChanged += (_,_)=> { if (!busy) status.Visibility = Visibility.Collapsed; };
+        address.TextChanged += (_,_)=> {
+            if (busy || verifyCurrent) return;
+            legacy = IsOldService();
+            hint.Text = legacy ? legacyInstructions : instructions;
+            status.Visibility=Visibility.Collapsed;
+            Caption();
+        };
+        switchMode.Click += (_,_)=> {
+            address.Text = legacy ? CloudSyncConfig.DefaultServerUrl : CloudSyncConfig.LegacyServerUrl;
+            Reset();
+            email.Focus(FocusState.Programmatic);
+        };
         action.Click += async (_,_)=>await Submit();
         back.Click += (_,_)=>{Reset();email.Focus(FocusState.Programmatic);};
         resend.Click += async (_,_)=>await Submit(true);
         custom.Click += (_,_)=> {
-            address.Visibility = address.Visibility==Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-            if(address.Visibility==Visibility.Visible) address.Focus(FocusState.Programmatic);
-            else address.Text=CloudSyncConfig.DefaultServerUrl;
+            if (address.Visibility==Visibility.Visible)
+            {
+                address.Text=CloudSyncConfig.DefaultServerUrl;
+                Reset();
+                return;
+            }
+            address.Visibility=Visibility.Visible;
+            Caption();
+            address.Focus(FocusState.Programmatic);
         };
         email.KeyDown += async (_,args)=>{ if(args.Key==VirtualKey.Enter){args.Handled=true;await Submit();} };
         code.PasswordChanged += (_,_)=>{

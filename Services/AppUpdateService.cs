@@ -14,7 +14,6 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using StealthWorkspace.Services.CloudSync;
 
 namespace StealthWorkspace.Services;
 
@@ -148,7 +147,8 @@ public static class AppUpdateVersion
 
 public sealed class AppUpdateService
 {
-    public const string DefaultFeedUrl = CloudSyncConfig.DefaultServerUrl + "/v1/updates/latest.json";
+    // The public update feed is maintained independently of the account service.
+    public const string DefaultFeedUrl = "https://stealth-cloud-sync.stealth-sync-liu.workers.dev/v1/updates/latest.json";
     public const string GitHubLatestReleaseUrl = "https://api.github.com/repos/canonliuliang/StealthWorkspace/releases/latest";
 
     private const long MaxPackageBytes = 600L * 1024 * 1024; // 600 MiB safety ceiling

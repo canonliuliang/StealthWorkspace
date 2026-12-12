@@ -3,7 +3,8 @@
 # No external messages, existing profiles or desktop sign-in sessions are used.
 param(
     [Parameter(Mandatory)][string]$AppDirectory,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [switch]$VerifyHuman
 )
 $ErrorActionPreference = 'Stop'
 $exe = (Resolve-Path -LiteralPath (Join-Path $AppDirectory 'StealthWorkspace.exe')).Path
@@ -17,6 +18,10 @@ $null = New-Item -ItemType Directory -Path $dir
 $mail = Join-Path $dir 'synthetic'
 $node.ArgumentList.Add((Resolve-Path (Join-Path $PSScriptRoot '../cloud-sync-worker/loopback.mjs')).Path)
 $node.ArgumentList.Add($mail)
+if ($VerifyHuman) {
+    $node.ArgumentList.Add('--verification')
+    $node.ArgumentList.Add('--expire-first-check')
+}
 $report = Join-Path $dir 'account-results.txt'
 $script:client = $null
 $password = 'Fixture-SmokeTest#123'
@@ -70,10 +75,12 @@ function Set-TestValue([string]$Selector,[string]$Value) {
     Start-Sleep -Milliseconds 120
 }
 
-function Assert-TestControl([string]$Pattern,[string]$Description) {
+function Assert-TestControl([string]$Pattern,[string]$Description,[switch]$IncludeText) {
     $limit = (Get-Date).AddSeconds(18)
+    $filter = @()
+    if (!$IncludeText) { $filter += '--interactive' }
     do {
-        $tree = winapp ui inspect -a $script:client.Id --interactive --hide-offscreen --depth 18 | Out-String
+        $tree = winapp ui inspect -a $script:client.Id @filter --hide-offscreen --depth 18 | Out-String
         if (!$LASTEXITCODE -and $tree -match $Pattern) {
             Add-Content -LiteralPath $report -Value "PASS  $Description"
             return
@@ -92,12 +99,31 @@ function Save-TestCapture([string]$Label) {
 
 function Submit-SyntheticEmail([string]$Label) {
     Assert-TestControl 'AccountEmail' 'Email entry is available'
+    if ($Label -eq 'first') {
+        Save-TestCapture 'sign-in'
+        Invoke-TestControl 'LegacySignIn'
+        Assert-TestControl 'AccountSubmit.*使用旧账号继续' 'Legacy sign in is selectable before sending any email'
+        Save-TestCapture 'legacy'
+        Invoke-TestControl 'LegacySignIn'
+        Assert-TestControl 'AccountSubmit.*发送验证码' 'Email login is selectable again'
+    }
     Invoke-TestControl 'ServerSettings'
     Set-TestValue 'AccountServer' $endpoint
     Set-TestValue 'AccountEmail' 'test@example.invalid'
     $used = @(Get-ChildItem -LiteralPath $mail -File | ForEach-Object Name)
+    if ($VerifyHuman -and $Label -eq 'first') {
+        Invoke-TestControl 'AccountSubmit'
+        Assert-TestControl '安全验证已过期或未通过' 'Expired challenge returns to email without a silent fallback' -IncludeText
+        if (@(Get-ChildItem -LiteralPath $mail -File -Filter '*.txt' | Where-Object Name -NotIn $used).Count) {
+            throw 'An expired verification sent mail.'
+        }
+        Save-TestCapture 'retry-challenge'
+    }
     Invoke-TestControl 'AccountSubmit'
     Assert-TestControl 'AccountCode' 'Code step uses isolated mail transport'
+    if ($VerifyHuman) {
+        Add-Content -LiteralPath $report -Value "PASS  $Label sent after a one-use challenge in an isolated WebView"
+    }
     Save-TestCapture "$Label-code"
     $files = @(Get-ChildItem -LiteralPath $mail -File -Filter '*.txt' | Where-Object Name -NotIn $used)
     if ($files.Count -ne 1) { throw 'Expected one synthetic message.' }
@@ -193,6 +219,16 @@ try {
     Assert-TestControl 'SignInButton.*登录 Stealth' 'Original vault still opens without the transferred account'
     Assert-TestControl 'SwitchSpace' 'The two vaults remain selectable'
     Close-TestClient
+    if ($VerifyHuman) {
+        foreach ($machine in @('a','b')) {
+            $sessions = Join-Path $dir "$machine/BrowserSessions"
+            if ((Test-Path -LiteralPath $sessions) -and
+                @(Get-ChildItem -LiteralPath $sessions -Force -Directory -Filter 'Stealth_WebProfile_*').Count) {
+                throw "Verification profile was retained on $machine."
+            }
+        }
+        Add-Content -LiteralPath $report -Value 'PASS  Both verification profiles were cleaned up'
+    }
     Add-Content -LiteralPath $report -Value 'AUDIT RESULT: OK'
     Get-Content -LiteralPath $report
 }

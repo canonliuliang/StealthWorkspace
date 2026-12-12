@@ -2,6 +2,7 @@
 // Never receives plaintext master passwords, SyncKeys, bookmarks, or media.
 
 import { accountAPI, accountPage, browserName, browserSignedIn, WEB_LIFETIME } from "./account-web.js";
+import { mailPolicy, verifyHuman } from "./account-verification.js";
 
 const CHUNK_SIZE = 512 * 1024; // 512 KiB per D1 chunk (safe under D1 row limits)
 const MAX_META_BYTES = 16 * 1024 * 1024; // 16 MiB for sealed manifest/catalog
@@ -454,7 +455,6 @@ async function deleteObject(env, userId, objectKey) {
 // proof is required even with a valid email session. No test login route.
 const PART_BYTES = 8 * 1024 * 1024;
 const clockSeconds = () => Math.floor(Date.now() / 1000);
-const mailConfigured = env => !!(env.MAIL_FROM && (env.EMAIL?.send || env.RESEND_API_KEY) && env.TOKEN_SECRET);
 const codeError = () => errorJson("验证码无效或已过期，请重新获取。", 400, "invalid_code");
 const throttled = () => errorJson("请求过于频繁，请稍后重试。", 429, "rate_limited");
 const conflict = () => errorJson("其他设备已提交更新，请重新同步。", 409, "revision_changed");
@@ -487,11 +487,22 @@ async function consumeLimit(db, scope, now, period, max) {
 
 async function startEmail(request, env, web = false) {
   const failure = () => errorJson("邮件服务暂不可用，请稍后再试。", 503, "mail_unavailable");
-  if (!mailConfigured(env)) return failure();
-  const db = env.SYNC_DB, now = clockSeconds();
-  const email = normalizeEmail((await readJson(request, 1024))?.email);
+  const policy = mailPolicy(env);
+  if (!policy.ready) return failure();
+  const db = env.SYNC_DB;
+  const body = await readJson(request, policy.required ? 4096 : 1024);
+  const email = normalizeEmail(body?.email);
   if (!email || !/^[^\s<>,;:@]+@[a-z0-9.-]+\.[a-z0-9-]+$/.test(email) || /[\x00-\x1f\x7f]/.test(email))
     return errorJson("请输入有效邮箱。");
+  if (policy.required) {
+    try {
+      if (!await verifyHuman(request, env, body.verification, web, readJson))
+        return errorJson("请重新完成人机验证。旧版客户端请先升级。", 403, "check_required");
+    } catch {
+      return errorJson("人机验证暂时不可用，请稍后重试。", 503, "check_unavailable");
+    }
+  }
+  const now = clockSeconds();
   const ip = await privateDigest(env, "ip/" + (request.headers.get("cf-connecting-ip") || "local"));
   const key = await privateDigest(env, "email/" + email);
   if (!await consumeLimit(db, ip, now, 900, 12)) return throttled();
@@ -500,22 +511,29 @@ async function startEmail(request, env, web = false) {
   do { n = crypto.getRandomValues(new Uint32Array(1))[0]; } while (n >= 4294000000);
   const code = String(n % 1000000).padStart(6, "0");
   const proof = await privateDigest(env, (web ? "web/" : "") + id + "/" + key + "/" + code);
+  // Reserve the resend slot without replacing an already delivered code. A rejected
+  // request or a provider outage must not invalidate the last usable challenge.
+  const day = Math.floor(now / 86400) * 86400, budget = "account-mail-day";
   const inserted = await db.prepare(
-    "INSERT INTO email_challenges(email_key,id,proof,expires,resend) VALUES(?,?,?,?,?) " +
-    "ON CONFLICT(email_key) DO UPDATE SET id=excluded.id,proof=excluded.proof,expires=excluded.expires," +
-    "resend=excluded.resend,attempts=0,delivered=0 WHERE resend<=?"
-  ).bind(key, id, proof, now + 300, now + 60, now).run();
-  if (inserted.meta.changes !== 1 || !await consumeLimit(db, key, now, 86400, 10)) return throttled();
+    "INSERT INTO email_challenges(email_key,id,proof,expires,resend) " +
+    "SELECT ?,?,'',?,? WHERE NOT EXISTS (SELECT 1 FROM send_limits WHERE window=? AND " +
+    "((scope=? AND used>=10) OR (scope=? AND used>=?))) " +
+    "ON CONFLICT(email_key) DO UPDATE SET resend=excluded.resend WHERE resend<=?"
+  ).bind(key, id, now + 60, now + 60, day, key, budget, policy.daily, now).run();
+  if (inserted.meta.changes !== 1 || !await consumeLimit(db, key, now, 86400, 10) ||
+      !await consumeLimit(db, budget, now, 86400, policy.daily)) return throttled();
   try { await sendCode(env, email, code, id); }
   catch {
     await db.prepare("DELETE FROM email_challenges WHERE id=?").bind(id).run();
     return failure();
   }
-  await db.batch([
-    db.prepare("UPDATE email_challenges SET delivered=1 WHERE id=?").bind(id),
-    db.prepare("DELETE FROM email_challenges WHERE expires<=?").bind(now),
+  const [published] = await db.batch([
+    db.prepare("UPDATE email_challenges SET id=?,proof=?,expires=?,attempts=0,delivered=1 WHERE email_key=? AND resend=?")
+      .bind(id, proof, now + 300, key, now + 60),
+    db.prepare("DELETE FROM email_challenges WHERE expires<=? AND resend<=?").bind(now, now),
     db.prepare("DELETE FROM send_limits WHERE window<?").bind(now - 172800)
   ]);
+  if (published.meta.changes !== 1) return failure();
   return json({ challengeId: id, resendSeconds: 60, expiresSeconds: 300 }, 202);
 }
 
@@ -827,19 +845,22 @@ export default {
       let path = url.pathname;
       const method = request.method.toUpperCase();
 
-      const page = accountPage(request, path);
+      const page = accountPage(request, path, env);
       if (page) return page;
       if (path.startsWith("/account/api/")) return await accountAPI(request, env, url, {
-        readJson, sha256Hex, startEmail, verifyEmail, listActiveDevices, revokeActiveDevices, audit, mailConfigured
+        readJson, sha256Hex, startEmail, verifyEmail, listActiveDevices, revokeActiveDevices, audit
       });
 
       if (path === "/health" && method === "GET") {
+        const mail = mailPolicy(env);
         return json({
           ok: true,
           service: "stealth-cloud-sync",
           version: 5,
           accountProtocol: 2,
-          emailLogin: mailConfigured(env),
+          emailLogin: mail.ready,
+          emailTest: mail.test,
+          humanVerification: mail.required,
           partBytes: PART_BYTES,
           storage: env.SYNC_R2 ? "r2" : "d1",
           maxBlobBytes: env.SYNC_R2 ? 0 : MAX_D1_BLOB_BYTES,

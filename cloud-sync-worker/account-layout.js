@@ -157,6 +157,11 @@ ${sprite}
         <button type="submit" id="verify" class="primary"><span>登录</span>${icon("arrow")}</button>
         <button type="button" id="resend" class="link" disabled>重新发送</button>
       </form>
+      <div id="checkPanel" hidden>
+        <p role="status">请完成安全验证</p>
+        <div id="checkFrame"></div>
+        <button id="cancelCheck" class="link" type="button">取消验证</button>
+      </div>
       <p id="message" class="message" role="alert" hidden></p>
       <p id="limit" hidden>${icon("info")}<span id="note"></span></p>
       <noscript>请启用 JavaScript 后刷新页面以登录。</noscript>

@@ -69,6 +69,10 @@ input::placeholder { color:var(--faint); opacity:.83 }
 .primary[aria-busy=true]::after { content:""; width:15px; height:15px; border:2px solid #ffffff65; border-right-color:white; border-radius:50%; animation:spin .8s linear infinite }
 .primary[aria-busy=true] .icon { display:none }
 form .primary { margin-top:16px }
+#checkPanel { margin-top:16px; color:var(--muted); text-align:center; font-size:14px }
+#checkFrame iframe { display:block; border:0; width:100%; height:72px; margin:10px auto 0 }
+#checkFrame iframe.compact { height:148px }
+#checkPanel .link { margin:3px auto }
 .message,#limit,noscript { display:flex; justify-content:center; align-items:center; gap:6px; font-size:13px; margin-top:15px; color:var(--error); text-wrap:pretty; overflow-wrap:anywhere }
 #limit { color:var(--muted) }
 #limit .icon,footer .icon { width:16px; height:16px }

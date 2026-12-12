@@ -37,6 +37,36 @@ public static partial class BrowserProfileManager
 
     internal static string? ActiveSessionDirectory => _sharedUserDataDirectory;
 
+    // A challenge can run before the first vault exists or while another vault
+    // is unlocked. It never joins a regular browser session or its cookie jar.
+    internal sealed class VerificationProfile : IDisposable
+    {
+        private readonly string _path = EnumerateProfileDirectoryCandidates().First();
+        private readonly FileStream _lease;
+
+        internal VerificationProfile()
+        {
+            SafeFileSystem.EnsureWorkspaceDirectory(_path);
+            _lease = new FileStream(Path.Combine(_path, OwnerMarkerName), FileMode.CreateNew,
+                FileAccess.ReadWrite, FileShare.None);
+            AppPaths.Hide(_path);
+        }
+
+        internal async Task<CoreWebView2Environment> CreateEnvironmentAsync()
+        {
+            var environment = await CoreWebView2Environment.CreateWithOptionsAsync(string.Empty, _path, CreateEnvironmentOptions());
+            if (!IsSameDirectory(environment.UserDataFolder, _path))
+                throw new IOException("无法隔离安全验证窗口。");
+            return environment;
+        }
+
+        public void Dispose()
+        {
+            _lease.Dispose();
+            _ = Task.Run(() => DeleteProfileAsync(_path));
+        }
+    }
+
     /// <summary>
     /// Registers that a tab is about to use (or is already using) the shared
     /// environment. Paired with <see cref="ReleaseEnvironmentUse"/>; used by
@@ -305,8 +335,7 @@ public static partial class BrowserProfileManager
 
     /// <summary>
     /// Legacy helper kept for API compatibility. It only returns a unique path;
-    /// it does not create or register a directory (the shared environment is the
-    /// only profile this process owns).
+    /// it does not create or register a directory.
     /// </summary>
     public static string CreateVolatileProfilePath()
     {

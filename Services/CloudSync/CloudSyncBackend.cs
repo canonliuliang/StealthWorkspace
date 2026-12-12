@@ -14,7 +14,8 @@ namespace StealthWorkspace.Services.CloudSync;
 
 internal sealed record CloudKdfParams(string KdfSaltHex, int KdfIterations);
 internal sealed record CloudAuthResult(string UserId, string Email, string AccessToken, DateTime ExpiresAtUtc, string? SessionId = null);
-internal sealed record CloudHealthResult(bool Ok, string Service, string Storage, long MaxBlobBytes, int AccountProtocol = 0, bool EmailLogin = false, long PartBytes = 0);
+internal sealed record CloudHealthResult(bool Ok, string Service, string Storage, long MaxBlobBytes, int AccountProtocol = 0,
+    bool EmailLogin = false, long PartBytes = 0, bool HumanVerification = false, bool EmailTest = false);
 internal sealed record CloudRevokeSessionResult(bool Ok, string? RevokedSessionId, bool RevokedCurrent);
 internal sealed record CloudRevokeOthersResult(bool Ok, int RevokedCount);
 
@@ -28,6 +29,8 @@ internal sealed partial class StealthCloudApiClient : IDisposable
 
     internal StealthCloudApiClient(string serverUrl, string? accessToken = null)
     {
+        if (string.IsNullOrWhiteSpace(serverUrl) && !string.IsNullOrWhiteSpace(accessToken))
+            throw new InvalidOperationException("登录记录缺少服务器地址，请重新登录。");
         _baseUri = ValidateServerUrl(serverUrl);
         _accessToken = accessToken;
         var handler = new SocketsHttpHandler
@@ -126,6 +129,7 @@ internal sealed partial class StealthCloudApiClient : IDisposable
     internal async Task<CloudHealthResult> HealthAsync(CancellationToken ct)
     {
         using var req = CreateRequest(HttpMethod.Get, "health", authenticated: false);
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         await EnsureSuccessAsync(resp, "检查云服务状态", ct);
         string text = await ReadJsonAsync(resp.Content, ct);

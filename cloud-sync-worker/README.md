@@ -8,7 +8,13 @@ RC4.1.0 起，在浏览器访问服务根地址或 `/account` 即可进入账号
 
 网页和桌面共用已验证的邮箱账号、设备与活动。当前网页登录只查看同步摘要和设备信息，允许给当前浏览器改名、退出本机、指定设备或其他设备。浏览器会话使用有效期为 12 小时的 HttpOnly Cookie，和桌面授权分开。网页无需主密码，不能读取或写入保险箱内容。使用 Resend 测试发件地址时，只能向该服务的注册邮箱投递。
 
-发布时请将 `worker.js` 及其四个相对导入模块 `account-web.js`、`account-layout.js`、`account-styles.js`、`account-client.js` 一起打包，保留既有绑定和兼容性标志。新页面复用账号协议 2 的表，不需要额外迁移。测试文件与模拟邮箱不参与发布。
+发布时请将 `worker.js` 及其五个相对导入模块 `account-web.js`、`account-layout.js`、`account-styles.js`、`account-client.js`、`account-verification.js` 一起打包，保留既有绑定和兼容性标志。新页面复用账号协议 2 的表，不需要额外迁移。测试文件、模拟邮箱、运维查询和密钥不参与发布。
+
+## RC4.2.0 连接方式
+
+新登录使用 `https://sync.stealthworkspace.win`，网页账号中心位于 `https://id.stealthworkspace.win/`。两者指向同一套新版服务。桌面端只打开固定网页地址，不传递登录令牌。网页版单独验证邮箱。
+
+旧版服务和新版使用独立数据库。已保存的旧地址和自建地址原样保留，缺少服务器地址的登录记录需要重新验证。旧用户可在登录窗口选择「旧版账号」。原软件更新渠道保持不变。下文的就地升级只适用于使用同一个原账号库的服务。
 
 ## 现有服务升级
 
@@ -26,8 +32,23 @@ RC4.1.0 起，在浏览器访问服务根地址或 `/account` 即可进入账号
 | `SYNC_R2` | 可选私有桶。未绑定时桌面端限制新上传文件为 25 MiB。曾使用 R2 的服务必须保持原桶可用 |
 | `MAIL_FROM` | 已验证发件人的邮件地址 |
 | `EMAIL` 或 `RESEND_API_KEY` | 支持向目标收件人投递的 Cloudflare Email Service 绑定，或 Resend 的发送密钥。两者都有时优先使用绑定 |
+| `TURNSTILE_SITE_KEY` | Turnstile 站点公钥，仅验证页使用 |
+| `TURNSTILE_SECRET_KEY` | 同一组件的服务端密钥，仅通过 Worker Secret 配置。不能放入客户端、仓库或日志 |
+| `AUTH_EMAIL_DAILY_LIMIT` | 全站每天最多尝试发送的验证码数量，按 UTC 日期计数，网页和桌面共用。Resend 默认 90，其他通道默认 1000。有效整数为 1 到 1000000，设为 0 可暂停新发码 |
 
-服务只在验证码验证成功后创建新账号。验证码有效期 5 分钟，重发间隔 60 秒，最多尝试 5 次。邮箱和来源地址会分别限流。旧账号需要邮箱验证和原保险箱密钥证明，迁移完成前保留旧版登录。未配置发信服务时，已有旧账号可继续登录，未验证的新注册会被拒绝。
+服务只在验证码验证成功后创建新账号。验证码有效期 5 分钟，重发间隔 60 秒，最多尝试 5 次。每个邮箱每天最多 10 次，每个来源地址每 15 分钟最多 12 次。向邮件服务发出请求前占用额度，发送失败也会占用一次。重发失败时保留之前未过期的验证码及其剩余尝试次数。旧账号需要邮箱验证和原保险箱密钥证明，迁移完成前保留旧版登录。未配置发信服务时，已有旧账号可继续登录，未验证的新注册会被拒绝。
+
+## 从测试发信切换到正式发信
+
+1. 发布前按项目规约核准具体版本和提交，复核新版服务绑定、站点域名及回退版本。保留旧账号库、旧路由和更新渠道。先确保用户可以获取支持验证的桌面版。未支持 Turnstile 的客户端在启用后无法申请新验证码。
+2. 在 Turnstile 的托管组件中仅允许实际使用的主机名，包括仍提供服务的 Workers 开发域名。两个密钥必须配套。网页和桌面分别用 `stealth_web` 和 `stealth_desktop`，服务端在发信前核对一次性令牌、请求主机和用途。桌面在独立临时 WebView 中完成验证。通过边缘限流的请求也需要服务端验证。
+3. 保持测试发件人，启用两项 Turnstile 配置和发信额度。执行 `./tools/Test-AccountService.ps1 -Expect ProtectedTest`。用获准的测试邮箱验证网页和桌面端实际登录。仅部分配置时暂停发码。Resend 自定义发件人缺少验证配置时也暂停发码。
+4. 在 Resend 验证独立发件子域 `auth.stealthworkspace.win`。按该账号实际提供的记录设置 DNS。轮换曾经公开传递的密钥，使用仅用于该域发信的新密钥，通过 Worker Secret 保存。待确认新密钥可用后撤销旧密钥。将 `MAIL_FROM` 切换为已通过验证的发件地址，例如 `Stealth <noreply@auth.stealthworkspace.win>`。
+5. 执行 `./tools/Test-AccountService.ps1 -Expect ProtectedPublic`。默认的 `Inspect` 只查看当前状态。脚本仅发送匿名 GET 请求，不会触发验证码。检查配置后，还要用经同意的非管理员测试邮箱验证真实投递、登录和退出。异常时可将发信上限设为 0，保留已登录会话、原数据库和加密对象。不要切回不校验令牌的公开发信版本。
+
+## 站长查看运行情况
+
+使用具备对应数据库访问权的 Cloudflare 账号，在新版 Worker 的 `SYNC_DB` 所指向的 D1 控制台手动运行 [只读统计](ops/account-status.sql)。查询只返回汇总值，公网没有管理接口。可查看注册和已验证账号数、已绑定保险箱数、未过期会话数、暂时锁定的保险箱验证数、可用验证码数和当日发信尝试数。会话数包含网页和桌面，同一用户可能有多个会话。发信次数为 `NULL` 表示尚无全站计数，实际投递结果以邮件服务记录为准。
 
 同步在客户端加密。媒体按 8 MiB 的密文分段，以摘要去重并支持重试。服务先暂存目录、清单和密文分段引用，在 D1 事务里检查会话、分段索引和预期版本，再切换当前快照。服务保留当前和上一份快照的引用。后续提交可分批清理超过一天的无引用 V2 对象。旧版 D1 数据不在此清理范围。修改主密码时，凭据和新快照在同一次事务中提交。
 
@@ -41,6 +62,9 @@ dotnet build
 $app = "bin/Debug/net10.0-windows10.0.26100.0/win-$([Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())"
 $out = "artifacts/accounts-$([Guid]::NewGuid().ToString('N'))"
 ./tools/Test-Account.ps1 -AppDirectory $app -OutputDirectory $out
+./tools/Test-Account.ps1 -AppDirectory $app -OutputDirectory "$out-check" -VerifyHuman
 ```
 
 `fixture.mjs` 和 `loopback.mjs` 是本机测试用的内存数据库、模拟 R2 和模拟邮箱，只在回环地址处理合成账号。不要作为 Worker 部署。运行集成回归时，将 `STEALTH_TEST_MAILBOX` 指向 `node cloud-sync-worker/loopback.mjs <全新目录>` 创建的目录，再运行 `tools/Test-Core.ps1`。加 `--d1` 可单独验证无 R2 的路径。完成后在该目录写入名为 `stop` 的文件以结束本地服务，并清除测试进程的环境变量。正式桌面包不开放自测入口。
+
+`-VerifyHuman` 使用模拟验证服务，先让一次验证过期，确认没有发信，再完成两台模拟电脑的登录和恢复。测试网页版可手动给回环服务传入 `--web --verification`，仅使用 `@example.invalid` 测试地址。两种测试都不调用真实邮件或人机验证服务。

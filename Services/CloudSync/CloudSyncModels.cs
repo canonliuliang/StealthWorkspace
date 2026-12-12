@@ -11,11 +11,19 @@ public enum CloudSyncMode
     ForceDownload = 2
 }
 
-public sealed class CloudSyncConfig
+public sealed class CloudSyncConfig : IJsonOnDeserializing
 {
-    public const string DefaultServerUrl = "https://stealth-cloud-sync.stealth-sync-liu.workers.dev";
+    public const string DefaultServerUrl = "https://sync.stealthworkspace.win";
+    public const string LegacyServerUrl = "https://stealth-cloud-sync.stealth-sync-liu.workers.dev";
+    internal const string AccountCenterUrl = "https://id.stealthworkspace.win/";
+    internal static bool IsLegacyService(string? url) =>
+        string.Equals(url?.Trim().TrimEnd('/'),LegacyServerUrl,StringComparison.OrdinalIgnoreCase);
+    internal static bool IsOfficialService(string? url) => url?.Trim().TrimEnd('/').ToLowerInvariant() is
+        DefaultServerUrl or "https://id.stealthworkspace.win" or "https://stealth-cloud-sync.canonliuliang-cloud.workers.dev";
 
     public string ServerUrl { get; set; } = DefaultServerUrl;
+    // A token from an incomplete saved profile must never be sent to a newly chosen default.
+    void IJsonOnDeserializing.OnDeserializing() => ServerUrl = string.Empty;
     public string Email { get; set; } = string.Empty;
     public string UserId { get; set; } = string.Empty;
     public string SessionId { get; set; } = string.Empty;

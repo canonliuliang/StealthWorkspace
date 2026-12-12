@@ -226,7 +226,7 @@ public sealed partial class CloudSyncService
         CancellationToken ct = default)
     {
         string normalizedEmail = ValidateEmail(email);
-        string effectiveUrl = string.IsNullOrWhiteSpace(serverUrl) ? CloudSyncConfig.DefaultServerUrl : serverUrl.Trim();
+        string effectiveUrl = string.IsNullOrWhiteSpace(serverUrl) ? CloudSyncConfig.LegacyServerUrl : serverUrl.Trim();
         var (masterKey, realSaltHex, iterations, localIdentity) = _vault.CopyUnlockedCloudKeyMaterial();
         try
         {
@@ -295,7 +295,7 @@ public sealed partial class CloudSyncService
         IProgress<CloudSyncProgress>? progress, CancellationToken ct)
     {
         string normalizedEmail = ValidateEmail(email);
-        string effectiveUrl = string.IsNullOrWhiteSpace(serverUrl) ? CloudSyncConfig.DefaultServerUrl : serverUrl.Trim();
+        string effectiveUrl = string.IsNullOrWhiteSpace(serverUrl) ? CloudSyncConfig.LegacyServerUrl : serverUrl.Trim();
         var (masterKey, realSaltHex, iterations, localIdentity) = _vault.CopyUnlockedCloudKeyMaterial();
         try
         {
@@ -379,7 +379,7 @@ public sealed partial class CloudSyncService
         string normalizedEmail = ValidateEmail(email);
         if (string.IsNullOrEmpty(masterPassword))
             throw new ArgumentException("请输入原保险箱主密码。");
-        string effectiveUrl = string.IsNullOrWhiteSpace(serverUrl) ? CloudSyncConfig.DefaultServerUrl : serverUrl.Trim();
+        string effectiveUrl = string.IsNullOrWhiteSpace(serverUrl) ? CloudSyncConfig.LegacyServerUrl : serverUrl.Trim();
 
         if (!await _syncLock.WaitAsync(0, ct))
             throw new InvalidOperationException("已有云端同步任务正在进行，请稍候。");
@@ -1158,10 +1158,12 @@ public sealed partial class CloudSyncService
         StateChanged?.Invoke();
     }
 
-    private static string ValidateEmail(string email)
+    internal static string ValidateEmail(string email)
     {
         string normalized = CloudSyncCrypto.NormalizeEmail(email);
-        if (normalized.Length < 5 || !normalized.Contains('@') || !normalized.Split('@')[1].Contains('.'))
+        if (normalized.Length is < 5 or > 254 || normalized.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)) ||
+            !System.Net.Mail.MailAddress.TryCreate(normalized,out var address) || address.Address != normalized ||
+            !address.Host.Contains('.') || address.Host.EndsWith('.'))
             throw new ArgumentException("请输入有效的邮箱地址。");
         return normalized;
     }

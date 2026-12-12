@@ -141,10 +141,14 @@ public sealed partial class AccountPage : Page
                 IdentityTitle.Text = account.Email;
                 IdentityPhoto.Initials = account.Email.Length > 0 ? account.Email[..1].ToUpperInvariant() : "S";
                 IdentitySubtitle.Text = account.DeviceName + "  ·  " + (account.Protocol == 2 ? "邮箱已验证" : "旧版账号");
-                MailboxRow.Description = account.Protocol == 2 ? account.Email + " · 邮箱验证码" : account.Email + " · 旧版账号";
-                UpgradeAccount.Visibility = Visible(account.Protocol != 2 || account.PasswordPending);
+                bool separateLegacyService = account.Protocol != 2 && CloudSyncConfig.IsLegacyService(account.EffectiveServerUrl);
+                MailboxRow.Description = separateLegacyService ? "旧版服务使用原保险箱主密码，资料与新版账号分开保存。"
+                    : account.Protocol == 2 ? account.Email + " · 邮箱验证码" : account.Email + " · 旧版账号";
+                UpgradeAccount.Visibility = Visible(!separateLegacyService && (account.Protocol != 2 || account.PasswordPending));
                 UpgradeAccount.Content = account.Protocol == 2 ? "重新验证" : "升级账号";
                 ServiceRow.Description = account.EffectiveServerUrl;
+                WebAccount.NavigateUri = new Uri(CloudSyncConfig.AccountCenterUrl);
+                WebAccount.Visibility = Visible(account.Protocol == 2 && CloudSyncConfig.IsOfficialService(account.EffectiveServerUrl));
                 DrawStatus();
                 DrawScope();
                 DrawRemote();

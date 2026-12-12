@@ -1,6 +1,7 @@
 import { mark, markup } from "./account-layout.js";
 import { styles } from "./account-styles.js";
 import { client } from "./account-client.js";
+import { checkPage, mailPolicy } from "./account-verification.js";
 
 const cookieName = "__Host-stealth-account";
 export const WEB_LIFETIME = 12 * 60 * 60;
@@ -9,7 +10,7 @@ const cookie = (value, seconds) =>
 const expire = () => ({ "set-cookie": cookie("", 0) });
 const webPolicy = {
   "cache-control": "private, no-store",
-  "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'",
+  "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'",
   "cross-origin-opener-policy": "same-origin",
   "cross-origin-resource-policy": "same-origin",
   "referrer-policy": "no-referrer",
@@ -19,8 +20,11 @@ const webPolicy = {
   "x-robots-tag": "noindex, nofollow, noarchive"
 };
 
-export function accountPage(request, path) {
+export function accountPage(request, path, env) {
   if (request.method !== "GET" && request.method !== "HEAD") return null;
+  if (path === "/account/check/web" || path === "/account/check/desktop" ||
+      path === "/account/check.js" || path === "/account/check.css")
+    return checkPage(path, env, request.method === "HEAD");
   if (path === "/health") {
     // Preserve the API for desktop clients, probes and explicit JSON consumers.
     const accept = request.headers.get("accept") || "";
@@ -155,9 +159,11 @@ export async function accountAPI(request, env, url, api) {
     return failure(415,"type","请求格式无效。");
   const db=env.SYNC_DB;
   const current=await webSession(request,db,api.sha256Hex);
+  const mail=mailPolicy(env);
   const service={
-    email:api.mailConfigured(env),
-    test:!env.EMAIL?.send && /@resend\.dev\s*>?\s*$/i.test(env.MAIL_FROM||""),
+    email:mail.ready,
+    test:mail.test,
+    ...(mail.required ? {humanVerification:true} : {}),
     storage:env.SYNC_R2?"R2":"D1"
   };
   if (get) {

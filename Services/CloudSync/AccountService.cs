@@ -5,7 +5,8 @@ namespace StealthWorkspace.Services.CloudSync;
 
 public sealed partial class CloudSyncService
 {
-    internal static async Task<SignInChallenge> RequestCodeAsync(string email, string server, CancellationToken ct)
+    internal static async Task<SignInChallenge> RequestCodeAsync(string email, string server, CancellationToken ct,
+        Func<Uri,CancellationToken,Task<string>>? verifyHuman = null)
     {
         email = ValidateEmail(email);
         string address = StealthCloudApiClient.ValidateServerUrl(server).AbsoluteUri.TrimEnd('/');
@@ -15,14 +16,34 @@ public sealed partial class CloudSyncService
         var health = await api.HealthAsync(bounded.Token);
         if (!health.Ok || health.Service != "stealth-cloud-sync")
             throw new InvalidOperationException("无法确认 Stealth 账号服务，请检查服务地址。");
-        if (health.AccountProtocol is 0 or 1)
+        if (health.AccountProtocol is 0 or 1 && !CloudSyncConfig.IsOfficialService(address))
             throw new NotSupportedException("此服务器尚未支持验证码登录。已有账号可用旧版登录。");
         if (health.AccountProtocol != 2 || health.PartBytes != StealthCloudApiClient.PartBytes)
             throw new InvalidOperationException("账号服务版本不兼容，请检查更新。");
-        if (!health.EmailLogin) throw new NotSupportedException("此服务器尚未启用邮件服务。已有旧版账号可继续登录。");
-        var code = await api.SendCodeAsync(email,bounded.Token);
-        if (string.IsNullOrEmpty(code.ChallengeId) || code.ChallengeId.Length > 100 || code.ResendSeconds is < 1 or > 300)
-            throw new InvalidDataException("验证码请求无效。");
+        if (!health.EmailLogin) throw new InvalidOperationException("暂时无法发送验证码。可继续在本机使用，稍后再登录。");
+        string? verification = null;
+        if (health.HumanVerification)
+        {
+            if (verifyHuman == null) throw new InvalidOperationException("请在登录窗口完成安全验证。");
+            // Never follow a service-provided verification URL. Use the same HTTPS origin and
+            // path prefix that the user chose, without any email or credential in the URL.
+            var target = new Uri(StealthCloudApiClient.ValidateServerUrl(address), "account/check/desktop");
+            verification = await verifyHuman(target,ct);
+            if (string.IsNullOrWhiteSpace(verification) || verification.Length > 2048 || verification.Any(char.IsWhiteSpace))
+                throw new InvalidOperationException("安全验证未完成，请重试。");
+        }
+        ct.ThrowIfCancellationRequested();
+        using var delivery = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        delivery.CancelAfter(TimeSpan.FromSeconds(30));
+        EmailChallenge code;
+        try { code = await api.SendCodeAsync(email,verification,delivery.Token); }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.ServiceUnavailable && health.EmailTest)
+        {
+            throw new InvalidOperationException("邮件服务仍在测试，目前仅向测试邮箱发送验证码。可继续在本机使用。");
+        }
+        if (string.IsNullOrEmpty(code.ChallengeId) || code.ChallengeId.Length > 100 || code.ResendSeconds is < 1 or > 300 ||
+            code.ExpiresSeconds < code.ResendSeconds || code.ExpiresSeconds > 3600)
+            throw new InvalidOperationException("验证码请求无效，请重试。");
         return new(email,address,code,health);
     }
 

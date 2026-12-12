@@ -14,7 +14,7 @@ internal sealed partial class StealthCloudApiClient
     internal CloudRotation? Rotation { get; init; }
     internal long ServerRevision => _baseRevision;
 
-    internal StealthCloudApiClient(CloudSyncConfig config) : this(config.EffectiveServerUrl, config.AccessToken)
+    internal StealthCloudApiClient(CloudSyncConfig config) : this(config.ServerUrl, config.AccessToken)
         => _v2 = config.Protocol == 2;
 
     private async Task<T> AccountPostAsync<T>(string path, object body, bool signed, CancellationToken ct, HttpMethod? method = null)
@@ -25,13 +25,15 @@ internal sealed partial class StealthCloudApiClient
             throw new ArgumentException("验证码错误或已失效，请检查后重试。");
         if (resp.StatusCode == HttpStatusCode.BadRequest && path == "auth/code")
             throw new ArgumentException("请输入有效的邮箱地址。");
+        if (resp.StatusCode == HttpStatusCode.Forbidden && path == "auth/code")
+            throw new InvalidOperationException("安全验证已过期或未通过，请重新发送验证码。");
         await EnsureSuccessAsync(resp, "账号操作", ct);
         return JsonSerializer.Deserialize<T>(await ReadJsonAsync(resp.Content, ct), JsonOptions)
             ?? throw new InvalidDataException("账号服务响应无效。");
     }
 
-    internal Task<EmailChallenge> SendCodeAsync(string email, CancellationToken ct) =>
-        AccountPostAsync<EmailChallenge>("auth/code", new { email }, false, ct);
+    internal Task<EmailChallenge> SendCodeAsync(string email, string? verification, CancellationToken ct) =>
+        AccountPostAsync<EmailChallenge>("auth/code", verification == null ? new { email } : new { email, verification }, false, ct);
 
     internal Task<VerifiedMailbox> VerifyCodeAsync(SignInChallenge challenge, string code, string deviceId, string deviceName, CancellationToken ct) =>
         AccountPostAsync<VerifiedMailbox>("auth/verify", new { email = challenge.Email, challengeId = challenge.Challenge.ChallengeId,

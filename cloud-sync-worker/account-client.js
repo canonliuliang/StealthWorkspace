@@ -50,7 +50,8 @@ export const client = String.raw`"use strict";
     if (payload) headers["content-type"] = "application/json";
     if (current()) headers["x-stealth-session"] = current().id;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 18000);
+    // A code request can include an 8 second verification and a 10 second delivery.
+    const timeout = setTimeout(() => controller.abort(), path === "code" ? 30000 : 18000);
     let response, data;
     try {
       response = await fetch("/account/api/" + path, {
@@ -58,13 +59,14 @@ export const client = String.raw`"use strict";
         cache:"no-store", redirect:"error", credentials:"same-origin",
         body:payload ? JSON.stringify(payload) : undefined, signal:controller.signal
       });
-      data = await response.json();
+      // Cloudflare can return a non-JSON 429 before a request reaches the Worker.
+      data = response.status === 429 ? {code:"rate_limited",error:"请求过于频繁，请稍后重试。"} : await response.json();
     } catch {
       connected = false;
       online();
       throw new Error("连接失败，请检查网络后重试。");
     } finally { clearTimeout(timeout); }
-    connected = response.status < 500 || data.code === "mail_unavailable";
+    connected = response.status < 500 || data.code === "mail_unavailable" || data.code === "check_unavailable";
     online();
     if (!response.ok) {
       const message = data.code === "mail_unavailable" && service?.test ?
@@ -82,6 +84,7 @@ export const client = String.raw`"use strict";
   }
   function controls() {
     el("send").disabled = busy || !connected || !service?.email;
+    el("status").disabled = el("privacy").disabled = busy && !account;
     el("verify").disabled = el("change").disabled = el("retry").disabled = busy;
     code.readOnly = email.readOnly = busy;
     el("refresh").disabled = busy;
@@ -101,6 +104,8 @@ export const client = String.raw`"use strict";
         else dialog.close();
         try { await read(); } catch { /* Offer a manual retry below. */ }
         toast(error.message);
+      } else if (error.name === "AbortError") {
+        if (!account) (challenge ? code : email).focus();
       } else if (dialog.open || !account) {
         showError(error.message);
         if (error.code === "invalid_code") {
@@ -143,6 +148,46 @@ export const client = String.raw`"use strict";
     online();
     if (next) { countdown(); resendTimer = setInterval(countdown,1000); }
   }
+  // The provider runs in a temporary frame. The form, email and code never enter
+  // its URL or message payload. Only accept a reply from this particular frame.
+  function verifyHuman() {
+    return new Promise((resolve,reject) => {
+      const panel = el("checkPanel"), host = el("checkFrame"), cancel = el("cancelCheck");
+      const frame = document.createElement("iframe");
+      frame.title = "安全验证";
+      frame.referrerPolicy = "no-referrer";
+      frame.src = "/account/check/web";
+      const error = () => new Error("安全验证未完成，请检查网络后重试。");
+      const end = (result,reason) => {
+        clearTimeout(timeout);
+        window.removeEventListener("message",receive);
+        window.removeEventListener("pagehide",stop);
+        cancel.onclick = null;
+        frame.onerror = null;
+        frame.remove();
+        panel.hidden = true;
+        if (reason) reject(reason);
+        else resolve(result);
+      };
+      const stop = () => end(null,new DOMException("取消","AbortError"));
+      const receive = event => {
+        if (event.origin !== location.origin || event.source !== frame.contentWindow) return;
+        const token = event.data?.stealthCheck;
+        if (typeof token !== "string") return;
+        if (!token || token.length > 2048) end(null,error());
+        else end(token);
+      };
+      const timeout = setTimeout(() => end(null,error()),120000);
+      window.addEventListener("message",receive);
+      window.addEventListener("pagehide",stop);
+      cancel.onclick = stop;
+      frame.onerror = () => end(null,error());
+      panel.hidden = false;
+      frame.classList.toggle("compact",host.clientWidth < 322);
+      host.replaceChildren(frame);
+      panel.scrollIntoView({block:"nearest"});
+    });
+  }
   function send(button) {
     const value = email.value.trim();
     if (!email.validity.valid || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
@@ -153,7 +198,8 @@ export const client = String.raw`"use strict";
     }
     showError();
     run(button, async () => {
-      const result = await api("code",{email:value});
+      const verification = service?.humanVerification ? await verifyHuman() : undefined;
+      const result = await api("code",{email:value,verification});
       step({email:value,challengeId:result.challengeId,resend:Date.now()+result.resendSeconds*1000});
       code.readOnly = false;
       code.focus();
@@ -422,10 +468,14 @@ export const client = String.raw`"use strict";
     ] : [])]);
     if (sync.updated) paragraph("这里显示最近一次完整提交的云端记录。未完成的上传和本机尚未同步的更改不计入其中。");
     heading("在桌面版中同步");
-    paragraph("在 Stealth 登录窗口打开「服务器设置」，填入下方地址，使用相同邮箱登录。验证保险箱后，确认要同步的数据范围。");
-    content.append(text("code",location.origin));
+    const official = ["id.stealthworkspace.win","sync.stealthworkspace.win","stealth-cloud-sync.canonliuliang-cloud.workers.dev"].includes(location.host);
+    const endpoint = official ? "https://sync.stealthworkspace.win" : location.origin;
+    paragraph(official ? "在桌面版 RC4.2.0 或更高版本中，使用相同邮箱登录。旧版服务的资料与此账号分开保存。"
+      : "在桌面版登录时打开「服务器设置」，填入下方地址，然后使用相同的邮箱登录。");
+    paragraph("验证保险箱后，确认要同步的数据范围。");
+    content.append(text("code",endpoint));
     if (navigator.clipboard?.writeText) action("复制服务器地址",async button => {
-      try { await navigator.clipboard.writeText(location.origin); button.textContent = "已复制"; }
+      try { await navigator.clipboard.writeText(endpoint); button.textContent = "已复制"; }
       catch { showError("请长按或选中地址进行复制。"); }
     });
   };
@@ -440,6 +490,7 @@ export const client = String.raw`"use strict";
     open("服务状态");
     facts([["账号服务",connected ? "已连接" : "未连接"],
       ["邮件登录",!service ? "尚未确认" : !service.email ? "未启用" : service.test ? "测试中" : "已配置"],
+      ["安全验证",!service ? "尚未确认" : service.humanVerification ? "发码前验证" : "未启用"],
       ["云端存储",service?.storage || "尚未确认"]]);
     if (service?.test) paragraph("当前使用 Resend 测试发件地址，仅向该服务的注册邮箱发送验证码。");
     if (lastRead) paragraph("上次检查 " + date(lastRead));

@@ -83,6 +83,24 @@ internal static class CloudSyncSelfTest
 
         string syncRoot = Path.Combine(root, "stealth-cloud-sync");
         Directory.CreateDirectory(syncRoot);
+        Check(new CloudSyncConfig().EffectiveServerUrl == "https://sync.stealthworkspace.win" &&
+            CloudSyncConfig.IsOfficialService(CloudSyncConfig.AccountCenterUrl) &&
+            !CloudSyncConfig.IsOfficialService("https://sync.stealthworkspace.win.example.invalid") &&
+            AppUpdateService.DefaultFeedUrl == "https://stealth-cloud-sync.stealth-sync-liu.workers.dev/v1/updates/latest.json",
+            "new accounts use the verified sync domain without redirecting software updates");
+        foreach (string server in new[] {CloudSyncConfig.LegacyServerUrl,"https://test.example.invalid/prefix"})
+        {
+            var saved = new CloudSyncConfig { ServerUrl=server, Email="test@example.invalid", AccessToken="synthetic" };
+            var restored = JsonSerializer.Deserialize<CloudSyncConfig>(JsonSerializer.Serialize(saved))!;
+            Check(restored.IsSignedIn && restored.EffectiveServerUrl == server && !CloudSyncConfig.IsOfficialService(server),
+                "a saved legacy or private server stays bound to its own credentials");
+        }
+        var missingOriginProfile = JsonSerializer.Deserialize<CloudSyncConfig>(
+            """{"Email":"test@example.invalid","AccessToken":"synthetic"}""")!;
+        bool rejectedMissingOrigin = false;
+        try { using var invalidClient = new StealthCloudApiClient(missingOriginProfile); }
+        catch (InvalidOperationException) { rejectedMissingOrigin = true; }
+        Check(!missingOriginProfile.IsSignedIn && rejectedMissingOrigin, "a login without an origin cannot send its bearer token to the new service");
         await CheckResetCloudProfileAsync(Path.Combine(syncRoot, "reset-profile"), report);
 #if DEBUG || CORE_VALIDATION
         await AccountIntegration.RunAsync(syncRoot, Check);
