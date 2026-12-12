@@ -10,19 +10,31 @@ using StealthWorkspace.Services;
 
 namespace StealthWorkspace.Pages;
 
+public sealed partial class CleanupScope(string title, IEnumerable<CleanerItem> items) : ObservableCollection<CleanerItem>(items)
+{
+    public string Title { get; } = title;
+}
+
 public sealed partial class CleanerPage : Page
 {
+    private enum CleanupImpact { TemporaryFiles, ActivityRecords, PersonalFiles }
+
     private bool _isBusy;
     private bool _isPageLoaded;
     private string _activeGroupFilter = "";
     private CancellationTokenSource? _operation;
 
     public ObservableCollection<CleanerItem> Items { get; } = new();
-    private readonly ObservableCollection<CleanerItem> _visibleItems = new();
+    private IEnumerable<CleanerItem> VisibleItems => Items.Where(item =>
+        _activeGroupFilter.Length == 0 || item.GroupName == _activeGroupFilter);
 
     public CleanerPage()
     {
         InitializeComponent();
+        CleanerListView.ContainerContentChanging += (_, args) =>
+        {
+            if (!args.InRecycleQueue) args.ItemContainer.IsEnabled = !_isBusy;
+        };
         Loaded += CleanerPage_Loaded;
         Unloaded += CleanerPage_Unloaded;
     }
@@ -32,11 +44,10 @@ public sealed partial class CleanerPage : Page
         try
         {
             _isPageLoaded = true;
-            CleanerListView.ItemsSource = _visibleItems;
             bool restricted = CleanerAccess.IsRestricted;
             AccessPanel.Visibility = restricted ? Visibility.Visible : Visibility.Collapsed;
             AccessBadgeText.Text = restricted ? "受限低权限" : "标准桌面权限";
-            AccessBadgeIcon.Glyph = restricted ? "\uE7BA" : "\uE73E";
+            AccessBadgeIcon.Glyph = restricted ? "\uE7BA" : "\uE72E";
 
             if (Items.Count > 0)
             {
@@ -88,11 +99,38 @@ public sealed partial class CleanerPage : Page
 
     private void RefreshVisibleItems()
     {
-        var matching = string.IsNullOrEmpty(_activeGroupFilter)
-            ? Items.ToList()
-            : Items.Where(i => string.Equals(i.GroupName, _activeGroupFilter, StringComparison.Ordinal)).ToList();
-        _visibleItems.Clear();
-        foreach (var item in matching) _visibleItems.Add(item);
+        CleanupGroups.Source = VisibleItems.GroupBy(item => ImpactFor(item.Category))
+            .OrderBy(group => group.Key)
+            .Select(group => new CleanupScope(group.Key switch
+            {
+                CleanupImpact.TemporaryFiles => "临时文件与缓存",
+                CleanupImpact.ActivityRecords => "历史记录与诊断数据",
+                _ => "永久删除文件"
+            }, group)).ToList();
+    }
+
+    private static CleanupImpact ImpactFor(CleanerCategory category) => category switch
+    {
+        CleanerCategory.RecycleBin or CleanerCategory.IsolatedDownloads => CleanupImpact.PersonalFiles,
+        CleanerCategory.RecentAndJumpList or CleanerCategory.ExplorerSearchAndRunHistory or
+        CleanerCategory.MediaAndRemoteHistory or CleanerCategory.PowerShellHistory or
+        CleanerCategory.Clipboard or CleanerCategory.CrashDumpsAndWer or
+        CleanerCategory.StaleWorkspaceSessions => CleanupImpact.ActivityRecords,
+        _ => CleanupImpact.TemporaryFiles
+    };
+
+    private void ScopeHeader_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (ScopeActions == null) return;
+        bool narrow = e.NewSize.Width < 400;
+        Grid.SetRow(ScopeActions, narrow ? 1 : 0);
+        Grid.SetColumn(ScopeActions, narrow ? 0 : 1);
+        Grid.SetColumnSpan(ScopeActions, narrow ? 2 : 1);
+    }
+
+    private void ImpactOption_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isPageLoaded) UpdateCleanAction();
     }
 
     private CleanerOptions BuildOptions()
@@ -121,6 +159,7 @@ public sealed partial class CleanerPage : Page
     private async void DeepTempCheck_Changed(object sender, RoutedEventArgs e)
     {
         if (!_isPageLoaded || _isBusy || Items.Count == 0) return;
+        UpdateCleanAction();
         await ScanAllAsync();
     }
 
@@ -151,7 +190,7 @@ public sealed partial class CleanerPage : Page
     private void SelectAllBtn_Click(object sender, RoutedEventArgs e)
     {
         if (_isBusy) return;
-        var scope = _visibleItems.ToHashSet();
+        var scope = VisibleItems.ToHashSet();
         foreach (CleanerItem item in Items)
             if (scope.Contains(item)) item.IsSelected = item.CanClean;
     }
@@ -198,7 +237,7 @@ public sealed partial class CleanerPage : Page
                     filtered.Add(entry);
         };
 
-        var content = new StackPanel { Spacing = 8, MinWidth = 420 };
+        var content = new StackPanel { Spacing = 8 };
         content.Children.Add(new TextBlock
         {
             Text = item.IsSizeKnown
@@ -494,6 +533,7 @@ public sealed partial class CleanerPage : Page
         _isBusy = busy;
         ScanBtn.IsEnabled = !busy;
         CancelBtn.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        CleanBtn.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
         UpdateCleanAction();
         PresetRecommendedBtn.IsEnabled = !busy;
         PresetPrivacyBtn.IsEnabled = !busy;
@@ -503,7 +543,8 @@ public sealed partial class CleanerPage : Page
         RestartExplorerCheck.IsEnabled = !busy && !CleanerAccess.IsRestricted && !AppPaths.HasDataRootOverride;
         DeepTempCheck.IsEnabled = !busy;
         SecureShredCheck.IsEnabled = !busy;
-        CleanerListView.IsEnabled = !busy;
+        foreach (var item in Items)
+            if (CleanerListView.ContainerFromItem(item) is ListViewItem container) container.IsEnabled = !busy;
         OpProgressRing.IsActive = busy && showProgress;
         OpProgressBar.Visibility = busy && showProgress ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -512,13 +553,21 @@ public sealed partial class CleanerPage : Page
     {
         var selected = Items.Where(item => item.CanClean && item.IsSelected).ToList();
         CleanBtn.IsEnabled = !_isBusy && selected.Count > 0;
-        CleanBtn.Content = selected.Count > 0 ? $"清理选中项 ({selected.Count})" : "清理选中项";
+
         long selectedBytes = selected.Where(i => i.IsSizeKnown).Sum(i => i.DetectedSizeBytes);
         SelectedSummaryText.Text = selected.Count == 0
             ? "未勾选任何清理类别"
             : selectedBytes > 0
                 ? $"已勾选 {selected.Count} 个类别 · 预计释放 {CleanerService.FormatSize(selectedBytes)}"
                 : $"已勾选 {selected.Count} 个类别";
+        var effects = new List<string>();
+        if (selected.Any(i => i.Category == CleanerCategory.IsolatedDownloads)) effects.Add("永久删除下载文件");
+        if (selected.Any(i => i.Category == CleanerCategory.RecycleBin)) effects.Add("清空回收站");
+        if (DeepTempCheck.IsChecked == true && selected.Any(i => i.Category == CleanerCategory.TempFiles)) effects.Add("包括近期临时文件");
+        if (RestartExplorerCheck.IsChecked == true && selected.Any(i => i.Category == CleanerCategory.ThumbnailCache)) effects.Add("重启资源管理器");
+        if (SecureShredCheck.IsChecked == true && selected.Count > 0) effects.Add("已启用删除前覆写");
+        SelectionImpact.Text = string.Join(" · ", effects);
+        SelectionImpact.Visibility = effects.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void OpenStorage_Click(object sender, RoutedEventArgs e)

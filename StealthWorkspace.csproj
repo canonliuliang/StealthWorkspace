@@ -36,6 +36,7 @@
     <EmbeddedResource Include="THIRD-PARTY-NOTICES.md" LogicalName="StealthWorkspace.About.Notices" />
     <Content Include="Assets\AppIcon.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\AppIcon.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Lake.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="tools\StealthAgent.ps1" Link="StealthAgent.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="LICENSE;WINDOWS-LINKING-EXCEPTION.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="docs\AGENT-ACCESS.md" Link="AGENT-ACCESS.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -50,6 +51,7 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.6.5" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools.WinUIAnalyzer" Version="0.8.0" PrivateAssets="all" />
     <PackageReference Include="AngleSharp" Version="1.10.5" />
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />

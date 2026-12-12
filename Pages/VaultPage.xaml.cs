@@ -295,6 +295,14 @@ public sealed partial class VaultPage : Page
         SwitchCollection(null);
     }
 
+    private void ClearMediaFilters_Click(object sender, RoutedEventArgs e)
+    {
+        SearchBox.Text = string.Empty;
+        MediaFilter.SelectedIndex = 0;
+        FlushPendingSearch();
+        SearchBox.Focus(FocusState.Programmatic);
+    }
+
     private void UpdateSlideshowButtonVisibility()
     {
         if (SlideshowStartButton == null) return;
@@ -328,22 +336,28 @@ public sealed partial class VaultPage : Page
             _totalsDirty = false;
         }
 
-        BatchScope.Visibility = _batchId == null && _collectionName == null ? Visibility.Collapsed : Visibility.Visible;
+        bool selectedCollection = IsCollectionCurrent && CollectionSelector.SelectedItem is string;
+        LeaveCollection.Visibility = selectedCollection ? Visibility.Visible : Visibility.Collapsed;
+        BatchScope.Visibility = _batchId != null || _collectionName != null && !selectedCollection
+            ? Visibility.Visible : Visibility.Collapsed;
         _availableBatchFiles = 0;
         if (_collectionName != null)
         {
             bool current = IsCollectionCurrent;
             BatchScopeTitle.Text = current ? "收藏集 · " + _collectionName : "收藏集";
             int members = current ? VaultService.Instance.VisibleItems.Count(item => item.IsInCollection(_collectionName)) : 0;
-            StatsSummaryText.Text = current && members > 0 ? $"收藏集共 {members} 个文件 · 当前显示 {_displayedItems.Count} 个" : "此收藏集已不可用";
+            StatsSummaryText.Text = !current || members == 0 ? "此收藏集已不可用" : _displayedItems.Count == members
+                ? $"{members} 个文件" : $"显示 {_displayedItems.Count} / {members} 个文件";
             EmptyTitleText.Text = members > 0 ? "收藏集中没有匹配的媒体" : "此收藏集已不可用";
             EmptyDescriptionText.Text = members > 0 ? "试试其他搜索词或媒体类型。" : "选择「查看全部媒体」可浏览当前空间中的文件。";
         }
         else if (_batchId == null)
         {
-            StatsSummaryText.Text = $"共 {totalCount} 项 · 原始大小 {FormatBytes(_totalBytes)} · 显示 {_displayedItems.Count} 项";
-            EmptyTitleText.Text = totalCount == 0 ? "你的媒体，留在这里" : "没有匹配的媒体";
-            EmptyDescriptionText.Text = totalCount == 0 ? "拖入文件，或从浏览器收藏网页资源。" : "试试其他文件名或来源网站，或切换为「全部媒体」。";
+            StatsSummaryText.Text = totalCount == 0 ? "" : _displayedItems.Count == totalCount
+                ? $"{totalCount} 个文件 · {FormatBytes(_totalBytes)}"
+                : $"显示 {_displayedItems.Count} / {totalCount} 个文件 · 共 {FormatBytes(_totalBytes)}";
+            EmptyTitleText.Text = totalCount == 0 ? "媒体库为空" : "没有匹配的媒体";
+            EmptyDescriptionText.Text = totalCount == 0 ? "也可以将文件拖到这里，加密保存。" : "";
         }
         else if (_batch is { IsCurrent: true } batch)
         {
@@ -366,14 +380,24 @@ public sealed partial class VaultPage : Page
         }
         UpdateCollectionCommands();
         UpdateSlideshowButtonVisibility();
-        EmptyImportButton.Visibility = totalCount == 0 && _collectionName == null && _batchId == null
-            ? Visibility.Visible : Visibility.Collapsed;
+        bool firstImport = !InExplorer && totalCount == 0 && _collectionName == null && _batchId == null;
+        bool filtered = !string.IsNullOrWhiteSpace(SearchBox.Text) || MediaFilter.SelectedIndex > 0;
+        LibraryControlPanel.Visibility = firstImport && !filtered ? Visibility.Collapsed : Visibility.Visible;
+        PlayButton.Visibility = RenameButton.Visibility = ExportButton.Visibility = DeleteButton.Visibility =
+            MediaActionsSeparator.Visibility = firstImport ? Visibility.Collapsed : Visibility.Visible;
+        EmptyGlyph.Glyph = !firstImport && filtered ? "\uE721" : "\uEB9F";
+        EmptyImportButton.Visibility = firstImport ? Visibility.Visible : Visibility.Collapsed;
+        ImportButton.Visibility = firstImport ? Visibility.Collapsed : Visibility.Visible;
+        ClearMediaFiltersButton.Visibility = !firstImport && filtered ? Visibility.Visible : Visibility.Collapsed;
+        EmptyDescriptionText.Visibility = EmptyDescriptionText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (InExplorer)
         {
             StatsSummaryText.Text = $"此位置显示 {_entries.Count} 项";
+            StatsSummaryText.Visibility = Visibility.Visible;
             EmptyNotice.Visibility = Visibility.Collapsed;
             return;
         }
+        StatsSummaryText.Visibility = StatsSummaryText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (animate)
             UiMotion.SetVisible(EmptyNotice, _displayedItems.Count == 0, MotionCue.Fade);
         else
@@ -740,7 +764,7 @@ public sealed partial class VaultPage : Page
     {
         if (MediaGridView.ItemsPanelRoot is not ItemsWrapGrid panel) return;
         double available = Math.Max(1, MediaGridView.ActualWidth - 12);
-        int columns = Math.Max(1, (int)(available / 178));
+        int columns = Math.Max(1, (int)(available / 200));
         panel.ItemWidth = Math.Floor(available / columns);
     }
 
@@ -1030,7 +1054,7 @@ public sealed partial class VaultPage : Page
         if (!_loaded) return;
         int count = MediaGridView.SelectedItems.Count;
         bool canChange = !_busy && !VaultWork.IsBusy && VaultService.Instance.IsUnlocked;
-        ImportButton.IsEnabled = ShredOriginalCheckBox.IsEnabled = canChange;
+        EmptyImportButton.IsEnabled = ImportButton.IsEnabled = ShredOriginalCheckBox.IsEnabled = canChange;
         PlayButton.IsEnabled = !_busy && count == 1;
         RenameButton.IsEnabled = canChange && count == 1;
         ExportButton.IsEnabled = DeleteButton.IsEnabled = BatchExportButton.IsEnabled = BatchDeleteButton.IsEnabled = canChange && count > 0;

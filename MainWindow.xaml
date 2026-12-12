@@ -9,7 +9,7 @@
     Title="StealthWorkspace"
     mc:Ignorable="d">
 
-    <Grid x:Name="RootGrid" Background="{ThemeResource StealthCanvasBrush}">
+    <Grid x:Name="RootGrid" Background="{ThemeResource WorkspaceChromeBrush}">
       <Grid x:Name="WorkspaceContent">
         <Grid.RowDefinitions>
             <RowDefinition x:Name="TitleBarRow" Height="44" />
@@ -41,7 +41,10 @@
                     AutomationProperties.AutomationId="LockWorkspace" AutomationProperties.Name="锁定工作区"
                     AutomationProperties.ItemStatus="locked" ToolTipService.ToolTip="锁定工作区"
                     Style="{ThemeResource SubtleButtonStyle}" Width="32" Height="32" Padding="0">
-                <FontIcon Glyph="&#xE72E;" FontSize="{StaticResource ToolbarIconSize}" />
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <FontIcon Glyph="&#xE72E;" FontSize="{StaticResource ToolbarIconSize}" />
+                    <TextBlock x:Name="QuickLockLabel" Text="锁定" Visibility="Collapsed" />
+                </StackPanel>
             </Button>
         </Grid>
 

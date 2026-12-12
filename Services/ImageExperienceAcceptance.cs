@@ -85,13 +85,13 @@ internal static class ImageExperienceAcceptance
             await Task.Delay(350);
             await UiCapture.SaveAsync(page, "r12-slideshow-active.png");
 
-            // Wait for slideshow to advance automatically from index 0 -> index 1
-            for (int i = 0; i < 60 && page.CurrentMediaId == items[0].Id; i++) await Task.Delay(50);
-            Require(page.CurrentMediaId == items[1].Id, "slideshow auto-advanced to next image at configured interval");
+            // Selection changes before the asynchronous image decode completes.
+            for (int i = 0; i < 60 && (page.CurrentMediaId == items[0].Id || !page.IsImageReady); i++) await Task.Delay(50);
+            Require(page.CurrentMediaId == items[1].Id && page.IsImageReady, "slideshow auto-advanced to next image at configured interval");
 
             // Jump to last valid item (2), verify slideshow advances past corrupt (3) and loops back to (0)!
             await page.SelectMediaAsync(2);
-            for (int i = 0; i < 100 && page.CurrentMediaId != items[0].Id; i++) await Task.Delay(50);
+            for (int i = 0; i < 100 && (page.CurrentMediaId != items[0].Id || !page.IsImageReady); i++) await Task.Delay(50);
             Require(page.CurrentMediaId == items[0].Id && page.IsImageReady,
                 "slideshow skipped corrupt item and looped seamlessly back to first image");
 

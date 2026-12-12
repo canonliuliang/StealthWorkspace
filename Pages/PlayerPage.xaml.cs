@@ -149,6 +149,32 @@ public sealed partial class PlayerPage : Page
 
     internal bool HasPlaybackElement => PlayerElement != null;
 
+    private void PlayerLayout_SizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (PlayerCommands == null) return;
+        double width = args.NewSize.Width;
+        bool stacked = width < 760;
+        bool compact = width < 480;
+        int gutter = width < 640 ? 16 : 24;
+        PlayerTopBar.Padding = new Thickness(gutter, 8, gutter, 8);
+        NavigationBar.Padding = new Thickness(gutter, 8, gutter, 8);
+        Grid.SetColumnSpan(PlayerTitlePanel, stacked ? 2 : 1);
+        Grid.SetRow(PlayerCommands, stacked ? 1 : 0);
+        Grid.SetColumn(PlayerCommands, stacked ? 0 : 2);
+        Grid.SetColumnSpan(PlayerCommands, stacked ? 3 : 1);
+        PlayerCommands.HorizontalAlignment = stacked ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        PlayerCommands.Margin = stacked ? new Thickness(0, 4, 0, 0) : new Thickness(0);
+        SlideshowToggleLabel.Visibility = ImageFitLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        NavigationHint.Visibility = stacked ? Visibility.Collapsed : Visibility.Visible;
+        Grid.SetColumn(QueueNavigation, stacked ? 0 : 1);
+        Grid.SetColumnSpan(QueueNavigation, compact ? 3 : stacked ? 2 : 1);
+        QueueNavigation.HorizontalAlignment = stacked && !compact ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        Grid.SetRow(ImageZoomControls, compact ? 1 : 0);
+        Grid.SetColumn(ImageZoomControls, compact ? 0 : 2);
+        Grid.SetColumnSpan(ImageZoomControls, compact ? 3 : 1);
+        ImageZoomControls.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+    }
+
     private MediaPlayerElement EnsurePlaybackElement()
     {
         if (PlayerElement is { } existing) return existing;

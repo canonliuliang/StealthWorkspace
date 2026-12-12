@@ -20,6 +20,8 @@ using DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue;
 
 namespace StealthWorkspace.Controls;
 
+[System.Diagnostics.CodeAnalysis.SuppressMessage("WinUI.Interop", "WUI4001",
+    Justification = "All partials use the browser initialized by EnsureCoreWebView2Async in this file. The analyzer checks each declaration separately.")]
 public sealed partial class BrowserTabControl : UserControl
 {
     private const int InitializationWaitTimeoutMs = 2500;
@@ -2585,8 +2587,7 @@ public sealed partial class BrowserTabControl : UserControl
 
     private void UrlTextBox_GotFocus(object sender, RoutedEventArgs e)
     {
-        if (Application.Current.Resources.TryGetValue("AccentFillColorDefaultBrush", out var brush) && brush is Microsoft.UI.Xaml.Media.Brush accent)
-            AddressBarChrome.BorderBrush = accent;
+        AddressFocusOutline.Visibility = Visibility.Visible;
         SelectAddressText();
     }
 
@@ -2604,6 +2605,8 @@ public sealed partial class BrowserTabControl : UserControl
 
     private void HomeBtn_Click(object sender, RoutedEventArgs e)
     {
+        if (_isDisposed || !IsLoaded || !IsForegroundTab) return;
+        CancelInitialAddressFocus();
         NavigateToText(SettingsService.Instance.GetSearchHomeUrl());
     }
 

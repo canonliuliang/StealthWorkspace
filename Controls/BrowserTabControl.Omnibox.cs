@@ -93,7 +93,7 @@ public sealed partial class BrowserTabControl
 
     private void AddressLostFocus(object sender, RoutedEventArgs args)
     {
-        AddressBarChrome.ClearValue(Border.BorderBrushProperty);
+        AddressFocusOutline.Visibility = Visibility.Collapsed;
         _addressEdit = null;
         _addressHasUserInput = false;
     }

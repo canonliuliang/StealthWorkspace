@@ -33,6 +33,14 @@ public sealed partial class CleanerPage
 
         await WaitUntil(() => IsLoaded && Items.Count > 0 && !_isBusy);
         if (Items.Single(i => i.IsSelected).Category != CleanerCategory.TempFiles) throw new InvalidOperationException(message);
+        var personalFiles = ((IEnumerable<CleanupScope>)CleanupGroups.Source).Single(group => group.Title == "永久删除文件");
+        if (CleanupGroups.View.CollectionGroups.Count != 3 ||
+            !personalFiles.Select(item => item.Category).ToHashSet().SetEquals([CleanerCategory.RecycleBin, CleanerCategory.IsolatedDownloads]))
+            throw new InvalidOperationException("The grouped list must identify saved downloads and the recycle bin before cleanup.");
+        GroupFilterBar.SelectedItem = FilterSandbox;
+        if (VisibleItems.Any(item => item.GroupName != "应用沙箱") || Items.Single(i => i.IsSelected).Category != CleanerCategory.TempFiles)
+            throw new InvalidOperationException("Filtering the cleanup list changed the selection or showed an unrelated category.");
+        GroupFilterBar.SelectedItem = FilterAll;
         string directory = Directory.CreateDirectory(Path.Combine(AppPaths.DataRoot, "CleanerTemp")).FullName;
         string old = Path.Combine(directory, "old.tmp"), held = Path.Combine(directory, "in-use.tmp"), fresh = Path.Combine(directory, "recent.tmp");
         foreach (string file in new[] { old, held, fresh }) File.WriteAllText(file, "synthetic maintenance fixture");

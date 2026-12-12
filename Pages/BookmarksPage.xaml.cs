@@ -23,6 +23,7 @@ public sealed record BookmarksPageFolderNode(
     bool IsGroupsScope,
     bool IsTabGroup)
 {
+    public override string ToString() => Name;
     public Thickness IndentMargin => new(Depth * 14, 0, 0, 0);
     public string Glyph => IsAll ? "\uE8FD" : IsGroupsScope || IsTabGroup ? "\uE8F1" : "\uE8B7";
     public string CountLabel => Count > 0 ? Count.ToString("N0") : "";
@@ -38,6 +39,7 @@ public sealed record BookmarksPageRow(
     bool IsFolder,
     bool IsTabGroup)
 {
+    public override string ToString() => Title;
     public string Glyph => IsTabGroup ? "\uE8F1" : IsFolder ? "\uE8B7" : "\uE71B";
     public Visibility LinkOnlyVisibility => !IsFolder && Value is BookmarkItem { ContainsLoginInfo: false } ? Visibility.Visible : Visibility.Collapsed;
     public Visibility OpenVisibility => IsTabGroup || (!IsFolder && Value is BookmarkItem { ContainsLoginInfo: false }) ? Visibility.Visible : Visibility.Collapsed;
@@ -122,8 +124,44 @@ public sealed partial class BookmarksPage : Page
 
     private void AdaptLayout(double width)
     {
-        if (FolderRailColumn == null) return;
-        FolderRailColumn.Width = width < 720 ? new GridLength(176) : new GridLength(244);
+        if (SplitRoot == null || width <= 0) return;
+        bool compact = width < 748;
+        bool stacked = width < 560;
+        bool icons = width < 492;
+        Grid.SetRow(LibraryActions, compact ? 1 : 0);
+        Grid.SetColumn(LibraryActions, compact ? 0 : 1);
+        Grid.SetColumnSpan(LibraryActions, compact ? 2 : 1);
+        LibraryActions.Margin = new Thickness(0, compact ? 12 : 0, 0, 0);
+        AddFolderLabel.Visibility = AddGroupLabel.Visibility = icons ? Visibility.Collapsed : Visibility.Visible;
+        BatchOpenLabel.Visibility = BatchMoveLabel.Visibility = BatchGroupLabel.Visibility =
+            BatchDeleteLabel.Visibility = icons ? Visibility.Collapsed : Visibility.Visible;
+
+        Grid.SetColumnSpan(SearchHost, stacked ? 2 : 1);
+        Grid.SetRow(Filters, stacked ? 1 : 0);
+        Grid.SetColumn(Filters, stacked ? 0 : 1);
+        Grid.SetColumnSpan(Filters, stacked ? 2 : 1);
+        Filters.Margin = new Thickness(0, stacked ? 8 : 0, 0, 0);
+
+        var mode = compact ? SplitViewDisplayMode.Overlay : SplitViewDisplayMode.Inline;
+        if (SplitRoot.DisplayMode != mode)
+        {
+            SplitRoot.DisplayMode = mode;
+            SplitRoot.IsPaneOpen = !compact;
+        }
+        FolderDrawerButton.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        FolderRailCard.Margin = new Thickness(0, 0, compact ? 0 : 12, 0);
+    }
+
+    private void SplitRoot_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // Reserve the scope header and allow access to Save even at minimum height.
+        InlineEditorCard.MaxHeight = Math.Max(88, e.NewSize.Height - 92);
+    }
+
+    private void FolderDrawer_Click(object sender, RoutedEventArgs e)
+    {
+        SplitRoot.IsPaneOpen = true;
+        FolderTreeList.Focus(FocusState.Programmatic);
     }
 
     private void OnSettingsChanged() => DispatcherQueue.TryEnqueue(() =>
@@ -199,7 +237,7 @@ public sealed partial class BookmarksPage : Page
             return path;
         }
 
-        // Update scope header
+        ScopePathText.Visibility = _selectedScope == AllScopeId && !searching ? Visibility.Collapsed : Visibility.Visible;
         if (searching)
         {
             ScopeTitleText.Text = $"搜索：{query}";
@@ -209,7 +247,7 @@ public sealed partial class BookmarksPage : Page
         else if (_selectedScope == AllScopeId)
         {
             ScopeTitleText.Text = "全部收藏";
-            ScopePathText.Text = "显示全部文件夹与书签链接";
+            ScopePathText.Text = "";
             ScopeBackButton.Visibility = Visibility.Collapsed;
         }
         else if (_selectedScope == GroupsScopeId)
@@ -305,7 +343,7 @@ public sealed partial class BookmarksPage : Page
             ? "试试更换关键词，或清空搜索框查看全部条目。"
             : _selectedScope == GroupsScopeId
                 ? "勾选几条书签点击「存为网站组」，或点击上方「新建网站组」即可一键组合常用站点。"
-                : "点击「添加链接」手动保存，或从 Chrome / Edge 导入书签 HTML 文件。";
+                : "添加一个常用网址，或导入浏览器书签。";
         EmptyStateActions.Visibility = !searching && _selectedScope != GroupsScopeId ? Visibility.Visible : Visibility.Collapsed;
         UiMotion.SetVisible(EmptyStatePanel, isEmpty, MotionCue.Fade);
 
@@ -322,9 +360,11 @@ public sealed partial class BookmarksPage : Page
         int linkCount = selected.Count(r => r.Value is BookmarkItem b && SettingsService.IsGroupAddress(b.Url));
         bool temporary = _session?.Temporary == true;
 
-        SelectionSummary.Text = selected.Length > 0 ? $"已选 {selected.Length} 项" : "勾选条目可批量打开、移动、存为网站组或删除";
+        BatchBar.Visibility = selected.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        BatchGroupBtn.Visibility = temporary ? Visibility.Collapsed : Visibility.Visible;
+        SelectionSummary.Text = $"已选 {selected.Length} 项";
         SelectAllToggleBtn.Content = total > 0 && selected.Length == total ? "取消全选" : "全选";
-        SelectAllToggleBtn.IsEnabled = total > 0;
+        SelectAllToggleBtn.Visibility = total > 0 ? Visibility.Visible : Visibility.Collapsed;
         BatchOpenBtn.IsEnabled = linkCount > 0;
         BatchMoveBtn.IsEnabled = selected.Length > 0 && selected.All(r => !r.IsTabGroup);
         BatchGroupBtn.IsEnabled = linkCount > 0 && !temporary;
@@ -339,9 +379,18 @@ public sealed partial class BookmarksPage : Page
         UiMotion.Open(BookmarksInfoBar);
     }
 
+    private void FolderTree_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        // Activating the current scope does not raise SelectionChanged.
+        if (e.ClickedItem is not BookmarksPageFolderNode node || node.Id != _selectedScope) return;
+        if (SplitRoot.DisplayMode == SplitViewDisplayMode.Overlay) SplitRoot.IsPaneOpen = false;
+        if (SearchBox.Text.Length > 0) SearchBox.Text = "";
+    }
+
     private void FolderTree_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_syncingTree || FolderTreeList.SelectedItem is not BookmarksPageFolderNode node) return;
+        if (SplitRoot.DisplayMode == SplitViewDisplayMode.Overlay) SplitRoot.IsPaneOpen = false;
         if (_selectedScope == node.Id) return;
         _selectedScope = node.Id;
         if (SearchBox.Text.Length > 0) SearchBox.Text = "";
@@ -469,12 +518,7 @@ public sealed partial class BookmarksPage : Page
     {
         if (ItemsList.ItemsSource is not IList<BookmarksPageRow> rows || rows.Count == 0) return;
         if (ItemsList.SelectedItems.Count == rows.Count) ItemsList.SelectedItems.Clear();
-        else
-        {
-            ItemsList.SelectedItems.Clear();
-            foreach (var r in rows) ItemsList.SelectedItems.Add(r);
-        }
-        UpdateBatchControls();
+        else ItemsList.SelectAll();
     }
 
     private void BatchOpen_Click(object sender, RoutedEventArgs e)
@@ -649,6 +693,7 @@ public sealed partial class BookmarksPage : Page
     private void OpenInlineEditor(object? target, bool isLink)
     {
         if (!SessionActive) return;
+        ItemsList.SelectedItems.Clear();
         _editingTarget = target;
         _addingLink = isLink;
         HideDeleteConfirm();

@@ -145,7 +145,7 @@
                         </Style>
                     </ListView.ItemContainerStyle>
                     <ListView.ItemTemplate>
-                        <DataTemplate x:DataType="local:BookmarkFolderNode">
+                        <DataTemplate x:DataType="local:BookmarkFolderNode" x:DefaultBindMode="OneTime">
                             <Grid ColumnSpacing="8" Margin="{x:Bind IndentMargin}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
@@ -200,7 +200,7 @@
                                 </Style>
                             </ListView.ItemContainerStyle>
                             <ListView.ItemTemplate>
-                                <DataTemplate x:DataType="local:BookmarkWorkspaceRow">
+                                <DataTemplate x:DataType="local:BookmarkWorkspaceRow" x:DefaultBindMode="OneTime">
                                     <Grid ColumnSpacing="10">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />

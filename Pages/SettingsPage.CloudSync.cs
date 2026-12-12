@@ -4,7 +4,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using StealthWorkspace.Controls;
 using StealthWorkspace.Services;
 using StealthWorkspace.Services.CloudSync;
@@ -43,8 +42,11 @@ public sealed partial class SettingsPage
     {
         if (CloudSyncSection == null) return;
         bool decoy = VaultService.Instance.IsDecoyMode;
-        CloudSyncSection.Visibility = decoy ? Visibility.Collapsed : Visibility.Visible;
-        if (decoy) return;
+        if (decoy)
+        {
+            CloudSyncSection.Visibility = Visibility.Collapsed;
+            return;
+        }
 
         var (config, state) = CloudSyncService.Instance.LoadProfile();
         bool busy = CloudSyncService.Instance.IsSyncing;
@@ -54,14 +56,12 @@ public sealed partial class SettingsPage
         if (!signedIn)
         {
             CloudSyncBadgeText.Text = "未登录";
-            SetCloudSyncBadgeTone(isWarning: false);
             CloudSyncStatusText.Text = "登录邮箱即可在多台电脑间自动双向同步收藏夹、网站组与加密保险库。直接复用主密码本机端到端加密，无需第二套口令。";
             CloudSyncMetricsStrip.Visibility = Visibility.Collapsed;
         }
         else if (revoked)
         {
             CloudSyncBadgeText.Text = "登录已失效";
-            SetCloudSyncBadgeTone(isWarning: true);
             CloudSyncStatusText.Text = !string.IsNullOrWhiteSpace(state.LastSummary)
                 ? state.LastSummary
                 : "当前设备登录已失效或已在其他设备下线，请重新登录云端同步。";
@@ -71,7 +71,6 @@ public sealed partial class SettingsPage
         else
         {
             CloudSyncBadgeText.Text = $"已登录 · {config.Email}";
-            SetCloudSyncBadgeTone(isWarning: false);
 
             if (!string.IsNullOrWhiteSpace(state.LastSummary))
             {
@@ -112,18 +111,6 @@ public sealed partial class SettingsPage
         CloudSyncMoreBtn.IsEnabled = signedIn && !busy;
         CloudSyncCancelBtn.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         CloudSyncProgressBar.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void SetCloudSyncBadgeTone(bool isWarning)
-    {
-        if (CloudSyncBadgeBorder == null || CloudSyncBadgeText == null) return;
-        bool isDark = ActualTheme == ElementTheme.Dark;
-        string bgKey = isWarning ? "SystemFillColorCautionBackgroundBrush" : "StealthBrandSubtleBrush";
-        string fgKey = isWarning ? "SystemFillColorCautionBrush" : "StealthBrandBrush";
-        if (CloudSyncDetailsDialog.ResolveThemeBrush(isDark, bgKey) is Brush bgBrush)
-            CloudSyncBadgeBorder.Background = bgBrush;
-        if (CloudSyncDetailsDialog.ResolveThemeBrush(isDark, fgKey) is Brush fgBrush)
-            CloudSyncBadgeText.Foreground = fgBrush;
     }
 
     private void CloudSyncAutoCheck_Changed(object sender, RoutedEventArgs e)

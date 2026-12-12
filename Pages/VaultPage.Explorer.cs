@@ -49,6 +49,13 @@ public sealed partial class VaultPage
         UpdateExplorerCommands();
     }
 
+    private void ExplorerToolbar_SizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        ExplorerCommands.DefaultLabelPosition = args.NewSize.Width < 640
+            ? CommandBarDefaultLabelPosition.Collapsed : CommandBarDefaultLabelPosition.Right;
+        ExplorerCommands.MaxWidth = Math.Max(56, args.NewSize.Width * 0.62);
+    }
+
     private static string PathFor(string id, IReadOnlyDictionary<string,MediaFolder> folders)
     {
         var path = new Stack<string>();
@@ -100,6 +107,7 @@ public sealed partial class VaultPage
         }
         ExplorerUp.IsEnabled = _folderId.Length > 0;
         ExplorerEmpty.Visibility = _entries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ExplorerEmptyTitle.Text = query.Length > 0 || MediaFilter.SelectedIndex > 0 ? "此文件夹没有匹配的项目" : "文件夹为空";
         UpdateExplorerCommands();
     }
 

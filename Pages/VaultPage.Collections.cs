@@ -15,15 +15,40 @@ public sealed partial class VaultPage
     private bool IsCollectionCurrent => _collectionName != null && VaultService.Instance.IsUnlocked &&
         _collectionEpoch == VaultService.Instance.CollectionEpoch;
 
+    private void LibraryTools_SizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        double width = args.NewSize.Width;
+        bool singleRow = width >= 800;
+        bool separateCommands = width < 384;
+        Grid.SetColumnSpan(SearchBox, singleRow ? 1 : 3);
+        Grid.SetRow(LibraryFilters, singleRow ? 0 : 1);
+        Grid.SetColumn(LibraryFilters, singleRow ? 1 : 0);
+        Grid.SetColumnSpan(LibraryFilters, singleRow ? 1 : 2);
+        Grid.SetRow(LibraryCommands, singleRow ? 0 : separateCommands ? 2 : 1);
+        Grid.SetColumn(LibraryCommands, separateCommands ? 0 : 2);
+        Grid.SetColumnSpan(LibraryCommands, separateCommands ? 3 : 1);
+        LibraryCommands.HorizontalAlignment = separateCommands ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        LibraryCommands.Margin = LibraryFilters.Margin = singleRow ? new Thickness(0) : new Thickness(0, 8, 0, 0);
+        Grid.SetRow(SelectionActions, separateCommands ? 1 : 0);
+        Grid.SetColumn(SelectionActions, separateCommands ? 0 : 1);
+        Grid.SetColumnSpan(SelectionActions, separateCommands ? 2 : 1);
+        SelectionActions.Margin = separateCommands ? new Thickness(0, 8, 0, 0) : new Thickness(0);
+    }
+
     private void LibraryHeader_SizeChanged(object sender, SizeChangedEventArgs args)
     {
         // Use actual content width so an open navigation pane and high DPI are accounted for.
-        int row = args.NewSize.Width < 560 ? 1 : 0;
-        if (Grid.GetRow(CollectionSelector) == row) return;
-        Grid.SetRow(CollectionSelector, row);
-        Grid.SetColumn(CollectionSelector, row == 1 ? 0 : 1);
-        Grid.SetColumnSpan(CollectionSelector, row == 1 ? 3 : 1);
-        CollectionSelector.Margin = row == 1 ? new Thickness(0, 8, 0, 0) : new Thickness(0);
+        bool stacked = args.NewSize.Width < 400;
+        int row = stacked ? 2 : args.NewSize.Width < 720 ? 1 : 0;
+        Grid.SetColumnSpan(LibraryHeading, stacked ? 3 : 1);
+        Grid.SetRow(LibraryHeaderActions, stacked ? 1 : 0);
+        Grid.SetColumn(LibraryHeaderActions, stacked ? 0 : 2);
+        Grid.SetColumnSpan(LibraryHeaderActions, stacked ? 3 : 1);
+        LibraryHeaderActions.Margin = stacked ? new Thickness(0, 8, 0, 0) : new Thickness(0);
+        Grid.SetRow(CollectionNavigation, row);
+        Grid.SetColumn(CollectionNavigation, row > 0 ? 0 : 1);
+        Grid.SetColumnSpan(CollectionNavigation, row > 0 ? 3 : 1);
+        CollectionNavigation.Margin = row > 0 ? new Thickness(0, 8, 0, 0) : new Thickness(0);
     }
     private void CollectionsChanged()
     {
@@ -45,7 +70,7 @@ public sealed partial class VaultPage
                 CollectionSelector.ItemsSource = names;
             }
             CollectionSelector.SelectedItem = IsCollectionCurrent ? _collectionName : null;
-            CollectionSelector.Visibility = names.Length == 0 || InExplorer ? Visibility.Collapsed : Visibility.Visible;
+            CollectionNavigation.Visibility = names.Length == 0 || InExplorer ? Visibility.Collapsed : Visibility.Visible;
         }
         finally { _settingCollectionSelector = false; }
     }

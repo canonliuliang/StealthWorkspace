@@ -62,7 +62,7 @@
                             </Style>
                         </ListView.ItemContainerStyle>
                         <ListView.ItemTemplate>
-                            <DataTemplate x:DataType="local:BookmarkGroupChoice">
+                            <DataTemplate x:DataType="local:BookmarkGroupChoice" x:DefaultBindMode="OneTime">
                                 <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                     <StackPanel Spacing="1">
@@ -105,7 +105,7 @@
                         </Style>
                     </ListView.ItemContainerStyle>
                     <ListView.ItemTemplate>
-                        <DataTemplate x:DataType="local:WebsiteDraft">
+                        <DataTemplate x:DataType="local:WebsiteDraft" x:DefaultBindMode="OneTime">
                             <Grid ColumnSpacing="10" Padding="0,2">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                 <Grid Width="28" Height="28" CornerRadius="6" Background="{ThemeResource StealthBrandSubtleBrush}">

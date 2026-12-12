@@ -1346,7 +1346,7 @@ public sealed partial class MainWindow : Window
             IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed,
             ExpandedModeThresholdWidth = 1050,
             CompactModeThresholdWidth = 500,
-            OpenPaneLength = 224
+            OpenPaneLength = 196
         };
         static NavigationViewItem Item(string label, string tag, string glyph)
         {
@@ -1610,12 +1610,16 @@ public sealed partial class MainWindow : Window
         if (_layoutRoot == null || _shutdownStarted || _windowClosed) return;
         var browser = NavFrame.Content as BrowserPage;
         bool fullScreen = AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
-        bool integrated = !fullScreen && browser != null && ExtendsContentIntoTitleBar && RootGrid.ActualWidth >= 480;
+        // Below this width caption controls would clip the active tab's close button.
+        bool integrated = !fullScreen && browser != null && ExtendsContentIntoTitleBar && RootGrid.ActualWidth >= 640;
         var caption = AppWindow.TitleBar;
         var preferred = integrated ? TitleBarHeightOption.Standard : TitleBarHeightOption.Tall;
         if (ExtendsContentIntoTitleBar && !fullScreen && caption.PreferredHeightOption != preferred)
             caption.PreferredHeightOption = preferred;
         double inset = ExtendsContentIntoTitleBar ? caption.RightInset / _layoutRoot.RasterizationScale : 0;
+        bool compactLock = integrated || RootGrid.ActualWidth < 650;
+        QuickLockLabel.Visibility = compactLock ? Visibility.Collapsed : Visibility.Visible;
+        QuickLockButton.Width = compactLock ? 32 : 80;
         QuickLockButton.Margin = new Thickness(0, 0, inset, 0);
         QuickLockButton.VerticalAlignment = VerticalAlignment.Center;
         browser?.SetCaptionSpace(integrated, QuickLockButton.Width + inset);

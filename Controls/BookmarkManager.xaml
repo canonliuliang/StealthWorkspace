@@ -84,7 +84,7 @@
                     <Setter Property="MinHeight" Value="34"/>
                 </Style></ListView.ItemContainerStyle>
                 <ListView.ItemTemplate>
-                    <DataTemplate x:DataType="local:BookmarkManagerEntry">
+                    <DataTemplate x:DataType="local:BookmarkManagerEntry" x:DefaultBindMode="OneTime">
                         <Grid ColumnSpacing="9" Background="Transparent" Tag="{x:Bind}" PointerPressed="Row_PointerPressed" ToolTipService.ToolTip="{x:Bind Hint}" AutomationProperties.HelpText="{x:Bind Hint}">
                             <Grid.ContextFlyout><MenuFlyout>
                                 <MenuFlyoutItem Text="在新窗口打开链接" Tag="{x:Bind}" Click="NewWindow_Click" Visibility="{x:Bind LinkActionVisibility}"/>

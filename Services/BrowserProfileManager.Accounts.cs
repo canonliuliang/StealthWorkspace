@@ -166,6 +166,8 @@ public static partial class BrowserProfileManager
         catch (TimeoutException ex) { throw new BrowserHistoryUnavailableException("上次的浏览记录仍在清理，请稍后点击重试。", ex); }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("WinUI.Interop", "WUI4001",
+        Justification = "This native composition controller is created asynchronously without a XAML WebView2 control.")]
     private static Task<bool> ClearClosedProfileHistoryAsync(CoreWebView2Environment environment, string directory, HistoryFinalizer finalizer)
     {
         var token = finalizer.Lifetime.Token;

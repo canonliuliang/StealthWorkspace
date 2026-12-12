@@ -34,11 +34,31 @@ public sealed partial class SettingsPage
         ApplySettingsFilter();
     }
 
+    private void SettingsHeader_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Width <= 0 || SearchSettingControls == null) return;
+        bool narrow = e.NewSize.Width < 480;
+        Grid.SetColumn(SearchSettingControls, narrow ? 0 : 1);
+        Grid.SetColumnSpan(SearchSettingControls, narrow ? 2 : 1);
+        Grid.SetRow(SearchSettingControls, narrow ? 1 : 0);
+        SearchSettingControls.Width = narrow ? double.NaN : 272;
+        foreach (var actions in new[] { CheckUpdateBtnCommands, BackupButtonCommands, CloudSyncConnectBtnCommands, ChangeMasterPwdBtnCommands })
+            if (actions != null) actions.Orientation = narrow ? Orientation.Vertical : Orientation.Horizontal;
+    }
+
+    private void SettingsCategories_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        if (!_isLoaded) return;
+        ApplySettingsFilter();
+        SettingsScroll.ChangeView(null, 0, null, true);
+    }
+
     private static string ReadControlText(object? element) => element switch
     {
         string label => label,
         TextBlock text => text.Text,
         ToggleSwitch toggle => string.Join(" ", new[] { toggle.Header, toggle.OnContent, toggle.OffContent }.Select(ReadControlText)),
+        CheckBox check => ReadControlText(check.Content),
         ComboBox combo => string.Join(" ", combo.Items.Select(ReadControlText).Prepend(ReadControlText(combo.Header))),
         Panel panel => string.Join(" ", panel.Children.Select(ReadControlText)),
         Border border => ReadControlText(border.Child),
@@ -65,7 +85,11 @@ public sealed partial class SettingsPage
         }
     }
 
-    private void SettingsSearch_TextChanged(object sender, TextChangedEventArgs e) => ApplySettingsFilter();
+    private void SettingsSearch_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        ApplySettingsFilter();
+        SettingsScroll?.ChangeView(null, 0, null, true);
+    }
 
     private void ApplySettingsFilter()
     {
@@ -76,13 +100,17 @@ public sealed partial class SettingsPage
             return;
         }
         string query = SettingsSearch.Text.Trim();
+        string category = SettingsCategories.SelectedItem?.Tag as string ?? "";
+        var shownCategories = new HashSet<string>();
         int matches = 0;
         foreach (var (section, cards) in _searchSections)
         {
+            string sectionCategory = (string)section.Tag;
+            bool showCategory = query.Length > 0 || category.Length == 0 || category == sectionCategory;
             int visible = 0;
             foreach (var card in cards)
             {
-                bool match = card.Text.Contains(query, StringComparison.OrdinalIgnoreCase);
+                bool match = showCategory && card.Text.Contains(query, StringComparison.OrdinalIgnoreCase);
                 card.View.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
                 HighlightText(card.View, match ? query : "");
                 if (match) visible++;
@@ -98,8 +126,14 @@ public sealed partial class SettingsPage
                 }
                 else if (_expandedBeforeSearch.Remove(group, out bool expanded)) group.IsExpanded = expanded;
             }
+            if (visible > 0) shownCategories.Add(sectionCategory);
             matches += visible;
         }
+        bool showHeadings = category.Length == 0 || query.Length > 0;
+        PrivacyHeading.Visibility = showHeadings && shownCategories.Contains("privacy") ? Visibility.Visible : Visibility.Collapsed;
+        BrowserHeading.Visibility = showHeadings && shownCategories.Contains("browser") ? Visibility.Visible : Visibility.Collapsed;
+        ApplicationHeading.Visibility = showHeadings && shownCategories.Contains("app") ? Visibility.Visible : Visibility.Collapsed;
+        SettingsCategories.Visibility = query.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         SettingsMatches.Text = matches > 0 ? $"找到 {matches} 项设置" : "没有匹配的设置，请换一个关键词。";
         UiMotion.SetVisible(SettingsMatches, query.Length > 0, MotionCue.Fade);
     }

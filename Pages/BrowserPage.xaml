@@ -8,7 +8,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <Grid Background="{ThemeResource LayerFillColorDefaultBrush}">
+    <Grid Background="{ThemeResource StealthCanvasBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
@@ -19,6 +19,7 @@
                  AddTabButtonClick="BrowserTabView_AddTabButtonClick"
                  TabCloseRequested="BrowserTabView_TabCloseRequested"
                  SelectionChanged="BrowserTabView_SelectionChanged"
+                 SizeChanged="BrowserTabView_SizeChanged"
                  IsAddTabButtonVisible="True"
                  CanReorderTabs="True"
                  CanDragTabs="True"
@@ -28,6 +29,8 @@
 
             <TabView.Resources>
                 <Thickness x:Key="TabViewItemHeaderIconMargin">0,0,6,0</Thickness>
+                <x:Double x:Key="TabViewItemMinHeight">36</x:Double>
+                <x:Double x:Key="TabViewItemHeaderFontSize">13</x:Double>
                 <x:Double x:Key="TabViewItemAddButtonHeight">32</x:Double>
                 <x:Double x:Key="TabViewItemHeaderCloseButtonHeight">32</x:Double>
                 <x:Double x:Key="TabViewItemScrollButtonHeight">32</x:Double>
@@ -68,15 +71,15 @@
             </TabView.KeyboardAccelerators>
 
             <TabView.TabStripHeader>
-                <Button x:Name="TabSearchButton" Margin="2,0,2,0" Padding="5,0" MinWidth="36" Height="{ThemeResource TabViewItemMinHeight}" VerticalAlignment="Bottom"
+                <Button x:Name="TabSearchButton" Margin="4,0,4,0" Padding="6,0" MinWidth="36" Height="{ThemeResource TabViewItemMinHeight}" VerticalAlignment="Bottom"
                         VerticalContentAlignment="Center" Style="{ThemeResource SubtleButtonStyle}" AutomationProperties.Name="搜索标签页" ToolTipService.ToolTip="搜索标签页 (Ctrl+Shift+A)">
                     <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><FontIcon Glyph="&#xE70D;" FontSize="{StaticResource AuxiliaryIconSize}" VerticalAlignment="Center" /><TextBlock x:Name="TabCountText" Text="1" FontSize="{ThemeResource TabViewItemHeaderFontSize}" VerticalAlignment="Center" /></StackPanel>
                     <Button.Flyout><Flyout x:Name="TabListFlyout" Placement="BottomEdgeAlignedLeft" Opening="TabListFlyout_Opening" Opened="TabListFlyout_Opened" Closed="TabListFlyout_Closed">
                         <Flyout.FlyoutPresenterStyle>
                             <Style TargetType="FlyoutPresenter">
-                                <Setter Property="Padding" Value="14,12" />
-                                <Setter Property="MinWidth" Value="348" />
-                                <Setter Property="MaxWidth" Value="360" />
+                                <Setter Property="Padding" Value="16" />
+                                <Setter Property="MinWidth" Value="0" />
+                                <Setter Property="MaxWidth" Value="384" />
                                 <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
                                 <Setter Property="BorderThickness" Value="1" />
                                 <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
@@ -84,7 +87,7 @@
                                 <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
                             </Style>
                         </Flyout.FlyoutPresenterStyle>
-                        <Grid x:Name="TabSearchContent" MaxHeight="470" RowSpacing="10">
+                        <Grid x:Name="TabSearchContent" MaxHeight="470" RowSpacing="8">
                             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                             <SelectorBar x:Name="TabSearchScope" SelectionChanged="TabSearchScope_SelectionChanged" AutomationProperties.Name="标签页范围" Margin="-6,0,0,0">
                                 <SelectorBarItem x:Name="OpenTabsSection" Text="已打开" IsSelected="True" />
@@ -103,7 +106,7 @@
                                         <Setter Property="CornerRadius" Value="8" />
                                     </Style>
                                 </ListView.ItemContainerStyle>
-                                <ListView.ItemTemplate><DataTemplate x:DataType="models:BrowserTabSearchItem">
+                                <ListView.ItemTemplate><DataTemplate x:DataType="models:BrowserTabSearchItem" x:DefaultBindMode="OneTime">
                                     <Grid ColumnSpacing="10" MinHeight="40">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="32" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                         <Border Width="30" Height="30" CornerRadius="7" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" VerticalAlignment="Center">

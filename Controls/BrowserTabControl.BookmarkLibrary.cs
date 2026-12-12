@@ -61,9 +61,10 @@ public sealed partial class BrowserTabControl
         var library = settings.GetBookmarkLibrary();
         bool changed = !Equals(_barSnapshot, library);
         bool expanded = session.RailExpanded == true;
+        BookmarkRailIndicator.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(ManageBarBookmarks, expanded ? "expanded" : "collapsed");
         if (expanded && _resourcePane != null) CloseResourcePane();
-        BookmarkBar.Width = Math.Min(ActualWidth, Math.Clamp(ActualWidth * 0.26, 264, 300));
+        BookmarkBar.Width = Math.Min(ActualWidth, Math.Clamp(ActualWidth * 0.28, 280, 336));
         if (!_bookmarkBarSynced)
         {
             _bookmarkBarSynced = true;
@@ -166,9 +167,35 @@ public sealed partial class BrowserTabControl
         _railManager?.ShowImportResult(message, saved);
     }
 
+    private async void StartBookmarks_Click(object sender, RoutedEventArgs args)
+    {
+        if (_isDisposed || !IsLoaded || !IsForegroundTab) return;
+        CancelInitialAddressFocus();
+        await OpenBookmarkWorkspaceAsync();
+    }
+
+    private void StartVault_Click(object sender, RoutedEventArgs args)
+    {
+        if (_isDisposed || !IsLoaded || !IsForegroundTab) return;
+        CancelInitialAddressFocus();
+        MainWindow.Current?.ReturnToVault(null);
+    }
+
     private void StartPageScroller_SizeChanged(object sender, SizeChangedEventArgs args)
     {
-        StartContent.MaxWidth = Math.Clamp(args.NewSize.Width - 48, 1, 740);
+        double width = args.NewSize.Width;
+        double gutter = width < 480 ? 16 : 32;
+        double verticalMargin = width < 480 ? 16 : 24;
+        StartContent.Margin = new Thickness(gutter, verticalMargin, gutter, verticalMargin);
+        StartContent.Width = Math.Clamp(width - 2 * gutter, 1, 776);
+        bool stacked = StartContent.Width < 432;
+        StartDestinations.ColumnSpacing = stacked ? 0 : 8;
+        StartDestinations.RowSpacing = stacked ? 8 : 0;
+        StartVaultColumn.Width = StartDownloadsColumn.Width = stacked ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        Grid.SetColumn(StartVaultButton, stacked ? 0 : 1);
+        Grid.SetRow(StartVaultButton, stacked ? 1 : 0);
+        Grid.SetColumn(StartDownloadsButton, stacked ? 0 : 2);
+        Grid.SetRow(StartDownloadsButton, stacked ? 2 : 0);
     }
 
     private void CloseBookmarkPane()

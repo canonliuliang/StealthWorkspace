@@ -39,6 +39,7 @@ public sealed partial class BrowserPage
 
     private void TabListFlyout_Opening(object sender, object args)
     {
+        if (XamlRoot is { } root) TabSearchContent.Width = Math.Clamp(root.Size.Width - 48, 1, 352);
         TabGroupsButton.Visibility = SettingsService.Instance.PersonalBookmarkSession != null ? Visibility.Visible : Visibility.Collapsed;
         TabSearchScope.SelectedItem = OpenTabsSection;
         bool switching = !string.IsNullOrEmpty(_pendingTabQuery);

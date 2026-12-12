@@ -88,6 +88,41 @@ namespace StealthWorkspace
                 NavigateToPage(type, null, name, force: true);
                 await WaitAboutAsync(() => NavFrame.Content is Page p && p.GetType() == type && p.IsLoaded, name);
                 await Capture(name);
+                if (NavFrame.Content is BookmarksPage bookmarks)
+                {
+                    var bar = (Border)bookmarks.FindName("BatchBar");
+                    var rows = (ListView)bookmarks.FindName("ItemsList");
+                    var selectAll = (Button)bookmarks.FindName("SelectAllToggleBtn");
+                    if (rows.Items.Count == 0 || bar.Visibility != Visibility.Collapsed)
+                        throw new InvalidOperationException("Expected populated bookmarks with no batch commands.");
+                    MediaAcceptance.Invoke(selectAll);
+                    await WaitAboutAsync(() => rows.SelectedItems.Count == rows.Items.Count && bar.Visibility == Visibility.Visible, "show batch commands");
+                    await Capture("bookmarks-selected");
+                    MediaAcceptance.Invoke(selectAll);
+                    await WaitAboutAsync(() => rows.SelectedItems.Count == 0 && bar.Visibility == Visibility.Collapsed, "clear selection");
+                    var split = (SplitView)bookmarks.FindName("SplitRoot");
+                    if (split.DisplayMode == SplitViewDisplayMode.Overlay)
+                    {
+                        MediaAcceptance.Invoke((Button)bookmarks.FindName("FolderDrawerButton"));
+                        await WaitAboutAsync(() => split.IsPaneOpen, "open bookmark directory");
+                        await Capture("bookmarks-directory");
+                        ((ListView)bookmarks.FindName("FolderTreeList")).SelectedIndex = 1;
+                        await WaitAboutAsync(() => !split.IsPaneOpen && rows.Items.Count > 0, "navigate to root folder");
+                    }
+                }
+                if (NavFrame.Content is SettingsPage settings)
+                {
+                    var categories = (SelectorBar)settings.FindName("SettingsCategories");
+                    var search = (TextBox)settings.FindName("SettingsSearch");
+                    var about = (Button)settings.FindName("SettingsAboutButton");
+                    categories.SelectedItem = categories.Items[1];
+                    await WaitAboutAsync(() => about.Visibility == Visibility.Collapsed, "filter settings by privacy");
+                    search.Text = "版权";
+                    await WaitAboutAsync(() => about.Visibility == Visibility.Visible, "search across categories");
+                    await Capture("settings-search");
+                    search.Text = string.Empty;
+                    await WaitAboutAsync(() => about.Visibility == Visibility.Collapsed && categories.SelectedItem == categories.Items[1], "restore category after search");
+                }
             }
             string file = Path.Combine(Path.GetDirectoryName(SmokeTest.OutputPath!)!, "synthetic-audit-image.png");
             await MediaAcceptance.CreateImageAsync(file, 480, 320, Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId);

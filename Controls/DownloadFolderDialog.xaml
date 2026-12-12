@@ -11,7 +11,7 @@
         <Grid ColumnSpacing="8">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <ComboBox x:Name="Locations" AutomationProperties.Name="下载位置" HorizontalAlignment="Stretch" SelectionChanged="LocationChanged">
-                <ComboBox.ItemTemplate><DataTemplate x:DataType="controls:DownloadFolderLocation"><TextBlock Text="{x:Bind Name}"/></DataTemplate></ComboBox.ItemTemplate>
+                <ComboBox.ItemTemplate><DataTemplate x:DataType="controls:DownloadFolderLocation" x:DefaultBindMode="OneTime"><TextBlock Text="{x:Bind Name}"/></DataTemplate></ComboBox.ItemTemplate>
             </ComboBox>
             <Button Grid.Column="1" x:Name="RefreshFiles" Content="刷新" Click="Refresh_Click"/>
         </Grid>
@@ -21,7 +21,7 @@
         </StackPanel>
         <ListView x:Name="Files" Grid.Row="2" MaxHeight="240" MinHeight="88" SelectionChanged="FileChanged" AutomationProperties.Name="已下载文件">
             <ListView.ItemTemplate>
-                <DataTemplate x:DataType="controls:DownloadFolderFile">
+                <DataTemplate x:DataType="controls:DownloadFolderFile" x:DefaultBindMode="OneTime">
                     <StackPanel Padding="0,4" Spacing="2">
                         <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis"/>
                         <TextBlock Text="{x:Bind Detail}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>

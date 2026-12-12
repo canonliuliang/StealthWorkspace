@@ -727,10 +727,35 @@ public sealed partial class BrowserPage : Page
         await CloseTabAsync(args.Tab);
     }
 
+    private void BrowserTabView_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Width != e.PreviousSize.Width && sender is TabView { IsLoaded: true, SelectedItem: TabViewItem selected })
+            RevealCompactTabClose(selected);
+    }
+
+    private void RevealCompactTabClose(TabViewItem tab)
+    {
+        if (BrowserTabView.ActualWidth >= 640) return;
+        // The native overflow arrows consume part of the scroll viewport. After the
+        // selected header is realized, keep its close action inside the usable area.
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (!tab.IsLoaded || !ReferenceEquals(BrowserTabView.SelectedItem, tab)) return;
+            if (Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(tab) > 0 &&
+                Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(tab, 0) is FrameworkElement template &&
+                template.FindName("CloseButton") is Button { Visibility: Visibility.Visible } close)
+                close.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+        });
+    }
+
     private void BrowserTabView_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         var item = BrowserTabView.SelectedItem as TabViewItem;
-        if (item != null && BrowserTabView.IsLoaded) BrowserTabHeader.RevealSelection(BrowserTabView, item);
+        if (item != null && BrowserTabView.IsLoaded)
+        {
+            BrowserTabHeader.RevealSelection(BrowserTabView, item);
+            RevealCompactTabClose(item);
+        }
         if (item?.Tag is BookmarkItem pending && CanOpenBrowserWindow)
         {
             item.Tag = null;

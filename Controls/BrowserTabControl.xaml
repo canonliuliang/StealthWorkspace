@@ -8,7 +8,15 @@
     mc:Ignorable="d">
 
     <UserControl.Resources>
-        <DataTemplate x:Key="AddressSuggestionTemplate" xmlns:models="using:StealthWorkspace.Models" x:DataType="models:BrowserAddressSuggestion">
+        <Style x:Key="StartDestinationButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="MinHeight" Value="60" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Padding" Value="12,8" />
+            <Setter Property="CornerRadius" Value="10" />
+        </Style>
+        <DataTemplate x:Key="AddressSuggestionTemplate" xmlns:models="using:StealthWorkspace.Models" x:DataType="models:BrowserAddressSuggestion" x:DefaultBindMode="OneTime">
             <Grid ColumnSpacing="10" Padding="0,5">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="20" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                 <FontIcon Glyph="{x:Bind Glyph}" FontSize="{StaticResource ToolbarIconSize}" VerticalAlignment="Center" />
@@ -27,22 +35,21 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Top Navigation & Omnibox Bar (Ultra-Compact to maximize viewport) -->
         <Border x:Name="TopNavBar"
                 Grid.Row="0"
                 Background="{ThemeResource StealthSurfaceBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="0,0,0,1"
                 Padding="8,4">
-            <StackPanel>
-            <Grid ColumnSpacing="8">
+            <Grid x:Name="BrowserToolbarLayout" ColumnSpacing="8">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                <StackPanel x:Name="BrowserNavigationButtons" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                     <Button x:Name="BackBtn" Click="BackBtn_Click" Style="{ThemeResource SubtleButtonStyle}" AutomationProperties.Name="后退" ToolTipService.ToolTip="后退 (Alt + ←)" Width="32" Height="32" Padding="0" IsEnabled="False">
                         <FontIcon Glyph="&#xE72B;" FontSize="{StaticResource ToolbarIconSize}" />
                     </Button>
@@ -57,10 +64,10 @@
                 <!-- Modern Privacy Omnibox (Address Bar) -->
                 <Border x:Name="AddressBarChrome"
                         Grid.Column="1"
-                        Background="{ThemeResource ControlFillColorDefaultBrush}"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                         BorderThickness="1"
-                        CornerRadius="8"
+                        CornerRadius="12"
                         Padding="4,0"
                         VerticalAlignment="Center">
                     <Grid ColumnSpacing="4">
@@ -392,7 +399,7 @@
                         <AutoSuggestBox x:Name="UrlTextBox" Loaded="AddressBar_Loaded"
                                  Grid.Column="1"
                                  PlaceholderText="搜索或输入网址"
-                                 ToolTipService.ToolTip="输入网址或搜索词，输入 @标签 或 @tabs 查找此窗口的标签"
+                                 ToolTipService.ToolTip="输入网址或搜索词 (Ctrl+L)，输入 @标签 或 @tabs 查找此窗口的标签"
                                  AutomationProperties.Name="地址栏"
                                  KeyDown="UrlTextBox_KeyDown"
                                  GotFocus="UrlTextBox_GotFocus"
@@ -485,10 +492,13 @@
                                 <FontIcon Glyph="&#xE751;" FontSize="{StaticResource AuxiliaryIconSize}"/>
                             </Button>
                         </StackPanel>
+                        <Border x:Name="AddressFocusOutline" Grid.ColumnSpan="3" Margin="-4,0"
+                                BorderBrush="{ThemeResource StealthBrandBrush}" BorderThickness="2" CornerRadius="11"
+                                IsHitTestVisible="False" Visibility="Collapsed" />
                     </Grid>
                 </Border>
 
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2">
+                <StackPanel x:Name="BrowserToolbarActions" Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                     <Button x:Name="PopupBlockedBtn" Visibility="Collapsed" Click="PopupBlockedBtn_Click"
                             Style="{ThemeResource SubtleButtonStyle}" AutomationProperties.Name="被拦截的弹窗"
                             Width="32" Height="32" Padding="0" ToolTipService.ToolTip="查看被拦截的弹窗">
@@ -496,7 +506,11 @@
                     </Button>
                     <Button x:Name="ManageBarBookmarks" AutomationProperties.AutomationId="ManageBarBookmarks" Width="32" Height="32" Padding="0" Click="ManageBookmarks_Click"
                             Style="{ThemeResource SubtleButtonStyle}" AutomationProperties.Name="收藏夹" ToolTipService.ToolTip="收藏夹">
-                        <FontIcon Glyph="&#xE728;" FontSize="{StaticResource ToolbarIconSize}" />
+                        <Grid Height="28">
+                            <FontIcon Glyph="&#xE728;" FontSize="{StaticResource ToolbarIconSize}" />
+                            <Border x:Name="BookmarkRailIndicator" Height="2" Width="12" CornerRadius="1" VerticalAlignment="Bottom"
+                                    Background="{ThemeResource StealthBrandBrush}" Visibility="Collapsed" IsHitTestVisible="False" />
+                        </Grid>
                     </Button>
                 <Button x:Name="ResourceButton" Click="PickResources_Click" Visibility="Collapsed" Style="{ThemeResource SubtleButtonStyle}" AutomationProperties.Name="选择网页资源" ToolTipService.ToolTip="打开或收起网页收藏侧栏" Width="32" Height="32" Padding="0">
                     <Grid Height="28">
@@ -576,8 +590,6 @@
                 </Button>
                 </StackPanel>
             </Grid>
-
-            </StackPanel>
         </Border>
 
         <!-- Floating In-Page Find Bar (Ctrl + F - Item 12) -->
@@ -642,7 +654,7 @@
                     Background="{ThemeResource StealthSurfaceBrush}" />
             <Grid Canvas.ZIndex="4" HorizontalAlignment="Right" Visibility="{Binding Visibility, ElementName=TopNavBar}">
                 <Grid x:Name="BookmarkBar" Visibility="Collapsed" HorizontalAlignment="Right"
-                      BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="1,0,0,0"
+                      BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1,0,0,0"
                       Background="{ThemeResource StealthSurfaceBrush}">
                     <Grid x:Name="BookmarkManagerHost" />
                 </Grid>
@@ -667,21 +679,71 @@
                               HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                               HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
                     <Grid>
-                        <StackPanel x:Name="StartContent" Margin="24" Spacing="16" VerticalAlignment="Center" HorizontalAlignment="Center">
-                            <StackPanel x:Name="StartHeroPanel" Spacing="16" HorizontalAlignment="Center">
-                                <ContentControl Template="{StaticResource WorkspaceBrandTemplate}" Width="48" Height="48" IsTabStop="False" AutomationProperties.AccessibilityView="Raw" />
-                                <TextBlock Text="新标签页" Style="{StaticResource StealthPageTitleStyle}" HorizontalAlignment="Center" />
-                                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
-                                    <Button x:Name="SearchHomeBtn" Click="HomeBtn_Click" AutomationProperties.Name="打开搜索引擎首页">
-                                        <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE774;" FontSize="{StaticResource ToolbarIconSize}" /><TextBlock Text="搜索引擎首页" /></StackPanel>
-                                    </Button>
-                                    <Button Click="OpenDownloadsFolder_Click" AutomationProperties.Name="打开下载文件夹">
-                                        <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE8B7;" FontSize="{StaticResource ToolbarIconSize}" /><TextBlock Text="下载文件夹" /></StackPanel>
+                        <StackPanel x:Name="StartContent" Margin="24" Spacing="24" VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <Grid x:Name="StartHeroPanel" MinHeight="164" CornerRadius="16" Background="{ThemeResource StealthSurfaceBrush}">
+                                <Border CornerRadius="16" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0.9" EndPoint="1,0.1" Opacity="0.18">
+                                            <GradientStop Offset="0" Color="Transparent" />
+                                            <GradientStop Offset="0.5" Color="{ThemeResource SystemAccentColorLight1}" />
+                                            <GradientStop Offset="1" Color="Transparent" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>
+                                <StackPanel Margin="16,24" Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center">
+                                        <ContentControl Template="{StaticResource WorkspaceBrandTemplate}" Width="48" Height="48" IsTabStop="False" AutomationProperties.AccessibilityView="Raw" />
+                                        <TextBlock Text="Stealth" Style="{StaticResource StealthPageTitleStyle}" FontSize="36" FontFamily="Segoe UI Variable Display"
+                                                   VerticalAlignment="Center" AutomationProperties.Name="Stealth 浏览器，新标签页" />
+                                    </StackPanel>
+                                    <Button x:Name="SearchHomeBtn" Click="HomeBtn_Click" Style="{ThemeResource SubtleButtonStyle}" HorizontalAlignment="Center"
+                                            Padding="8,4" AutomationProperties.Name="打开搜索引擎首页" ToolTipService.ToolTip="打开当前搜索引擎的首页">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <TextBlock Text="搜索引擎首页" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <FontIcon Glyph="&#xE72A;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </StackPanel>
                                     </Button>
                                 </StackPanel>
-                            </StackPanel>
-                            <local:WebsiteGroupShelf xmlns:local="using:StealthWorkspace.Controls" x:Name="StartSiteGroups" x:Load="False"/>
-                            <TextBlock x:Name="StartMessage" Visibility="Collapsed" HorizontalAlignment="Center" Style="{StaticResource StealthCaptionStyle}" AutomationProperties.LiveSetting="Polite" />
+                            </Grid>
+                            <Grid x:Name="StartDestinations" ColumnSpacing="8" RowSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" /><ColumnDefinition x:Name="StartVaultColumn" Width="*" />
+                                    <ColumnDefinition x:Name="StartDownloadsColumn" Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                <Button x:Name="StartBookmarksButton" Grid.Column="0" Click="StartBookmarks_Click" Style="{StaticResource StartDestinationButtonStyle}"
+                                        AutomationProperties.Name="打开收藏夹" ToolTipService.ToolTip="打开收藏夹">
+                                    <Grid ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                        <Border Width="32" Height="32" CornerRadius="8" Background="{ThemeResource StealthBrandSubtleBrush}">
+                                            <FontIcon Glyph="&#xE728;" FontSize="16" Foreground="{ThemeResource StealthBrandBrush}" />
+                                        </Border>
+                                        <TextBlock Grid.Column="1" Text="收藏夹" TextWrapping="Wrap" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </Grid>
+                                </Button>
+                                <Button x:Name="StartVaultButton" Grid.Column="1" Click="StartVault_Click" Style="{StaticResource StartDestinationButtonStyle}"
+                                        AutomationProperties.Name="打开媒体库" ToolTipService.ToolTip="打开媒体库">
+                                    <Grid ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                        <Border Width="32" Height="32" CornerRadius="8" Background="{ThemeResource StealthBrandSubtleBrush}">
+                                            <FontIcon Glyph="&#xEB9F;" FontSize="16" Foreground="{ThemeResource StealthBrandBrush}" />
+                                        </Border>
+                                        <TextBlock Grid.Column="1" Text="媒体库" TextWrapping="Wrap" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </Grid>
+                                </Button>
+                                <Button x:Name="StartDownloadsButton" Grid.Column="2" Click="OpenDownloadsFolder_Click" Style="{StaticResource StartDestinationButtonStyle}"
+                                        AutomationProperties.Name="打开下载文件夹" ToolTipService.ToolTip="打开下载文件夹">
+                                    <Grid ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                        <Border Width="32" Height="32" CornerRadius="8" Background="{ThemeResource StealthBrandSubtleBrush}">
+                                            <FontIcon Glyph="&#xE896;" FontSize="16" Foreground="{ThemeResource StealthBrandBrush}" />
+                                        </Border>
+                                        <TextBlock Grid.Column="1" Text="下载文件夹" TextWrapping="Wrap" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </Grid>
+                                </Button>
+                            </Grid>
+                            <local:WebsiteGroupShelf xmlns:local="using:StealthWorkspace.Controls" x:Name="StartSiteGroups" x:Load="False" />
+                            <TextBlock x:Name="StartMessage" Visibility="Collapsed" TextAlignment="Center" Style="{StaticResource StealthCaptionStyle}" AutomationProperties.LiveSetting="Polite" />
                         </StackPanel>
                     </Grid>
                 </ScrollViewer>

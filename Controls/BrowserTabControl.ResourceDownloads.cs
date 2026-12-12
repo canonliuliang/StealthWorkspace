@@ -120,6 +120,13 @@ public sealed partial class BrowserTabControl
 
     private void BrowserBody_SizeChanged(object sender, SizeChangedEventArgs args)
     {
+        // Keep the address field usable when the native command buttons would consume most of its row.
+        bool narrow = args.NewSize.Width < 584;
+        BrowserToolbarLayout.RowSpacing = narrow ? 4 : 0;
+        Grid.SetRow(BrowserNavigationButtons, narrow ? 1 : 0);
+        Grid.SetRow(BrowserToolbarActions, narrow ? 1 : 0);
+        Grid.SetColumn(AddressBarChrome, narrow ? 0 : 1);
+        Grid.SetColumnSpan(AddressBarChrome, narrow ? 3 : 1);
         FindBar.Width = Math.Clamp(args.NewSize.Width - FindBar.Margin.Left - FindBar.Margin.Right, 0, 446);
         UpdateResourcePaneSize();
     }

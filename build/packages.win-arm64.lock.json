@@ -20,6 +20,12 @@
         "resolved": "1.7.261102100",
         "contentHash": "2iMu69T4eSxcwmI6zMPDt7nAVL2dL+G3XXRIz0cYnwej3qmP8pg/CLyxrvD7T8YSxyQrTJnO8zgafzHXDCijSA=="
       },
+      "Microsoft.Windows.SDK.BuildTools.WinUIAnalyzer": {
+        "type": "Direct",
+        "requested": "[0.8.0, )",
+        "resolved": "0.8.0",
+        "contentHash": "ePYjb+LEDNWawIAIff2sMKD6PMu3JRGgqHouREDgwICNZaf5vM8Azjj/BaDnihdYiv40tMHeqPyad7tMyJg2jg=="
+      },
       "Microsoft.WindowsAppSDK": {
         "type": "Direct",
         "requested": "[2.6.5, )",
