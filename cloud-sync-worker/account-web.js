@@ -2,17 +2,15 @@ import { mark, markup } from "./account-layout.js";
 import { styles } from "./account-styles.js";
 import { client } from "./account-client.js";
 import { checkPage, mailPolicy } from "./account-verification.js";
-import { adminOperation, adminOrigin, canManage, mask } from "./admin-api.js";
+import { mask } from "./admin-api.js";
 import { storageFor } from "./storage-quota.js";
-import { adminMarkup, adminStyles } from "./admin-layout.js";
-import { adminClient } from "./admin-client.js";
 
 const cookieName = "__Host-stealth-account";
 export const WEB_LIFETIME = 12 * 60 * 60;
 const cookie = (value, seconds) =>
   cookieName + "=" + value + "; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=" + seconds;
 const expire = () => ({ "set-cookie": cookie("", 0) });
-const webPolicy = {
+export const webPolicy = {
   "cache-control": "private, no-store",
   "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'",
   "cross-origin-opener-policy": "same-origin",
@@ -41,19 +39,7 @@ export async function accountPage(request, path, env, sha256Hex) {
     return new Response(null, { status:302, headers:{...webPolicy, location:"/", vary:"Accept, Sec-Fetch-Dest"} });
   }
   let body, type;
-  if (["/admin","/admin/","/account/admin.js","/account/admin.css"].includes(path)) {
-    const url=new URL(request.url);
-    if (!adminOrigin(url)) return new Response(null,{status:404,headers:webPolicy});
-    if (path==="/account/admin.js") [body,type]=[adminClient,"text/javascript"];
-    else if (path==="/account/admin.css") [body,type]=[adminStyles,"text/css"];
-    else {
-      const current=await webSession(request,env.SYNC_DB,sha256Hex);
-      if (!canManage(url,current))
-        return new Response(null,{status:302,headers:{...webPolicy,location:current?"/":"/?admin"}});
-      [body,type]=[adminMarkup,"text/html"];
-    }
-  }
-  else if (path === "/" || path === "/account" || path === "/account/") [body, type] = [markup, "text/html"];
+  if (path === "/" || path === "/account" || path === "/account/") [body, type] = [markup, "text/html"];
   else if (path === "/account/app.css") [body, type] = [styles, "text/css"];
   else if (path === "/account/app.js") [body, type] = [client, "text/javascript"];
   else if (path === "/account/brand.svg" || path === "/favicon.ico") [body,type] = [mark, "image/svg+xml"];
@@ -100,8 +86,7 @@ async function webSession(request, db, sha256Hex) {
   const now = epoch();
   const row = await db.prepare(
     "SELECT s.id AS sessionId, s.user_id AS userId, s.device_name AS deviceName, s.last_seen_at AS seen, s.expires_at AS expiry, " +
-    "s.created_at AS created, u.email, u.revision, u.updated_at AS updated, a.bound, a.snapshot," +
-    "EXISTS(SELECT 1 FROM service_admins m WHERE m.user_id=s.user_id AND a.verified_at>0) AS admin " +
+    "s.created_at AS created, u.email, u.revision, u.updated_at AS updated, a.bound, a.snapshot " +
     "FROM sessions s JOIN users u ON s.user_id=u.id JOIN accounts a ON a.user_id=u.id " +
     "JOIN account_sessions c ON s.id=c.id AND c.vault_access=0 " +
     "WHERE s.id=? AND s.token_hash=? AND s.expires_at>? AND s.app_version='Web'"
@@ -133,7 +118,7 @@ async function snapshotSize(db,session) {
   return Number(result.bytes);
 }
 
-async function overview(env,session,listActiveDevices,service,url) {
+async function overview(env,session,listActiveDevices,service) {
   const db=env.SYNC_DB;
   const [bytes,devices,history,quota]=await Promise.all([
     snapshotSize(db,session),
@@ -145,7 +130,7 @@ async function overview(env,session,listActiveDevices,service,url) {
   if (!devices.some(d=>d.isCurrent)) return stale();
   return answer({
     signedIn:true, service, email:mask(session.email), expiresIn:Math.max(0,session.expiry-epoch()),
-    quota,...(canManage(url,session) ? {admin:true} : {}),
+    quota,
     sync:{
       linked:!!session.bound, revision:Number(session.revision), bytes,
       updated:session.bound && session.revision>0 ? new Date(session.updated*1000).toISOString() : null
@@ -167,7 +152,7 @@ export async function accountAPI(request, env, url, api) {
       (url.protocol!=="https:" && !["localhost","127.0.0.1","[::1]"].includes(url.hostname)))
     return failure(403,"origin","请从 Stealth 账号页操作。");
   if (get ? path!=="overview" : request.method!=="POST" ||
-      !["code","verify","logout","rename","revoke","revoke-others","admin/list","admin/quota"].includes(path))
+      !["code","verify","logout","rename","revoke","revoke-others"].includes(path))
     return failure(404,"not_found","操作不存在。");
   if (!get && request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase()!=="application/json")
     return failure(415,"type","请求格式无效。");
@@ -183,7 +168,7 @@ export async function accountAPI(request, env, url, api) {
   if (get) {
     if (current===false) return stale();
     if (!current) return answer({signedIn:false,service});
-    return overview(env,current,api.listActiveDevices,service,url);
+    return overview(env,current,api.listActiveDevices,service);
   }
   if (path==="code" || path==="verify") {
     if (current) return changed();
@@ -192,10 +177,6 @@ export async function accountAPI(request, env, url, api) {
   if (!current) return stale();
   // An older tab must never perform a mutation on a newly signed-in account.
   if (request.headers.get("x-stealth-session")!==current.sessionId) return changed();
-  if (path.startsWith("admin/")) {
-    if (!canManage(url,current)) return failure(403,"denied","没有管理权限。");
-    return adminOperation(path,db,current,await api.readJson(request,2048),{answer,failure});
-  }
   const body=await api.readJson(request,1024);
   const sid=current.sessionId, uid=current.userId;
   if (path==="logout") {

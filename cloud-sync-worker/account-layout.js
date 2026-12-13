@@ -172,7 +172,6 @@ ${sprite}
     <div class="profile">
       <div class="avatar" aria-hidden="true">${icon("person")}</div>
       <div class="identity"><h1 id="identity" tabindex="-1">账号中心</h1><p id="mail"></p></div>
-      <a id="manage" href="/admin" hidden>${icon("shield")}管理后台</a>
       <button type="button" id="logout" class="quiet">${icon("logOut")}退出登录</button>
     </div>
     <div class="overview">

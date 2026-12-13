@@ -113,8 +113,7 @@ CREATE INDEX IF NOT EXISTS code_expiry ON email_challenges(expires);
 CREATE INDEX IF NOT EXISTS limiter_expiry ON send_limits(window);
 
 -- RC4.3.0. Additive and repeatable, including on a populated V2 database.
--- Assign a verified account by immutable id out of band. No signup or HTTP
--- request can claim, delegate or change this role.
+-- Compatibility only. Leave empty. The isolated portal uses admin_owners.
 CREATE TABLE IF NOT EXISTS service_admins (
     user_id TEXT PRIMARY KEY NOT NULL REFERENCES accounts(user_id) ON DELETE CASCADE
 );
@@ -160,3 +159,34 @@ SELECT u.id AS user_id, COALESCE(o.limit_bytes,p.default_bytes) AS limit_bytes,
                  WHERE r.user_id=u.id AND r.expires_at>unixepoch()),0) AS reserved_bytes
 FROM users u JOIN storage_policy p ON p.id=1
 LEFT JOIN storage_overrides o ON o.user_id=u.id;
+
+-- RC4.3.1. Keep service_admins empty, including during rollback. Management
+-- credentials, challenges and sessions are isolated from all account logins.
+CREATE TABLE IF NOT EXISTS admin_owners (
+    slot INTEGER PRIMARY KEY CHECK(slot=1),
+    user_id TEXT NOT NULL UNIQUE REFERENCES accounts(user_id) ON DELETE CASCADE,
+    salt TEXT NOT NULL CHECK(length(salt)=32),
+    verify_key TEXT NOT NULL CHECK(length(verify_key)=64)
+);
+CREATE TABLE IF NOT EXISTS admin_nonces (
+    digest TEXT PRIMARY KEY NOT NULL,
+    user_id TEXT NOT NULL REFERENCES admin_owners(user_id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_sessions (
+    id TEXT PRIMARY KEY NOT NULL,
+    user_id TEXT NOT NULL REFERENCES admin_owners(user_id) ON DELETE CASCADE,
+    key_id TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS admin_nonce_expiry ON admin_nonces(expires_at);
+CREATE INDEX IF NOT EXISTS admin_session_expiry ON admin_sessions(expires_at);
+CREATE TABLE IF NOT EXISTS admin_trials (
+    digest TEXT PRIMARY KEY NOT NULL,
+    user_id TEXT NOT NULL REFERENCES admin_owners(user_id) ON DELETE CASCADE,
+    ip_hash TEXT NOT NULL,
+    attempted_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS admin_trial_age ON admin_trials(attempted_at);

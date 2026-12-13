@@ -1,5 +1,6 @@
 // Served only as same-origin JavaScript. Keep directory data in this document
 // for the authenticated session. Search terms never enter the URL.
+import { verificationFrame } from "./account-verification.js";
 export const adminClient=String.raw`"use strict";
 (() => {
   const $=id=>document.getElementById(id);
@@ -29,7 +30,7 @@ export const adminClient=String.raw`"use strict";
   const dialog=$("dialog"),content=$("content"),actions=$("actions"),input=$("query");
   let session,data,busy=false,editUntil=0,expiry,notice,channel,pendingCheck=false,ended=false;
   let params={query:"",page:0,filter:"all"};
-  try { channel=new BroadcastChannel("stealth-account"); } catch { /* Recheck on return. */ }
+  try { channel=new BroadcastChannel("stealth-management"); } catch { /* Recheck on return. */ }
   function message(target,value="") {
     target.textContent=value;
     target.hidden=!value;
@@ -60,7 +61,9 @@ export const adminClient=String.raw`"use strict";
   $("close").onclick=()=>{if(!busy) close();};
   dialog.oncancel=e=>{e.preventDefault();if(!busy) close();};
   function clearPage() {
-    ended=true; clearTimeout(expiry); close();
+    ended=true; clearTimeout(expiry); clearTimeout(stepTimeout); close();
+    pass=first.value=second.value="";
+    $("console").hidden=true;
     $("dashboard").hidden=true;
     $("users").replaceChildren();
     input.value="";
@@ -68,21 +71,20 @@ export const adminClient=String.raw`"use strict";
     for(const id of ["defaultBytes","total","verified","used","allCount","customCount","fullCount","range","owner","toast"]) message($(id));
     data=session=null;
   }
-  function leave(to="/") {
+  function leave() {
     clearPage();
-    location.replace(to);
+    location.replace("/");
   }
-  async function request(path,payload) {
-    const headers={"x-stealth-web":"1"};
-    if (payload) headers["content-type"]="application/json";
+  async function request(path,payload={}) {
+    const headers={"x-stealth-admin":"1","content-type":"application/json"};
     if (session) headers["x-stealth-session"]=session;
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),18000);
     let r,value;
     try {
-      r=await fetch("/account/api/"+path,{
-        method:payload?"POST":"GET",redirect:"error",credentials:"same-origin",cache:"no-store",headers,
-        body:payload ? JSON.stringify(payload) : undefined,signal:controller.signal
+      r=await fetch("/"+path,{
+        method:"POST",redirect:"error",credentials:"same-origin",cache:"no-store",headers,
+        body:JSON.stringify(payload),signal:controller.signal
       });
       value=await r.json();
     } catch { throw new Error("连接中断，请刷新页面核对最新数据。"); }
@@ -94,6 +96,100 @@ export const adminClient=String.raw`"use strict";
     }
     return value;
   }
+  const first=$("passOne"),second=$("passTwo"),proceed=$("proceed"),previous=$("previous");
+  const el=$;
+${verificationFrame}
+  // Regular logins use a non-extractable key. Only a public key leaves the
+  // browser during enrollment. Passwords and seeds never enter requests.
+  async function adminProof(pass,pin,salt,challenge,change=null) {
+    if (!/^[0-9a-f]{32}$/.test(salt) || !/^[0-9a-f]{64}$/.test(challenge)) throw new Error("验证请求已失效。");
+    const enc=new TextEncoder();
+    const input=enc.encode("Stealth Admin v1\0"+pass+"\0"+pin);
+    const pkcs8=new Uint8Array(48);
+    let seed;
+    try {
+      const material=await crypto.subtle.importKey("raw",input,"PBKDF2",false,["deriveBits"]);
+      input.fill(0);
+      const saltBytes=Uint8Array.from(salt.match(/../g),x=>parseInt(x,16));
+      seed=new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",iterations:600000,salt:saltBytes},material,256));
+      // RFC 8410, PKCS #8 OneAsymmetricKey with an Ed25519 seed.
+      pkcs8.set([0x30,0x2e,0x02,0x01,0,0x30,0x05,0x06,0x03,0x2b,0x65,0x70,0x04,0x22,0x04,0x20]);
+      pkcs8.set(seed,16);
+      const key=await crypto.subtle.importKey("pkcs8",pkcs8,"Ed25519",!!change?.create,["sign"]);
+      const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+      let newKey=change?.newKey;
+      if (change?.create) {
+        const jwk=await crypto.subtle.exportKey("jwk",key);
+        delete jwk.d;
+        newKey=hex(Uint8Array.from(atob(jwk.x.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0)));
+      }
+      const site="https://admin.stealthworkspace.win";
+      const message=enc.encode(change
+        ? ["Stealth Admin change v1",site,challenge,change.session,change.newSalt,newKey].join("\n")
+        : "Stealth Admin v1\n"+site+"\n"+challenge);
+      const signature=hex(new Uint8Array(await crypto.subtle.sign("Ed25519",key,message)));
+      return change?.create?{newKey,newSignature:signature}:signature;
+    } catch {
+      throw new Error("此浏览器不支持安全登录，请使用新版 Edge、Chrome 或 Safari。");
+    } finally { input.fill(0); pkcs8.fill(0); seed?.fill(0); }
+  }
+  let pass="",loginBusy=false,stepTimeout;
+  function step(next) {
+    first.value=second.value="";
+    clearTimeout(stepTimeout);
+    if (!next) pass="";
+    $("firstStep").hidden=next;
+    $("secondStep").hidden=previous.hidden=!next;
+    $("gate").classList.toggle("next",next);
+    $("proceedText").textContent=next?"进入管理后台":"下一步";
+    message($("loginError"));
+    if (next) stepTimeout=setTimeout(()=>step(false),120000);
+    (next?second:first).focus({preventScroll:true});
+  }
+  previous.onclick=()=>{ if (!loginBusy) step(false); };
+  second.oninput=()=>{second.value=second.value.replace(/\D/g,"").slice(0,6);};
+  $("loginForm").onsubmit=async event=>{
+    event.preventDefault();
+    if (loginBusy || ended || session) return;
+    if ($("secondStep").hidden) {
+      if (!first.value || first.value.includes("\0")) { message($("loginError"),"请输入第一道密码。");first.focus();return; }
+      pass=first.value;
+      step(true);
+      return;
+    }
+    if (!/^\d{6}$/.test(second.value)) { message($("loginError"),"请输入 6 位数字密码。"); second.focus();return; }
+    let pin=second.value;
+    second.value="";
+    clearTimeout(stepTimeout);
+    loginBusy=previous.disabled=proceed.disabled=second.disabled=true;
+    proceed.setAttribute("aria-busy","true");
+    $("proceedText").textContent="正在验证…";
+    message($("loginError"));
+    try {
+      const verification=await verifyHuman();
+      if (ended) return;
+      const {challenge,salt}=await request("auth/begin",{verification});
+      const signature=await adminProof(pass,pin,salt,challenge);
+      pin=pass="";
+      if (ended) return;
+      const auth=await request("auth/verify",{challenge,signature});
+      session=auth.session;
+      expiry=setTimeout(leave,auth.expiresIn*1000);
+      $("gate").hidden=true;
+      $("console").hidden=false;
+      $("consoleTitle").focus({preventScroll:true});
+      channel?.postMessage("changed");
+      refresh();
+    } catch (error) {
+      if (ended) return;
+      step(false);
+      if (error.name!=="AbortError") message($("loginError"),error.message);
+    } finally {
+      pin=pass="";
+      previous.disabled=proceed.disabled=second.disabled=loginBusy=false;
+      proceed.removeAttribute("aria-busy");
+    }
+  };
   async function run(task,trigger) {
     if (busy || ended) return;
     busy=true;
@@ -182,14 +278,12 @@ export const adminClient=String.raw`"use strict";
     render();
   }
   function refresh() {
+    if (!session || ended) return;
     if (busy) { pendingCheck=true; return; }
     run(async()=>{
-      const overview=await request("overview");
-      const active=overview.devices?.find(d=>d.current)?.id;
-      if (!overview.admin || !active || (session && session!==active)) { leave(); return; }
-      session=active;
+      const overview=await request("auth/overview");
       clearTimeout(expiry);
-      expiry=setTimeout(()=>leave("/?admin"),Math.max(0,overview.expiresIn)*1000);
+      expiry=setTimeout(leave,Math.max(0,overview.expiresIn)*1000);
       $("owner").textContent=overview.email+" · 管理员";
       await load(params);
     },$("refresh"));
@@ -210,15 +304,93 @@ export const adminClient=String.raw`"use strict";
   $("prev").onclick=()=>run(()=>load({...params,page:params.page-1}));
   $("next").onclick=()=>run(()=>load({...params,page:params.page+1}));
   function promptLogout(reauth) {
-    open(reauth?"重新验证邮箱":"退出当前账号？");
-    paragraph(reauth?"修改额度需要最近 15 分钟内的登录。继续会退出当前浏览器，重新登录后回到管理后台。":"只退出当前浏览器，其他设备保持登录。");
+    open(reauth?"重新验证":"退出管理后台？");
+    paragraph(reauth?"管理登录已过期，请重新输入两道密码。":"将锁定本浏览器的管理后台，个人账号继续保持登录。");
     action(reauth?"重新登录":"退出登录",b=>run(async()=>{
-      await request("logout",{});
+      await request("auth/logout",{});
       channel?.postMessage("changed");
-      leave(reauth?"/?admin":"/");
+      leave();
     },b));
     action("取消",close,"secondary");
   }
+  function secretField(label,digits=false,placeholder="") {
+    const row=node("label",label,"secret-row"),box=node("span",undefined,"field"),field=node("input");
+    field.type="password";
+    field.autocomplete="off";
+    field.maxLength=digits?6:160;
+    field.placeholder=placeholder;
+    field.spellcheck=false;
+    if (digits) {
+      field.inputMode="numeric";
+      field.oninput=()=>{field.value=field.value.replace(/\D/g,"").slice(0,6);};
+    }
+    row.append(box);box.append(field);content.append(row);
+    return field;
+  }
+  $("changeKey").onclick=()=>{
+    open("更改管理密码");
+    paragraph("先输入当前的两道管理密码。个人账号和保险箱不受影响。","sub");
+    const old=secretField("当前第一道密码"),oldPin=secretField("当前第二道密码",true,"6 位数字");
+    old.focus();
+    action("下一步",()=>{
+      if (!old.value || old.value.includes("\0") || !/^\d{6}$/.test(oldPin.value)) {
+        message($("dialogMessage"),"请完整输入当前的两道密码。");return;
+      }
+      let current=old.value,pin=oldPin.value;
+      old.value=oldPin.value="";
+      open("设置新管理密码");
+      paragraph("保存后，所有设备上的管理后台都会退出。","sub");
+      const next=secretField("新的第一道密码",false,"至少 12 个字符");
+      const confirm=secretField("再次输入第一道新密码");
+      const nextPin=secretField("新的第二道密码",true,"6 位数字");
+      const confirmPin=secretField("再次输入第二道新密码",true);
+      next.focus();
+      action("保存并退出",b=>{
+        let replacement=next.value,secondValue=nextPin.value;
+        const error=msg=>message($("dialogMessage"),msg);
+        if (replacement.length<12 || replacement.includes("\0") || !/^\d{6}$/.test(secondValue)) {
+          error("第一道密码至少 12 个字符，第二道需要 6 位数字。");return;
+        }
+        if (replacement!==confirm.value || secondValue!==confirmPin.value) {
+          error("两次输入的新密码不一致。");return;
+        }
+        if (replacement===current && secondValue===pin) { error("新密码与当前密码相同。");return; }
+        run(async()=>{
+          const panel=$("checkPanel");
+          const home=panel.parentElement;
+          for (const field of [next,confirm,nextPin,confirmPin]) field.value="";
+          content.replaceChildren(panel);
+          b.textContent="正在验证…";
+          message($("dialogMessage"));
+          let success=false,reason="";
+          try {
+            const verification=await verifyHuman();
+            if (ended) return;
+            const {salt,challenge}=await request("auth/begin",{verification});
+            const newSalt=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
+            const result=await adminProof(replacement,secondValue,newSalt,challenge,{session,newSalt,create:true});
+            const signature=await adminProof(current,pin,salt,challenge,{session,newSalt,newKey:result.newKey});
+            if (ended) return;
+            await request("auth/change",{challenge,newSalt,signature,...result});
+            success=true;
+          } catch (e) {
+            reason=e.message;
+          } finally {
+            current=pin=replacement=secondValue="";
+            home.insertBefore(panel,proceed);
+          }
+          if (ended) return;
+          if (!success) {
+            close();
+            toast(reason || "密码未更改。");
+            return;
+          }
+          channel?.postMessage("changed");
+          leave();
+        },b);
+      });
+    });
+  };
   $("logout").onclick=()=>promptLogout(false);
   $("explain").onclick=()=>{
     open("云空间用量");
@@ -324,6 +496,6 @@ export const adminClient=String.raw`"use strict";
   window.addEventListener("pageshow",e=>{ if (e.persisted) location.reload(); });
   document.addEventListener("visibilitychange",()=>{ if (document.visibilityState==="visible") refresh(); });
   if (channel) channel.onmessage=refresh;
-  refresh();
+  first.value=second.value="";
 })();
 `;

@@ -1,5 +1,6 @@
 // No credentials or account data are persisted by the page. The Worker sets a
 // short-lived HttpOnly cookie. All names from the service are plain text.
+import { verificationFrame } from "./account-verification.js";
 export const client = String.raw`"use strict";
 (() => {
   const el = id => document.getElementById(id);
@@ -148,46 +149,7 @@ export const client = String.raw`"use strict";
     online();
     if (next) { countdown(); resendTimer = setInterval(countdown,1000); }
   }
-  // The provider runs in a temporary frame. The form, email and code never enter
-  // its URL or message payload. Only accept a reply from this particular frame.
-  function verifyHuman() {
-    return new Promise((resolve,reject) => {
-      const panel = el("checkPanel"), host = el("checkFrame"), cancel = el("cancelCheck");
-      const frame = document.createElement("iframe");
-      frame.title = "安全验证";
-      frame.referrerPolicy = "no-referrer";
-      frame.src = "/account/check/web";
-      const error = () => new Error("安全验证未完成，请检查网络后重试。");
-      const end = (result,reason) => {
-        clearTimeout(timeout);
-        window.removeEventListener("message",receive);
-        window.removeEventListener("pagehide",stop);
-        cancel.onclick = null;
-        frame.onerror = null;
-        frame.remove();
-        panel.hidden = true;
-        if (reason) reject(reason);
-        else resolve(result);
-      };
-      const stop = () => end(null,new DOMException("取消","AbortError"));
-      const receive = event => {
-        if (event.origin !== location.origin || event.source !== frame.contentWindow) return;
-        const token = event.data?.stealthCheck;
-        if (typeof token !== "string") return;
-        if (!token || token.length > 2048) end(null,error());
-        else end(token);
-      };
-      const timeout = setTimeout(() => end(null,error()),120000);
-      window.addEventListener("message",receive);
-      window.addEventListener("pagehide",stop);
-      cancel.onclick = stop;
-      frame.onerror = () => end(null,error());
-      panel.hidden = false;
-      frame.classList.toggle("compact",host.clientWidth < 322);
-      host.replaceChildren(frame);
-      panel.scrollIntoView({block:"nearest"});
-    });
-  }
+${verificationFrame}
   function send(button) {
     const value = email.value.trim();
     if (!email.validity.valid || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
@@ -301,12 +263,6 @@ export const client = String.raw`"use strict";
     el("welcome").hidden = true;
     el("account").hidden = false;
     el("mail").textContent = data.email;
-    el("manage").hidden = !data.admin;
-    if (location.search==="?admin") {
-      if (data.admin) { location.replace("/admin"); return; }
-      history.replaceState(null,"","/");
-      toast("此账号没有管理权限。");
-    }
     el("capacity").hidden = !data.quota;
     if (data.quota) {
       const {usedBytes,limitBytes}=data.quota;
@@ -339,7 +295,7 @@ export const client = String.raw`"use strict";
     dialog.close();
     clearDialog();
     el("account").hidden = true;
-    el("manage").hidden = el("capacity").hidden = true;
+    el("capacity").hidden = true;
     el("spaceValue").textContent = "";
     el("spaceBar").value = 0;
     el("spaceBar").max = 1;

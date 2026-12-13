@@ -16,7 +16,7 @@ public sealed class CloudSyncConfig : IJsonOnDeserializing
     public const string DefaultServerUrl = "https://sync.stealthworkspace.win";
     public const string LegacyServerUrl = "https://stealth-cloud-sync.stealth-sync-liu.workers.dev";
     internal const string AccountCenterUrl = "https://id.stealthworkspace.win/";
-    internal const string AdminCenterUrl = AccountCenterUrl + "admin";
+    internal const string AdminCenterUrl = "https://admin.stealthworkspace.win/";
     internal static bool IsLegacyService(string? url) =>
         string.Equals(url?.Trim().TrimEnd('/'),LegacyServerUrl,StringComparison.OrdinalIgnoreCase);
     internal static bool IsOfficialService(string? url) => url?.Trim().TrimEnd('/').ToLowerInvariant() is

@@ -4,6 +4,7 @@
 import { accountAPI, accountPage, browserName, browserSignedIn, WEB_LIFETIME } from "./account-web.js";
 import { mailPolicy, verifyHuman } from "./account-verification.js";
 import { reserveStorage, storageFor } from "./storage-quota.js";
+import { adminPortal, adminHost, isAdminOwner } from "./admin-portal.js";
 
 const CHUNK_SIZE = 512 * 1024; // 512 KiB per D1 chunk (safe under D1 row limits)
 const MAX_META_BYTES = 16 * 1024 * 1024; // 16 MiB for sealed manifest/catalog
@@ -901,6 +902,13 @@ export default {
       let path = url.pathname;
       const method = request.method.toUpperCase();
 
+      // Do not fall through to signup, user sessions, vault, release or
+      // sync routes on the isolated management origin, even on a bad path.
+      if (url.hostname.replace(/\.$/,"")===adminHost) return await adminPortal(request,env,url,{
+        readJson, privateDigest, verifyHmacHex, randomHex, consumeLimit
+      });
+      if (path==="/admin" || path.startsWith("/admin/") || path.startsWith("/account/admin.") ||
+          path.startsWith("/auth/") || path.startsWith("/account/api/admin/")) return errorJson("接口不存在。",404,"not_found");
       const page = await accountPage(request, path, env, sha256Hex);
       if (page) return page;
       if (path.startsWith("/account/api/")) return await accountAPI(request, env, url, {
@@ -1162,11 +1170,8 @@ export default {
           "SELECT device,kind,happened_at AS happenedAt FROM account_events WHERE user_id=? ORDER BY happened_at DESC,rowid DESC LIMIT 20"
         ).bind(session.userId).all()).results : [];
         const lastUpdatedSec = Math.max(Number(stats?.last_object_updated_at || 0), session.userUpdatedAt || 0);
-        // A navigation hint for the desktop owner. This is never an
-        // authorization credential. Only account-web accepts admin requests.
-        const showAdmin=account && await env.SYNC_DB.prepare(
-          "SELECT 1 FROM service_admins m JOIN accounts a ON a.user_id=m.user_id WHERE m.user_id=? AND a.verified_at>0"
-        ).bind(session.userId).first();
+        // The desktop opens a separate site, without a session or credentials.
+        const showAdmin=account && await isAdminOwner(env,session.userId);
         return json({
           ok: true,
           ...(showAdmin ? {admin:true} : {}),

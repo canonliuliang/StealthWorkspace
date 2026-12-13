@@ -1,9 +1,5 @@
-// Only the verified, cookie-authenticated web session on the account origin
-// can use this role. The public sync origin and desktop tokens never qualify.
-export const adminOrigin = url => url.origin==="https://id.stealthworkspace.win" ||
-  ["localhost","127.0.0.1","[::1]"].includes(url.hostname);
-export const canManage = (url,session) => adminOrigin(url) && session?.admin===1;
-const windowSeconds=15*60;
+// Only the dedicated portal can construct an authenticated admin session.
+export const windowSeconds=15*60;
 const pageSize=20;
 const ref="substr(replace(u.id,'-',''),1,12)";
 const fields=(input,names)=>input && typeof input==="object" && !Array.isArray(input) &&
@@ -38,8 +34,10 @@ async function list(db,current,body,{answer,failure}) {
       "(SELECT COUNT(*) FROM storage_overrides) AS custom," +
       "(SELECT COALESCE(SUM(byte_length),0) FROM sync_objects WHERE storage_kind<>'staging') AS usedBytes," +
       "(SELECT COUNT(*) FROM storage_usage WHERE used_bytes>=limit_bytes) AS full " +
-      "FROM storage_policy p JOIN service_admins m ON m.user_id=? WHERE p.id=1"
-    ).bind(current.userId),
+      "FROM storage_policy p JOIN admin_owners m ON m.user_id=? JOIN admin_sessions s ON s.user_id=m.user_id " +
+      "JOIN accounts a ON a.user_id=m.user_id AND a.verified_at>0 WHERE p.id=1 AND s.id=? AND s.expires_at>unixepoch() " +
+      "AND s.key_id=m.verify_key"
+    ).bind(current.userId,current.sessionId),
     db.prepare("SELECT COUNT(*) AS n"+from+where).bind(...args),
     db.prepare("SELECT "+ref+" AS ref,u.email,u.created_at AS created,a.verified_at AS verified,a.bound," +
       "q.used_bytes AS usedBytes,q.limit_bytes AS limitBytes,q.override_bytes AS overrideBytes," +
@@ -67,7 +65,7 @@ async function change(db,current,body,{answer,failure}) {
       !(perUser && limitBytes===null) && !validLimit(limitBytes))
     return failure(400,"bad_request","请输入整数 MB，或为单个账号恢复默认额度。");
   if (current.created+windowSeconds<=now())
-    return failure(403,"reauth","登录已超过 15 分钟，请重新验证邮箱后修改额度。");
+    return failure(403,"reauth","管理登录已过期，请重新验证。");
 
   const changeId=crypto.randomUUID();
   // A short public reference must resolve to exactly one user. Recheck the
@@ -76,10 +74,11 @@ async function change(db,current,body,{answer,failure}) {
   const audit=db.prepare(
     "INSERT INTO storage_changes(revision,change_id,actor,target,old_bytes,new_bytes,changed_at) " +
     "SELECT p.revision+1,?,s.user_id,t.uid,"+(perUser ? "o.limit_bytes" : "p.default_bytes")+",?,unixepoch() " +
-    "FROM storage_policy p JOIN sessions s ON s.id=? AND s.user_id=? " +
-    "JOIN service_admins m ON m.user_id=s.user_id JOIN account_sessions a ON a.id=s.id AND a.vault_access=0 " +
+    "FROM storage_policy p JOIN admin_sessions s ON s.id=? AND s.user_id=? " +
+    "JOIN admin_owners m ON m.user_id=s.user_id AND m.verify_key=s.key_id " +
+    "JOIN accounts a ON a.user_id=s.user_id AND a.verified_at>0 " +
     "JOIN (SELECT "+lookup+" AS uid) t LEFT JOIN storage_overrides o ON o.user_id=t.uid " +
-    "WHERE p.id=1 AND p.revision=? AND s.app_version='Web' AND s.expires_at>unixepoch() AND s.created_at>unixepoch()-? " +
+    "WHERE p.id=1 AND p.revision=? AND s.expires_at>unixepoch() AND s.created_at>unixepoch()-? " +
     (perUser ? "AND t.uid IS NOT NULL" : "")
   ).bind(changeId,limitBytes,current.sessionId,current.userId,...(perUser?[target]:[]),revision,windowSeconds);
   const ops=[audit,db.prepare(

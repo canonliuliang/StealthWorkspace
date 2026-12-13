@@ -20,18 +20,59 @@ export const adminMarkup=`<!doctype html>
 ${sprite}
 <header class="top">
   <div class="brand">${mark}Stealth<span>管理后台</span></div>
-  <a class="quiet" href="/">${icon("back")}账号中心</a>
 </header>
-<main>
+<section id="gate" aria-labelledby="loginTitle">
+  <div class="gate-box">
+    <div class="gate-art" aria-hidden="true">
+      <svg viewBox="0 0 400 136" fill="none">
+        <defs>
+          <linearGradient id="metal" x2="1" y2="1"><stop stop-color="#94eee3"/><stop offset=".46" stop-color="#28baa3"/><stop offset="1" stop-color="#046354"/></linearGradient>
+          <linearGradient id="face" x2=".85" y2="1"><stop stop-color="#3ec5a7"/><stop offset="1" stop-color="#00695d"/></linearGradient>
+          <linearGradient id="side" x2="1" y2="0"><stop stop-color="#006358"/><stop offset="1" stop-color="#088070"/></linearGradient>
+          <linearGradient id="ribbon"><stop stop-color="#58aeec" stop-opacity="0"/><stop offset=".5" stop-color="#2fbc9f"/><stop offset="1" stop-color="#32a5ab" stop-opacity="0"/></linearGradient>
+        </defs>
+        <g stroke="url(#ribbon)" opacity=".38">${Array.from({length:17},(_,i)=>'<path d="M0 '+(26+i*3)+'C115 '+(127+i*2)+' 242 '+(81-i*4)+' 400 '+(34+i*4)+'"/>').join("")}</g>
+        <g class="lock-art">
+          <path d="M174 70V47a26 26 0 0 1 52 0v23" stroke="url(#metal)" stroke-width="12" stroke-linecap="round"/>
+          <path d="M170 55v-8a30 30 0 0 1 52-20" stroke="#fff" stroke-opacity=".58" stroke-width="1.8"/>
+          <rect x="160" y="54" width="82" height="65" rx="17" fill="url(#side)"/>
+          <rect x="158" y="52" width="80" height="64" rx="16" fill="url(#face)" stroke="#81e6d3" stroke-width="1.5"/>
+          <path d="M159 68q0-15 16-15h46q14 0 16 14c-27-2-45 20-78 13z" fill="white" fill-opacity=".13"/>
+          <path d="M194 85a8.5 8.5 0 1 1 8 0l2 10q0 3-3 3h-6q-3 0-3-3z" fill="#edfffa"/>
+        </g>
+      </svg>
+    </div>
+    <div class="gate-inner">
+      <h1 id="loginTitle">管理员登录</h1>
+      <div class="step-track" aria-hidden="true"><i></i><i></i></div>
+      <form id="loginForm" autocomplete="off" novalidate>
+        <div id="firstStep">
+          <div class="step-label"><label for="passOne">第一道密码</label><span>1 / 2</span></div>
+          <div class="field">${icon("lock")}<input id="passOne" type="password" required maxlength="160" autocomplete="off" enterkeyhint="next" placeholder="输入管理密码" autocapitalize="off" spellcheck="false"></div>
+        </div>
+        <div id="secondStep" hidden>
+          <div class="step-label"><label for="passTwo">第二道密码</label><span>2 / 2</span></div>
+          <div class="field">${icon("shield")}<input id="passTwo" type="password" required maxlength="6" inputmode="numeric" pattern="[0-9]{6}" autocomplete="off" enterkeyhint="go" placeholder="输入 6 位数字密码" autocapitalize="off" spellcheck="false"></div>
+        </div>
+        <p id="loginError" class="message" role="alert" hidden></p>
+        <div id="checkPanel" hidden><div id="checkFrame"></div><button id="cancelCheck" type="button" class="link">取消验证</button></div>
+        <button type="submit" class="primary" id="proceed"><span id="proceedText">下一步</span>${icon("arrow")}</button>
+        <button type="button" id="previous" class="link" hidden>${icon("back")}重新输入第一道密码</button>
+      </form>
+      <noscript>请启用 JavaScript 后刷新页面。</noscript>
+    </div>
+  </div>
+  <p class="gate-note">${icon("shield")}仅限管理员使用 · 登录 15 分钟后自动锁定</p>
+</section>
+<main id="console" hidden>
   <div class="bar">
-    <h1>用户与云空间</h1>
+    <h1 id="consoleTitle" tabindex="-1">用户与云空间</h1>
     <div class="tools">
       <button id="history" class="quiet" disabled>${icon("time")}调整记录</button>
       <button id="refresh" class="circle" aria-label="刷新数据" title="刷新数据">${icon("refresh")}</button>
     </div>
   </div>
   <p id="state" role="status">正在读取用量…</p>
-  <noscript>请启用 JavaScript 后刷新页面。</noscript>
   <div id="dashboard" hidden>
     <section class="metrics" aria-label="存储概览">
       <div class="policy">
@@ -72,7 +113,9 @@ ${sprite}
         <div id="nav"><button id="prev" class="quiet">上一页</button><button id="next" class="quiet">下一页</button></div>
       </div>
     </section>
-    <div class="foot"><span id="owner" dir="auto"></span><button id="logout" class="quiet">${icon("logOut")}退出登录</button></div>
+    <div class="foot"><span id="owner" dir="auto"></span>
+      <div class="tools"><button id="changeKey" class="quiet">${icon("lock")}更改管理密码</button><button id="logout" class="quiet">${icon("logOut")}退出登录</button></div>
+    </div>
   </div>
 </main>
 <dialog id="dialog" aria-labelledby="title">
@@ -88,8 +131,36 @@ export const adminStyles=String.raw`
 body.admin { background:radial-gradient(ellipse 66% 60% at 8% -10%,var(--mist),transparent),radial-gradient(ellipse 70% 65% at 100% 0%,var(--sky),transparent),var(--bg) }
 .admin .top,.admin main { width:min(100% - 72px,1080px); overflow:visible }
 .admin .brand span { font-size:15px; letter-spacing:0; color:var(--muted); font-weight:500; border-left:1px solid var(--stroke); padding-left:16px; margin-left:8px }
-a.quiet { text-decoration:none; display:flex; align-items:center; gap:6px }
-a:focus-visible { outline:3px solid var(--accent); outline-offset:3px }
+#gate { width:min(calc(100% - 32px),408px); margin:auto; padding:24px 0 clamp(28px,9vh,96px) }
+.gate-box { overflow:hidden; border-radius:28px; border:1px solid var(--line); background:var(--surface); box-shadow:0 20px 60px #1649400e,0 3px 10px #0d474908 }
+.gate-art { background:radial-gradient(ellipse at 49% 2%,var(--mist),transparent 72%),linear-gradient(180deg,var(--soft),transparent); padding-top:15px }
+.gate-art svg { width:100%; height:auto; display:block }
+.lock-art { filter:drop-shadow(0 8px 8px #00564926) }
+.gate-inner { padding:0 clamp(20px,7.6vw,38px) 32px }
+.gate-inner h1 { text-align:center; font-size:25px; margin:8px 0 20px; letter-spacing:.015em }
+.step-track,.step-label,.gate-note { display:flex; align-items:center }
+.step-track { gap:5px; margin:0 auto 24px; width:54px }
+.step-track i { height:4px; border-radius:4px; background:var(--stroke); flex:1 }
+.step-track i:first-child,#gate.next .step-track i { background:var(--accent) }
+.step-label { justify-content:space-between; color:var(--muted); font-size:13px; margin-bottom:9px }
+.step-label label { color:var(--ink); margin:0 }
+#passTwo:not(:placeholder-shown) { letter-spacing:.42em }
+.gate-note { color:var(--muted); justify-content:center; font-size:13px; gap:6px; text-align:center; margin-top:21px; text-wrap:balance }
+.gate-note .icon { width:16px; height:16px }
+#previous { display:flex; margin:10px auto -12px; font-weight:500; font-size:13px; gap:4px }
+#previous .icon { width:16px }
+@media (prefers-reduced-motion:no-preference) {
+  #secondStep:not([hidden]),#firstStep:not([hidden]),#console:not([hidden]) { animation:gateIn .18s var(--ease) both }
+  @keyframes gateIn { from { opacity:.15; transform:translateY(5px) } to { opacity:1; transform:none } }
+}
+@media (max-height:660px) {
+  #gate { padding:6px 0 18px }
+  .gate-art svg { height:82px }
+  .gate-inner h1 { margin-bottom:12px; font-size:23px }
+  .step-track { margin-bottom:17px }
+  .gate-note { margin-top:12px }
+}
+@media (max-height:440px) { .gate-art,.gate-note { display:none } .gate-inner { padding-block:12px 20px } }
 .bar,.tools,.metrics h2,.entry,.row-controls,.filters,.pagination,.foot,.name,.unit,.pct,.presets,.audit { display:flex; align-items:center; gap:10px }
 .bar,.pagination,.foot,.row-controls,.unit,.pct,.audit { justify-content:space-between }
 .bar { margin:20px 0 24px }
@@ -141,7 +212,13 @@ a:focus-visible { outline:3px solid var(--accent); outline-offset:3px }
 .custom { color:var(--green); font-weight:550 }
 .modify { background:var(--soft); color:var(--green); border-radius:10px; font-weight:600; min-height:38px; font-size:14px }
 .pagination,.foot { min-height:58px; padding:4px 26px; font-size:13px; color:var(--muted) }
-.foot { padding:8px 6px 24px; overflow-wrap:anywhere }
+.foot { padding:8px 6px 24px; overflow-wrap:anywhere; flex-wrap:wrap }
+#content .secret-row { margin:13px 0 0; display:block }
+#content .secret-row .field { margin-top:5px; height:46px }
+#content .secret-row input { font-weight:400; letter-spacing:.12em }
+#content .secret-row input::placeholder { letter-spacing:0 }
+#content .secret-row:focus-within { color:var(--green) }
+@media (max-width:529px) { .foot .tools { width:100%; justify-content:space-between } }
 .foot button { flex:none }
 .pagination button { padding-inline:12px }
 #content .sub { margin:0 0 17px; color:var(--muted); font-size:14px }
