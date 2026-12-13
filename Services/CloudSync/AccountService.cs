@@ -204,8 +204,19 @@ public sealed partial class CloudSyncService
                 if (health.AccountProtocol != 2) throw new NotSupportedException("当前服务器版本过低。");
                 cfg.MaxBlobBytes = health.MaxBlobBytes;
                 cfg.Storage = health.Storage;
-                if (media && (await Task.Run(() => Estimate(cfg.MaxBlobBytes), ct)).TooLarge > 0)
+                var estimate = media ? await Task.Run(() => Estimate(cfg.MaxBlobBytes), ct) : null;
+                if (estimate is { TooLarge: > 0 })
                     throw new InvalidOperationException("部分文件超出服务器限制，请先关闭媒体同步。");
+                if (!cfg.SyncEnabled && !cfg.VaultBound)
+                {
+                    // Only an empty, unbound vault has no existing parts to reuse.
+                    // Never prevent downloading a bound backup after a quota cut.
+                    var overview = await api.GetOverviewAsync(ct);
+                    if (overview.UserId != cfg.UserId) throw new InvalidDataException("账号身份不匹配。");
+                    if (overview.Usage is { TotalBytes: 0, LimitBytes: long limit } &&
+                        (limit == 0 || estimate?.Bytes >= limit))
+                        throw new InvalidOperationException("当前额度不足以完成首次同步。请调整同步范围或联系管理员增加额度。");
+                }
                 EnsureOwner(epoch);
                 if (!cfg.SyncEnabled) await GrantLocalVaultAsync(cfg,true,ct);
             }
@@ -301,6 +312,7 @@ public sealed partial class CloudSyncService
         HttpRequestException {StatusCode:HttpStatusCode.Conflict} => "云端有更新，请重新同步。",
         HttpRequestException {StatusCode:HttpStatusCode.Forbidden} => "保险箱验证失败，请检查原主密码。",
         HttpRequestException {StatusCode:HttpStatusCode.RequestEntityTooLarge} => "文件超过服务器限制，请调整同步范围。",
+        HttpRequestException {StatusCode:HttpStatusCode.InsufficientStorage} => "云空间不足，已有资料已保留。请调整同步范围或联系管理员增加额度。",
         HttpRequestException {StatusCode:HttpStatusCode.ServiceUnavailable} => "服务暂不可用，请稍后重试。",
         HttpRequestException {StatusCode:HttpStatusCode.BadRequest} => "请求未被接受，请检查输入后重试。",
         HttpRequestException => "无法连接到服务器，请检查网络后重试。",

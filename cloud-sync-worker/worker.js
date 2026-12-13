@@ -3,6 +3,7 @@
 
 import { accountAPI, accountPage, browserName, browserSignedIn, WEB_LIFETIME } from "./account-web.js";
 import { mailPolicy, verifyHuman } from "./account-verification.js";
+import { reserveStorage, storageFor } from "./storage-quota.js";
 
 const CHUNK_SIZE = 512 * 1024; // 512 KiB per D1 chunk (safe under D1 row limits)
 const MAX_META_BYTES = 16 * 1024 * 1024; // 16 MiB for sealed manifest/catalog
@@ -291,39 +292,89 @@ async function listActiveDevices(env, userId, currentSessionId) {
   return devices;
 }
 
-async function putObject(env, userId, objectKey, request, maxBytes) {
-  const now = Math.floor(Date.now() / 1000);
-  const r2Key = `u/${userId}/${objectKey}`;
+const storageError = reason => reason==="quota"
+  ? errorJson("云空间不足，已保留现有资料。请调整同步范围或联系管理员增加额度。",507,"quota_exceeded")
+  : reason==="conflict" ? conflict() : errorJson("同一文件正在更新，请稍后重试。",503,"storage_busy");
 
-  if (env.SYNC_R2) {
-    const contentLen = Number(request.headers.get("content-length") || "0");
-    if (maxBytes && contentLen > maxBytes) return { error: errorJson("对象超过大小限制。", 413, "payload_too_large") };
-    const claimed = request.headers.get("x-stealth-sha256");
-    if (claimed !== null && !/^[0-9a-f]{64}$/i.test(claimed))
-      return { error: errorJson("对象校验值无效。", 400, "invalid_checksum") };
-    const body = maxBytes ? await readLimitedBytes(request, maxBytes) : request.body;
-    const sha = claimed?.toLowerCase() || (maxBytes ? await sha256Hex(body) : "");
-    const putRes = await env.SYNC_R2.put(r2Key, body, sha ? { sha256: sha } : undefined);
-    if (!putRes) throw new Error("R2 write not confirmed");
-    const length = putRes.size;
-    await env.SYNC_DB.prepare(
-      "INSERT OR REPLACE INTO sync_objects (user_id, object_key, byte_length, sha256, chunk_count, storage_kind, updated_at) VALUES (?, ?, ?, ?, 0, 'r2', ?)"
-    )
-      .bind(userId, objectKey, length, sha, now)
-      .run();
-    return { length };
+async function putObject(env,userId,objectKey,request,maxBytes,verified=null) {
+  const db=env.SYNC_DB, now=clockSeconds();
+  const bucket=env.SYNC_R2;
+  const claimed=request.headers.get("x-stealth-sha256")?.toLowerCase();
+  if (bucket && claimed!==undefined && !/^[0-9a-f]{64}$/.test(claimed))
+    return {error:errorJson("对象校验值无效。",400,"invalid_checksum")};
+
+  // V2 is already bounded and hashed. Measure V1 ourselves too. For large,
+  // length-delimited legacy R2 uploads enforce the declared byte count on the
+  // actual stream before R2 can publish it. Never charge only a client hint.
+  const declared=Number(request.headers.get("content-length"));
+  const streaming=bucket && !maxBytes && request.body && Number.isSafeInteger(declared) &&
+    declared>MAX_D1_BLOB_BYTES && typeof FixedLengthStream!=="undefined";
+  const bytes=streaming ? null : verified?.data ?? await readLimitedBytes(request,maxBytes || MAX_D1_BLOB_BYTES);
+  const length=streaming ? declared : bytes.byteLength;
+  const sha=verified?.sha ?? (streaming ? claimed || "" : await sha256Hex(bytes));
+  if (bucket && claimed && claimed!==sha)
+    return {error:errorJson("传输校验失败。",400,"invalid_checksum")};
+
+  const reserve=()=>reserveStorage(db,userId,objectKey,length,verified?.sha);
+  let hold=await reserve();
+  if (hold.error==="quota" && verified && await db.prepare(
+    "SELECT 1 FROM sync_objects WHERE user_id=? AND object_key LIKE 'sync-v2/%' AND updated_at<? LIMIT 1"
+  ).bind(userId,now-86400).first()) {
+    // A failed transfer cannot commit a new snapshot to trigger normal GC.
+    // Reclaim only expired, unreferenced data under the usual retention rules.
+    await retireSnapshots(env,userId,now);
+    hold=await reserve();
   }
+  if (hold.error) return {error:storageError(hold.error)};
+  let uncertain=false;
+  try {
+    if (bucket) {
+      const key="u/"+userId+"/"+objectKey;
+      const options=sha ? {sha256:sha} : undefined;
+      let stored;
+      if (streaming) {
+        const stream=new FixedLengthStream(length);
+        const controller=new AbortController();
+        try {
+          [stored]=await Promise.all([
+            bucket.put(key,stream.readable,options),
+            request.body.pipeTo(stream.writable,{signal:controller.signal})
+          ]);
+        } finally { controller.abort(); }
+      } else stored=await bucket.put(key,bytes,options);
+      if (stored?.size!==length) throw new Error("R2 length not confirmed");
+      const commit=()=>hold.commit([hold.metadata(sha,0,"r2",now)]);
+      try { await commit(); }
+      catch {
+        // A D1 acknowledgement may have been lost after the R2 write.
+        // Never delete a pre-existing backup on an ambiguous response.
+        uncertain=true;
+        const indexed=await db.prepare(
+          "SELECT 1 FROM sync_objects WHERE user_id=? AND object_key=? AND sha256=? AND byte_length=? AND storage_kind='r2'"
+        ).bind(userId,objectKey,sha,length).first();
+        if (indexed) await hold.cancel();
+        else try { await commit(); }
+        catch (retryError) {
+          // Only newly-created V2 keys without an index can be compensated.
+          // Retain the temporary hold if D1 cannot confirm the outcome.
+          if (verified && await hold.ownsUnpublishedKey()) {
+            await bucket.delete(key);
+            uncertain=false;
+          }
+          throw retryError;
+        }
+      }
+    } else await storeChunks(db,userId,objectKey,bytes,sha,now,hold);
+    return {length,sha};
+  } catch (err) {
+    if (!uncertain) await hold.cancel();
+    throw err;
+  }
+}
 
-  // D1 chunked binary fallback (works out-of-the-box on free D1 5GB with no R2 billing setup)
-  const limit = maxBytes || MAX_D1_BLOB_BYTES;
-  const bytes = await readLimitedBytes(request, limit);
-  const sha = await sha256Hex(bytes);
+async function storeChunks(db,userId,objectKey,bytes,sha,now,hold) {
   const chunkCount = Math.max(1, Math.ceil(bytes.byteLength / CHUNK_SIZE));
-
-  const db = env.SYNC_DB;
-  const metadata = db.prepare(
-    "INSERT OR REPLACE INTO sync_objects (user_id, object_key, byte_length, sha256, chunk_count, storage_kind, updated_at) VALUES (?, ?, ?, ?, ?, 'd1', ?)"
-  ).bind(userId, objectKey, bytes.byteLength, sha, chunkCount, now);
+  const metadata = hold.metadata(sha,chunkCount,"d1",now);
   const removeOld = db.prepare("DELETE FROM sync_chunks WHERE user_id = ? AND object_key = ?").bind(userId, objectKey);
   const insert = db.prepare("INSERT INTO sync_chunks (user_id, object_key, chunk_index, data) VALUES (?, ?, ?, ?)");
   // The D1 binding expands BLOB parameters into JS arrays. Bound each batch
@@ -337,7 +388,7 @@ async function putObject(env, userId, objectKey, request, maxBytes) {
     return rows;
   }
   if (chunkCount <= batchSize) {
-    await db.batch([removeOld, metadata, ...chunks(objectKey, 0)]);
+    await hold.commit([removeOld, metadata, ...chunks(objectKey, 0)]);
   } else {
     const stage = "staging/" + crypto.randomUUID();
     const releaseStage = db.prepare("DELETE FROM sync_objects WHERE user_id = ? AND object_key = ?").bind(userId, stage);
@@ -348,7 +399,7 @@ async function putObject(env, userId, objectKey, request, maxBytes) {
     ]);
     try {
       for (let first = 0; first < chunkCount; first += batchSize) await db.batch(chunks(stage, first));
-      await db.batch([removeOld, metadata,
+      await hold.commit([removeOld, metadata,
         db.prepare("UPDATE sync_chunks SET object_key = ? WHERE user_id = ? AND object_key = ?").bind(objectKey, userId, stage),
         releaseStage]);
     } catch (err) {
@@ -358,7 +409,6 @@ async function putObject(env, userId, objectKey, request, maxBytes) {
       throw err;
     }
   }
-  return { length: bytes.byteLength, sha };
 }
 
 async function getObject(env, userId, objectKey, headOnly = false) {
@@ -433,21 +483,21 @@ async function getObject(env, userId, objectKey, headOnly = false) {
   return new Response(assembled, { headers });
 }
 
-async function deleteObject(env, userId, objectKey) {
-  const db = env.SYNC_DB;
-  const meta = await db.prepare("SELECT storage_kind FROM sync_objects WHERE user_id = ? AND object_key = ?")
-    .bind(userId, objectKey).first();
-  if (meta?.storage_kind === "r2" && !env.SYNC_R2)
-    return errorJson("对象存储暂不可用。", 503, "storage_unavailable");
-  if (env.SYNC_R2) {
-    try { await env.SYNC_R2.delete(`u/${userId}/${objectKey}`); }
-    catch { return errorJson("对象删除尚未完成，请重试。", 503, "storage_unavailable"); }
+async function deleteObject(env,userId,objectKey) {
+  const db=env.SYNC_DB;
+  const hold=await reserveStorage(db,userId,objectKey,0);
+  if (hold.error) return storageError(hold.error);
+  try {
+    const meta=await db.prepare("SELECT storage_kind FROM sync_objects WHERE user_id=? AND object_key=?")
+      .bind(userId,objectKey).first();
+    if (meta?.storage_kind==="r2" && !env.SYNC_R2) throw new Error("R2 unavailable");
+    if (env.SYNC_R2) await env.SYNC_R2.delete("u/"+userId+"/"+objectKey);
+    await hold.commit([db.prepare("DELETE FROM sync_objects WHERE user_id=? AND object_key=?").bind(userId,objectKey)]);
+    return new Response(null,{status:204});
+  } catch {
+    await hold.cancel();
+    return errorJson("对象删除尚未完成，请重试。",503,"storage_unavailable");
   }
-  await db.batch([
-    db.prepare("DELETE FROM sync_chunks WHERE user_id = ? AND object_key = ?").bind(userId, objectKey),
-    db.prepare("DELETE FROM sync_objects WHERE user_id = ? AND object_key = ?").bind(userId, objectKey)
-  ]);
-  return new Response(null, { status: 204 });
 }
 
 
@@ -668,9 +718,7 @@ async function writeImmutable(env, uid, key, request, limit, expected = null) {
     if (await env.SYNC_R2.head("u/"+uid+"/"+key)) return json({ok:true});
     // A previously stored, independently verified digest allows repairing missing bytes.
   }
-  const result = await putObject(env,uid,key,new Request(request.url,{
-    method:"PUT",body:data,headers:{"x-stealth-sha256":sha}
-  }),limit);
+  const result = await putObject(env,uid,key,request,limit,{data,sha});
   return result.error || json({ok:true});
 }
 
@@ -700,12 +748,14 @@ async function retireSnapshots(env,uid,now) {
   const db=env.SYNC_DB, cutoff=now-86400;
   // Do not touch legacy objects. A V1 catalog can still be needed after migration.
   await db.batch([
+    db.prepare("DELETE FROM storage_reservations WHERE user_id=? AND expires_at<=unixepoch()").bind(uid),
     db.prepare("DELETE FROM snapshot_stages WHERE user_id=? AND started_at<?").bind(uid,cutoff),
     db.prepare("DELETE FROM snapshot_parts WHERE user_id=? AND NOT EXISTS(" +
       "SELECT 1 FROM accounts a WHERE a.user_id=? AND (a.snapshot=snapshot_parts.snapshot OR a.previous_snapshot=snapshot_parts.snapshot)) " +
       "AND NOT EXISTS(SELECT 1 FROM snapshot_stages t WHERE t.id=snapshot_parts.snapshot AND t.user_id=?)").bind(uid,uid,uid)
   ]);
-  const unused = "NOT EXISTS(SELECT 1 FROM snapshot_parts p WHERE p.user_id=sync_objects.user_id AND p.object_key=sync_objects.object_key) " +
+  const unused = "NOT EXISTS(SELECT 1 FROM storage_reservations r WHERE r.user_id=sync_objects.user_id AND r.object_key=sync_objects.object_key AND r.expires_at>unixepoch()) " +
+    "AND NOT EXISTS(SELECT 1 FROM snapshot_parts p WHERE p.user_id=sync_objects.user_id AND p.object_key=sync_objects.object_key) " +
     "AND NOT EXISTS(SELECT 1 FROM accounts a WHERE a.user_id=sync_objects.user_id AND substr(sync_objects.object_key,9,36) IN (a.snapshot,a.previous_snapshot)) " +
     "AND NOT EXISTS(SELECT 1 FROM snapshot_stages t WHERE t.user_id=sync_objects.user_id AND t.id=substr(sync_objects.object_key,9,36))";
   const {results}=await db.prepare(
@@ -808,9 +858,15 @@ async function syncV2(request,env,s,a,path,ctx) {
   } else if (!SESSION_ID_RE.test(stage || "") || !await db.prepare(
      "SELECT 1 FROM snapshot_stages WHERE id=? AND user_id=? AND session_id=? AND base_revision=?")
      .bind(stage,uid,s.sessionId,base).first()) return conflict();
-  const reply = await writeImmutable(env,uid,"sync-v2/"+stage+"/"+type,request,MAX_META_BYTES);
-  reply.headers.set("x-stealth-stage",stage);
-  return reply;
+  let reply;
+  try {
+    reply=await writeImmutable(env,uid,"sync-v2/"+stage+"/"+type,request,MAX_META_BYTES);
+    if (reply.ok) reply.headers.set("x-stealth-stage",stage);
+    return reply;
+  } finally {
+    if (type==="catalog" && !reply?.ok)
+      await db.prepare("DELETE FROM snapshot_stages WHERE id=? AND user_id=?").bind(stage,uid).run();
+  }
 }
 
 async function dispatchAccount(request,env,session,path,account,ctx) {
@@ -845,7 +901,7 @@ export default {
       let path = url.pathname;
       const method = request.method.toUpperCase();
 
-      const page = accountPage(request, path, env);
+      const page = await accountPage(request, path, env, sha256Hex);
       if (page) return page;
       if (path.startsWith("/account/api/")) return await accountAPI(request, env, url, {
         readJson, sha256Hex, startEmail, verifyEmail, listActiveDevices, revokeActiveDevices, audit
@@ -1106,8 +1162,14 @@ export default {
           "SELECT device,kind,happened_at AS happenedAt FROM account_events WHERE user_id=? ORDER BY happened_at DESC,rowid DESC LIMIT 20"
         ).bind(session.userId).all()).results : [];
         const lastUpdatedSec = Math.max(Number(stats?.last_object_updated_at || 0), session.userUpdatedAt || 0);
+        // A navigation hint for the desktop owner. This is never an
+        // authorization credential. Only account-web accepts admin requests.
+        const showAdmin=account && await env.SYNC_DB.prepare(
+          "SELECT 1 FROM service_admins m JOIN accounts a ON a.user_id=m.user_id WHERE m.user_id=? AND a.verified_at>0"
+        ).bind(session.userId).first();
         return json({
           ok: true,
+          ...(showAdmin ? {admin:true} : {}),
           userId: session.userId,
           email: session.email,
           revision: Number(session.revision || 0),
@@ -1115,6 +1177,7 @@ export default {
           maxBlobBytes: env.SYNC_R2 ? 0 : MAX_D1_BLOB_BYTES,
           usage: {
             totalBytes: Number(stats?.total_bytes || 0),
+            limitBytes: (await storageFor(env.SYNC_DB,session.userId)).limitBytes,
             objectCount: Number(stats?.object_count || 0),
             blobCount: Number(stats?.blob_count || 0),
             blobBytes: Number(stats?.blob_bytes || 0),

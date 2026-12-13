@@ -213,7 +213,7 @@ internal sealed partial class StealthCloudApiClient : IDisposable
             string.IsNullOrWhiteSpace(dto.Storage) ? "d1" : dto.Storage,
             dto.MaxBlobBytes,
             dto.Usage ?? new CloudSyncStorageUsage(0, 0, 0, 0, 0, null),
-            dto.Devices ?? [], dto.Events ?? []);
+            dto.Devices ?? [], dto.Events ?? [], dto.Admin);
     }
 
     internal async Task<bool> RevokeSessionAsync(string sessionId, CancellationToken ct)

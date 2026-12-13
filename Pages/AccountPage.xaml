@@ -96,11 +96,23 @@
               <TextBlock x:Name="IdentitySubtitle" Style="{StaticResource StealthCaptionStyle}"/>
             </StackPanel>
           </Grid>
+          <StackPanel x:Name="SwitchServicePanel" Style="{StaticResource Rows}" Visibility="Collapsed">
+            <controls:SettingRow Glyph="&#xE715;" Title="新版 Stealth 账号" Description="用当前邮箱登录新版。旧云端副本和本机资料都会保留。">
+              <controls:SettingRow.Editor>
+                <Button x:Name="SwitchService" Content="切换到新版" Click="Upgrade_Click" Style="{ThemeResource AccentButtonStyle}"/>
+              </controls:SettingRow.Editor>
+            </controls:SettingRow>
+          </StackPanel>
           <StackPanel Style="{StaticResource Rows}">
             <controls:SettingRow x:Name="SyncStatusRow" Glyph="&#xE895;" Title="同步">
               <controls:SettingRow.Editor><Button x:Name="MainSyncButton" Content="立即同步" Click="MainSync_Click" Style="{ThemeResource AccentButtonStyle}"/></controls:SettingRow.Editor>
             </controls:SettingRow>
-            <controls:SettingRow x:Name="StorageRow" Glyph="&#xE753;" Title="云端空间" Description="正在读取用量…"/>
+            <controls:SettingRow x:Name="StorageRow" Glyph="&#xE753;" Title="云端空间" Description="正在读取用量…">
+              <controls:SettingRow.Editor>
+                <HyperlinkButton x:Name="AdminConsole" Content="管理后台" Visibility="Collapsed"
+                                 ToolTipService.ToolTip="在浏览器中查看用户和调整额度，需用管理员邮箱登录"/>
+              </controls:SettingRow.Editor>
+            </controls:SettingRow>
             <controls:SettingRow x:Name="DeviceCountRow" Glyph="&#xE7F8;" Title="登录设备">
               <controls:SettingRow.Editor><Button Content="管理设备" Click="ManageDevices_Click"/></controls:SettingRow.Editor>
             </controls:SettingRow>
@@ -124,6 +136,10 @@
           <StackPanel Spacing="6">
             <TextBlock x:Name="ScopeTitle" Text="选择同步内容" Style="{StaticResource StealthSectionTitleStyle}"/>
             <TextBlock x:Name="ScopeHint" Style="{StaticResource StealthCaptionStyle}"/>
+            <StackPanel x:Name="ScopeSpace" Visibility="Collapsed" Margin="0,6,0,0" Spacing="7">
+              <TextBlock x:Name="ScopeSpaceText" Style="{StaticResource StealthCaptionStyle}" TextWrapping="Wrap"/>
+              <ProgressBar x:Name="ScopeUsage" AutomationProperties.Name="已用云空间" Maximum="100" Value="0"/>
+            </StackPanel>
           </StackPanel>
           <StackPanel x:Name="ScopeRows" Style="{StaticResource Rows}">
             <controls:SettingRow x:Name="BookmarkRow" Glyph="&#xE728;" Title="收藏夹与网站组">

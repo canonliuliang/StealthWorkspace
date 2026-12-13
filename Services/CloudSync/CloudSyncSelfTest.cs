@@ -94,7 +94,16 @@ internal static class CloudSyncSelfTest
             var restored = JsonSerializer.Deserialize<CloudSyncConfig>(JsonSerializer.Serialize(saved))!;
             Check(restored.IsSignedIn && restored.EffectiveServerUrl == server && !CloudSyncConfig.IsOfficialService(server),
                 "a saved legacy or private server stays bound to its own credentials");
+            Check(restored.Display().SignInServer == (server == CloudSyncConfig.LegacyServerUrl ? CloudSyncConfig.DefaultServerUrl : server)
+                && restored.EffectiveServerUrl == server && restored.AccessToken == "synthetic",
+                "only the new sign-in challenge switches from the previous official origin, never an existing token or private host");
         }
+        var noLimitMetadata = JsonSerializer.Deserialize<CloudSyncStorageUsage>("""{"TotalBytes":41}""")!;
+        var accountQuota = JsonSerializer.Deserialize<CloudSyncStorageUsage>("""{"TotalBytes":41,"LimitBytes":100000000}""")!;
+        Check(noLimitMetadata.LimitBytes == null && accountQuota.LimitBytes == 100000000 && accountQuota.TotalBytes == 41,
+            "account storage distinguishes legacy missing quotas from the decimal 100 MB default");
+        Check(CloudSyncService.UserMessage(new HttpRequestException(null,null,HttpStatusCode.InsufficientStorage)).Contains("云空间不足"),
+            "quota rejection is not reported as a network failure");
         var missingOriginProfile = JsonSerializer.Deserialize<CloudSyncConfig>(
             """{"Email":"test@example.invalid","AccessToken":"synthetic"}""")!;
         bool rejectedMissingOrigin = false;

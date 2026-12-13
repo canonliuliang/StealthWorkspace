@@ -23,9 +23,9 @@ const icons = {
   warning: '<path d="M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3Z"/><path d="M12 9v5m0 3.5v.1"/>',
   stack: '<path d="m12 3 10 5-10 5L2 8l10-5ZM2 12l10 5 10-5M2 16l10 5 10-5"/>'
 };
-const sprite = '<svg class="sprite" aria-hidden="true" width="0" height="0">' +
+export const sprite = '<svg class="sprite" aria-hidden="true" width="0" height="0">' +
   Object.entries(icons).map(([name,shapes])=>'<symbol id="i-'+name+'" viewBox="0 0 24 24">'+shapes+'</symbol>').join("") + '</svg>';
-function icon(name) {
+export function icon(name) {
   return '<svg class="icon" aria-hidden="true"><use href="#i-'+name+'"></use></svg>';
 }
 
@@ -172,6 +172,7 @@ ${sprite}
     <div class="profile">
       <div class="avatar" aria-hidden="true">${icon("person")}</div>
       <div class="identity"><h1 id="identity" tabindex="-1">账号中心</h1><p id="mail"></p></div>
+      <a id="manage" href="/admin" hidden>${icon("shield")}管理后台</a>
       <button type="button" id="logout" class="quiet">${icon("logOut")}退出登录</button>
     </div>
     <div class="overview">
@@ -180,6 +181,10 @@ ${sprite}
         ${cloud}
         <p id="syncTitle"></p>
         <p id="syncInfo"></p>
+        <div id="capacity" hidden>
+          <p><span>云空间</span><span id="spaceValue"></span></p>
+          <progress id="spaceBar" aria-label="已用云空间" max="1" value="0"></progress>
+        </div>
         <button type="button" id="detail" aria-haspopup="dialog"><span>同步详情</span>${icon("next")}</button>
       </section>
       <section class="card devices">

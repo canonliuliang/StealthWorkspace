@@ -103,6 +103,14 @@ body.signed { background:radial-gradient(ellipse 90% 520px at 13% -5%,var(--mist
 #mail,.copy small { display:block; font-size:13px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:2px }
 .quiet { color:var(--muted); font-size:14px; min-height:42px; border-radius:12px; padding:0 6px }
 .quiet .icon { width:17px }
+#manage { display:inline-flex; align-items:center; gap:6px; min-height:40px; padding:0 13px; font-size:14px; font-weight:600;
+  color:var(--green); background:var(--surface); border:1px solid var(--line); border-radius:12px; text-decoration:none }
+#manage .icon { width:17px }
+#manage:focus-visible { outline:3px solid var(--accent); outline-offset:3px }
+@media (max-width:529px) {
+  .profile:has(#manage:not([hidden])) { flex-wrap:wrap; gap:10px }
+  .profile #manage { order:1; flex-basis:100%; justify-content:center }
+}
 .overview { display:grid; grid-template-columns:minmax(0,1fr); align-items:start; gap:16px }
 .summary,.card { position:relative; border-radius:22px; box-shadow:var(--shadow); overflow:clip }
 .summary { isolation:isolate; padding:19px 21px 20px; background:radial-gradient(ellipse at 98% 75%,#2eb3a4,transparent 57%),linear-gradient(114deg,#005549,#007568 64%,#078579); color:white }
@@ -117,6 +125,12 @@ body.signed { background:radial-gradient(ellipse 90% 520px at 13% -5%,var(--mist
 #syncTitle { font-size:clamp(21px,5vw,26px); font-weight:650; letter-spacing:-.035em; line-height:1.35 }
 #syncTitle,#syncInfo { width:72%; text-wrap:pretty }
 #syncInfo { font-size:13px; color:#daf6f1; margin-top:6px }
+#capacity { margin-top:17px; width:min(68%,330px); font-size:13px; font-variant-numeric:tabular-nums }
+#capacity p { display:flex; flex-wrap:wrap; gap:2px 12px; justify-content:space-between }
+#spaceBar { display:block; margin-top:7px; width:100%; height:6px; appearance:none; border:0; border-radius:8px; overflow:hidden; background:#ffffff45; accent-color:#9af5d8 }
+#spaceBar::-webkit-progress-bar { background:transparent }
+#spaceBar::-webkit-progress-value { background:#9af5d8 }
+#spaceBar::-moz-progress-bar { background:#9af5d8 }
 #detail { margin-top:19px; min-height:36px; padding:0 13px; border-radius:11px; background:#ffffff21; font-size:13px; font-weight:550 }
 .card { background:var(--surface); border:1px solid var(--line); padding:14px 19px 8px }
 .section-head { display:flex; align-items:center; gap:9px; min-height:38px }

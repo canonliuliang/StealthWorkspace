@@ -11,7 +11,9 @@ export function fixture() {
       const stmt = sqlite.prepare(sql);
       const wrap = args => ({
         bind: (...values) => wrap(values),
-        run: () => ({ meta: { changes: stmt.run(...args).changes } }),
+        run: () => /^\s*SELECT\b/i.test(sql)
+          ? { results:stmt.all(...args), meta:{ changes:0 } }
+          : { meta: { changes: stmt.run(...args).changes } },
         first: () => stmt.get(...args),
         all: () => ({ results: stmt.all(...args) })
       });

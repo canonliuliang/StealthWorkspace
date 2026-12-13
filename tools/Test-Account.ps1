@@ -180,6 +180,7 @@ try {
     Set-TestValue 'SetupConfirmPwd' $password
     Invoke-TestControl 'SetupButton' 1100
     Assert-TestControl 'ApplyScope.*确认并开始同步' 'New account presents consent before the first upload'
+    Assert-TestControl '已用 0 B / 100 MB' 'Initial consent displays the server cloud quota separately from local size' -IncludeText
     Assert-TestControl 'IncludeBookmarks.*\[on\]' 'Bookmarks and website groups are recommended by default'
     Assert-TestControl 'IncludeMedia.*\[on\]' 'Media is recommended by default'
     Save-TestCapture 'consent'

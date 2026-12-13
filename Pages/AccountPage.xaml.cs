@@ -61,6 +61,9 @@ public sealed partial class AccountPage : Page
         _account = new(false,"","","",false);
         _state = new();
         IdentityPhoto.Initials = IdentityTitle.Text = IdentitySubtitle.Text = MailboxRow.Description = "";
+        ScopeSpaceText.Text = StorageRow.Description = "";
+        AdminConsole.Visibility = Visibility.Collapsed;
+        ScopeUsage.Value = 0;
         DeviceList.Children.Clear();
         ActivityList.Children.Clear();
         RecordList.Children.Clear();
@@ -141,13 +144,15 @@ public sealed partial class AccountPage : Page
                 IdentityTitle.Text = account.Email;
                 IdentityPhoto.Initials = account.Email.Length > 0 ? account.Email[..1].ToUpperInvariant() : "S";
                 IdentitySubtitle.Text = account.DeviceName + "  ·  " + (account.Protocol == 2 ? "邮箱已验证" : "旧版账号");
-                bool separateLegacyService = account.Protocol != 2 && CloudSyncConfig.IsLegacyService(account.EffectiveServerUrl);
-                MailboxRow.Description = separateLegacyService ? "旧版服务使用原保险箱主密码，资料与新版账号分开保存。"
+                bool separateLegacyService = account.UsesPreviousService;
+                SwitchServicePanel.Visibility = Visible(separateLegacyService);
+                MailboxRow.Description = separateLegacyService ? "当前连接旧版服务。使用同一邮箱验证后即可切换，新旧云端副本分开保存。"
                     : account.Protocol == 2 ? account.Email + " · 邮箱验证码" : account.Email + " · 旧版账号";
-                UpgradeAccount.Visibility = Visible(!separateLegacyService && (account.Protocol != 2 || account.PasswordPending));
-                UpgradeAccount.Content = account.Protocol == 2 ? "重新验证" : "升级账号";
+                UpgradeAccount.Visibility = Visible(account.Protocol != 2 || account.PasswordPending);
+                UpgradeAccount.Content = separateLegacyService ? "切换到新版" : account.Protocol == 2 ? "重新验证" : "升级账号";
                 ServiceRow.Description = account.EffectiveServerUrl;
                 WebAccount.NavigateUri = new Uri(CloudSyncConfig.AccountCenterUrl);
+                AdminConsole.NavigateUri = new Uri(CloudSyncConfig.AdminCenterUrl);
                 WebAccount.Visibility = Visible(account.Protocol == 2 && CloudSyncConfig.IsOfficialService(account.EffectiveServerUrl));
                 DrawStatus();
                 DrawScope();
@@ -189,9 +194,9 @@ public sealed partial class AccountPage : Page
 
     private static string Size(long bytes) => bytes switch
     {
-        >= 1073741824 => $"{bytes / 1073741824d:0.##} GB",
-        >= 1048576 => $"{bytes / 1048576d:0.##} MB",
-        >= 1024 => $"{bytes / 1024d:0.##} KB",
+        >= 1000000000 => $"{bytes / 1000000000d:0.##} GB",
+        >= 1000000 => $"{bytes / 1000000d:0.##} MB",
+        >= 1000 => $"{bytes / 1000d:0.##} KB",
         _ => $"{bytes} B"
     };
 
@@ -262,9 +267,13 @@ public sealed partial class AccountPage : Page
         bool large = IncludeMedia.IsOn && estimate is { TooLarge:>0 };
         bool empty = !IncludeBookmarks.IsOn && !IncludeMedia.IsOn;
         bool failedSize = IncludeMedia.IsOn && !_readingSize && estimate == null;
-        ScopeLimit.Visibility = Visible(allowed && (empty || large || failedSize));
+        bool firstUploadTooLarge = !_account.SyncEnabled && !_account.VaultBound &&
+            _overview?.Usage is { TotalBytes: 0, LimitBytes: long limit } &&
+            (limit == 0 || IncludeMedia.IsOn && estimate?.Bytes >= limit);
+        ScopeLimit.Visibility = Visible(allowed && (empty || large || failedSize || firstUploadTooLarge));
         ScopeLimit.Text = empty ? "请至少选择一类同步内容。"
             : large ? $"{estimate!.TooLarge} 个文件超出当前服务单文件上限 {Size(_overview?.MaxBlobBytes ?? _account.MaxBlobBytes)}。可先关闭媒体同步。"
+            : firstUploadTooLarge ? "当前额度不足以完成首次同步。请调整范围或联系管理员增加额度，之后刷新用量。"
             : "暂时无法统计媒体文件，请刷新重试或关闭媒体同步。";
         if (_state.Conflict && !large && !empty)
         {
@@ -275,7 +284,7 @@ public sealed partial class AccountPage : Page
         ScopeRows.IsHitTestVisible = !active;
         AutoSync.IsEnabled = IncludeBookmarks.IsEnabled = IncludeMedia.IsEnabled = !active;
         ApplyScope.Content = !_account.SyncEnabled ? "确认并开始同步" : _editing ? "保存并同步" : "立即同步";
-        ApplyScope.IsEnabled = !active && !empty && !large && (!IncludeMedia.IsOn || estimate != null);
+        ApplyScope.IsEnabled = !active && !empty && !large && !firstUploadTooLarge && (!IncludeMedia.IsOn || estimate != null);
         Advanced.Visibility = Visible(_account.SyncEnabled && !_editing && !active);
         LaterButton.Visibility = Visible(!_account.SyncEnabled || _editing);
         LaterButton.Content = _account.SyncEnabled ? "放弃更改" : "暂不开启";
@@ -306,6 +315,7 @@ public sealed partial class AccountPage : Page
             _overview = overview;
             _offline = false;
             DrawRemote();
+            DrawScope();
             if (change)
             {
                 _estimate = null;
@@ -348,7 +358,18 @@ public sealed partial class AccountPage : Page
         var overview = _overview;
         var devices = overview?.Devices ?? [];
         DeviceHint.Text = "下线后，该设备将无法继续同步。保存在设备上的本机资料会保留。";
-        StorageRow.Description = overview == null ? fallback : "已用 " + Size(overview.Usage.TotalBytes)
+        var space = overview == null ? fallback : "已用 " + Size(overview.Usage.TotalBytes);
+        AdminConsole.Visibility = Visible(overview?.Admin == true && _account.Protocol == 2 &&
+            CloudSyncConfig.IsOfficialService(_account.EffectiveServerUrl));
+        ScopeSpace.Visibility = Visibility.Collapsed;
+        if (overview?.Usage is { LimitBytes: long limit, TotalBytes: long used } && used >= 0 && limit >= 0)
+        {
+            space += " / " + Size(limit) + (used >= limit ? "  ·  已达上限，仍可下载" : "  ·  剩余 " + Size(limit - used));
+            ScopeSpaceText.Text = "云空间  ·  " + space;
+            ScopeUsage.Value = limit == 0 ? 100 : Math.Min(100, 100d * used / limit);
+            ScopeSpace.Visibility = Visibility.Visible;
+        }
+        StorageRow.Description = overview == null ? fallback : space
             + (string.IsNullOrWhiteSpace(overview.Storage) ? "" : "  ·  " + overview.Storage.ToUpperInvariant())
             + (overview.MaxBlobBytes > 0 ? "  ·  单文件上限 " + Size(overview.MaxBlobBytes) : "");
         DeviceCountRow.Description = overview == null ? fallback : $"{devices.Count} 台已登录  ·  本机 {_account.DeviceName}";
@@ -489,14 +510,19 @@ public sealed partial class AccountPage : Page
 
     private async Task AuthenticateAsync(bool verifyCurrent)
     {
-        var login = await AccountSignIn.ShowAsync(XamlRoot,false,_account.Email,_account.EffectiveServerUrl,verifyCurrent);
+        var original = _account;
+        bool switching = verifyCurrent && original.UsesPreviousService;
+        var login = await AccountSignIn.ShowAsync(XamlRoot,false,original.Email,original.SignInServer,verifyCurrent,switching);
         if (login == null) return;
         var cfg = login.Account;
         bool saved = false;
         try
         {
             if (!Alive) return;
-            if (verifyCurrent && (cfg == null || cfg.Email != _account.Email || cfg.EffectiveServerUrl != _account.EffectiveServerUrl))
+            if (verifyCurrent && (cfg == null || cfg.Protocol != 2 ||
+                !string.Equals(cfg.Email,original.Email,StringComparison.OrdinalIgnoreCase) ||
+                cfg.EffectiveServerUrl != original.SignInServer || _account.Email != original.Email ||
+                _account.EffectiveServerUrl != original.EffectiveServerUrl))
                 throw new InvalidOperationException("请使用当前账号验证邮箱。");
             if (cfg == null)
             {
@@ -543,7 +569,11 @@ public sealed partial class AccountPage : Page
             else if (cfg.NeedsMigration && !await ConfirmAsync("升级旧版账号？",
                 "将使用已解锁的本机保险箱验证身份。升级后将通过邮箱登录，旧版登录会失效。请先在其他设备保存好修改。","验证并升级")) return;
             saved = await RunAsync("正在保存登录状态…",(ct,_)=>Service.AttachAccountAsync(cfg,ct),reset:true);
-            if (saved && Alive && !_account.SyncEnabled) AccountTabs.SelectedItem = SyncTab;
+            if (saved && Alive && !_account.SyncEnabled)
+            {
+                AccountTabs.SelectedItem = SyncTab;
+                if (switching) Notice("已切换到新版。选择同步范围后，再确认是否上传本机资料。",InfoBarSeverity.Success);
+            }
         }
         finally { if (!saved && cfg!=null) _ = CloudSyncService.AbandonLoginAsync(cfg); }
     }

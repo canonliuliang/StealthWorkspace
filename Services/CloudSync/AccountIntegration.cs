@@ -104,11 +104,30 @@ internal static class AccountIntegration
         prefs.RemoveBookmark("https://example.invalid/private");
         email = freshEmail;
 
+        // The mail challenge goes only to our loopback server. A saved V1
+        // profile must remain usable until the new profile is actually saved.
+        var priorStore = new CloudSyncProfileStore(a,a.GetVaultRootPath());
+        priorStore.Save(new CloudSyncPersistedProfile {
+            LocalVaultIdentity = a.GetWebsiteAccountIdentity(),
+            Config = new CloudSyncConfig { ServerUrl=CloudSyncConfig.LegacyServerUrl, Email=email,
+                UserId="previous", SessionId="previous", AccessToken="fixture-only", Protocol=1, AutoSync=false }
+        });
+        var oldProfile = one.LoadProfile().Config;
+        Verify(oldProfile.UsesPreviousService && oldProfile.SignInServer==CloudSyncConfig.DefaultServerUrl,
+            "previous official profile offers a fresh email sign-in");
         var cfg = await Login(one);
+        Verify(one.CurrentAccount().AccessToken=="fixture-only" && one.LoadProfile().Config.UsesPreviousService,
+            "pending new mailbox verification never replaces a saved login");
         await one.AttachAccountAsync(cfg,default);
+        var changed=one.LoadProfile().Config;
+        Verify(changed.Protocol==2 && !changed.SyncEnabled && !changed.VaultBound && changed.Email==email &&
+            changed.EffectiveServerUrl==endpoint.ToString().TrimEnd('/') && one.CurrentAccount().AccessToken!="fixture-only",
+            "same mailbox switches services without carrying a legacy credential, binding a vault or starting a transfer");
         bool denied=false;
         try { await one.SyncAsync(); } catch (InvalidOperationException) { denied=true; }
-        Verify(denied && (await one.GetOverviewAsync()).Revision==0, "login alone never uploads");
+        var initial=await one.GetOverviewAsync();
+        Verify(denied && initial.Revision==0 && initial.Usage.TotalBytes==0 && initial.Usage.LimitBytes==100000000,
+            "login alone never uploads and reports the 100 MB account quota");
         await one.RenameDeviceAsync("测试电脑 A",default);
         Verify((await one.GetOverviewAsync()).Devices[0].DeviceName=="测试电脑 A","device name reaches Worker");
         prefs.AddBookmark("Private entry", "https://example.invalid/first");

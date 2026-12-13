@@ -242,9 +242,9 @@ export const client = String.raw`"use strict";
     return year + two(d.getMonth()+1) + "/" + two(d.getDate()) + " " + time;
   }
   function size(bytes) {
-    if (bytes < 1024) return bytes + " B";
-    const unit = Math.min(4,Math.floor(Math.log2(bytes) / 10));
-    return Number((bytes/1024**unit).toFixed(1)) + " " + ["B","KB","MB","GB","TB"][unit];
+    if (bytes < 1000) return bytes + " B";
+    const unit = Math.min(5,Math.floor(Math.log10(bytes) / 3));
+    return Number((bytes/1000**unit).toFixed(2)) + " " + ["B","KB","MB","GB","TB","PB"][unit];
   }
   const eventTypes = {
     login:["登录账号","logIn"], logout:["退出登录","logOut"], rename:["修改设备名称","edit"],
@@ -301,6 +301,20 @@ export const client = String.raw`"use strict";
     el("welcome").hidden = true;
     el("account").hidden = false;
     el("mail").textContent = data.email;
+    el("manage").hidden = !data.admin;
+    if (location.search==="?admin") {
+      if (data.admin) { location.replace("/admin"); return; }
+      history.replaceState(null,"","/");
+      toast("此账号没有管理权限。");
+    }
+    el("capacity").hidden = !data.quota;
+    if (data.quota) {
+      const {usedBytes,limitBytes}=data.quota;
+      el("spaceBar").max = Math.max(1,limitBytes);
+      el("spaceBar").value = limitBytes ? Math.min(usedBytes,limitBytes) : 1;
+      el("spaceValue").textContent = size(usedBytes)+" / "+size(limitBytes)+(usedBytes>=limitBytes ? " · 已达上限" : "");
+      el("spaceBar").setAttribute("aria-valuetext",el("spaceValue").textContent);
+    }
     el("syncTitle").textContent = syncTitle(sync);
     el("syncInfo").textContent = !sync.linked ? "在桌面版中关联本机保险箱" :
       !sync.revision ? "请在桌面版确认同步范围" : "上次更新 " + date(sync.updated,true) + " · " + size(sync.bytes);
@@ -325,6 +339,11 @@ export const client = String.raw`"use strict";
     dialog.close();
     clearDialog();
     el("account").hidden = true;
+    el("manage").hidden = el("capacity").hidden = true;
+    el("spaceValue").textContent = "";
+    el("spaceBar").value = 0;
+    el("spaceBar").max = 1;
+    el("spaceBar").removeAttribute("aria-valuetext");
     document.body.classList.remove("signed");
     el("welcome").hidden = false;
     for (const id of ["mail","devices","events","syncTitle","syncInfo","count"]) el(id).replaceChildren();
@@ -463,6 +482,11 @@ export const client = String.raw`"use strict";
   el("detail").onclick = () => {
     open("云端同步");
     const sync = account.sync;
+    if (account.quota) {
+      const {usedBytes,limitBytes}=account.quota;
+      facts([["已用空间",size(usedBytes)],["总额度",size(limitBytes)],["剩余空间",size(Math.max(0,limitBytes-usedBytes))]]);
+      paragraph("用量包括加密文件、保留的版本和未完成的上传。相同分片只计一次。达到额度后仍可下载已有资料。");
+    }
     facts([["同步状态",syncTitle(sync)],...(sync.updated ? [
       ["上次更新",date(sync.updated)],["云端版本",String(sync.revision)],["加密数据大小",size(sync.bytes)]
     ] : [])]);

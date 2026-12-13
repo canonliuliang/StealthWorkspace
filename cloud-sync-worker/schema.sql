@@ -111,3 +111,52 @@ CREATE INDEX IF NOT EXISTS stage_owner ON snapshot_stages(user_id, started_at);
 CREATE INDEX IF NOT EXISTS object_age ON sync_objects(user_id, updated_at);
 CREATE INDEX IF NOT EXISTS code_expiry ON email_challenges(expires);
 CREATE INDEX IF NOT EXISTS limiter_expiry ON send_limits(window);
+
+-- RC4.3.0. Additive and repeatable, including on a populated V2 database.
+-- Assign a verified account by immutable id out of band. No signup or HTTP
+-- request can claim, delegate or change this role.
+CREATE TABLE IF NOT EXISTS service_admins (
+    user_id TEXT PRIMARY KEY NOT NULL REFERENCES accounts(user_id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS storage_policy (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    default_bytes INTEGER NOT NULL CHECK(default_bytes BETWEEN 0 AND 9007199254740991),
+    revision INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO storage_policy(id,default_bytes) VALUES (1,100000000);
+CREATE TABLE IF NOT EXISTS storage_overrides (
+    user_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    limit_bytes INTEGER NOT NULL CHECK(limit_bytes BETWEEN 0 AND 9007199254740991)
+);
+CREATE TABLE IF NOT EXISTS storage_changes (
+    revision INTEGER PRIMARY KEY,
+    change_id TEXT NOT NULL UNIQUE,
+    actor TEXT NOT NULL,
+    target TEXT,
+    old_bytes INTEGER,
+    new_bytes INTEGER,
+    changed_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS storage_reservations (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    object_key TEXT NOT NULL,
+    lease TEXT NOT NULL UNIQUE,
+    growth INTEGER NOT NULL CHECK(growth>=0),
+    expires_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id,object_key)
+);
+CREATE INDEX IF NOT EXISTS reservation_expiry ON storage_reservations(user_id,expires_at);
+CREATE INDEX IF NOT EXISTS user_created ON users(created_at DESC,id);
+CREATE INDEX IF NOT EXISTS user_ref ON users(substr(replace(id,'-',''),1,12));
+
+-- Each physical ciphertext key counts once, even when two snapshots share
+-- the same part. A staged D1 chunk set is covered by its upload reservation.
+CREATE VIEW IF NOT EXISTS storage_usage AS
+SELECT u.id AS user_id, COALESCE(o.limit_bytes,p.default_bytes) AS limit_bytes,
+       o.limit_bytes AS override_bytes,
+       COALESCE((SELECT SUM(byte_length) FROM sync_objects s
+                 WHERE s.user_id=u.id AND s.storage_kind<>'staging'),0) AS used_bytes,
+       COALESCE((SELECT SUM(growth) FROM storage_reservations r
+                 WHERE r.user_id=u.id AND r.expires_at>unixepoch()),0) AS reserved_bytes
+FROM users u JOIN storage_policy p ON p.id=1
+LEFT JOIN storage_overrides o ON o.user_id=u.id;

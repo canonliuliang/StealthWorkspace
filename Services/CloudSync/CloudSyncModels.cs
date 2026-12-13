@@ -16,6 +16,7 @@ public sealed class CloudSyncConfig : IJsonOnDeserializing
     public const string DefaultServerUrl = "https://sync.stealthworkspace.win";
     public const string LegacyServerUrl = "https://stealth-cloud-sync.stealth-sync-liu.workers.dev";
     internal const string AccountCenterUrl = "https://id.stealthworkspace.win/";
+    internal const string AdminCenterUrl = AccountCenterUrl + "admin";
     internal static bool IsLegacyService(string? url) =>
         string.Equals(url?.Trim().TrimEnd('/'),LegacyServerUrl,StringComparison.OrdinalIgnoreCase);
     internal static bool IsOfficialService(string? url) => url?.Trim().TrimEnd('/').ToLowerInvariant() is
@@ -63,7 +64,13 @@ public sealed class CloudSyncConfig : IJsonOnDeserializing
 
 public sealed record CloudAccountDisplay(bool IsSignedIn, string Email, string EffectiveServerUrl, string DeviceName, bool AutoSync,
     bool IncludeMedia = true, bool SyncEnabled = false, int Protocol = 0, bool VaultBound = false,
-    string Storage = "", long MaxBlobBytes = 0, long RemoteRevision = 0, bool PasswordPending = false, bool IncludeBookmarks = true);
+    string Storage = "", long MaxBlobBytes = 0, long RemoteRevision = 0, bool PasswordPending = false, bool IncludeBookmarks = true)
+{
+    // Only a NEW mailbox challenge may move to the new service. Existing
+    // credentials, sync jobs and private servers keep their original origin.
+    internal bool UsesPreviousService => Protocol != 2 && CloudSyncConfig.IsLegacyService(EffectiveServerUrl);
+    internal string SignInServer => UsesPreviousService ? CloudSyncConfig.DefaultServerUrl : EffectiveServerUrl;
+}
 
 public sealed record AccountEvent(string Device, string Kind, long HappenedAt);
 internal sealed record EmailChallenge(string ChallengeId, int ResendSeconds, int ExpiresSeconds);
@@ -179,7 +186,8 @@ public sealed record CloudSyncStorageUsage(
     int BlobCount,
     long BlobBytes,
     long MetaBytes,
-    DateTime? LastUpdatedAtUtc);
+    DateTime? LastUpdatedAtUtc,
+    long? LimitBytes = null);
 
 public sealed record CloudSyncDeviceSession(
     string SessionId,
@@ -198,7 +206,7 @@ public sealed record CloudSyncOverview(
     string Storage,
     long MaxBlobBytes,
     CloudSyncStorageUsage Usage,
-    List<CloudSyncDeviceSession> Devices, List<AccountEvent>? Events = null);
+    List<CloudSyncDeviceSession> Devices, List<AccountEvent>? Events = null, bool Admin = false);
 
 internal sealed class CloudSyncPersistedProfile
 {

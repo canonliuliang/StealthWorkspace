@@ -14,12 +14,13 @@ internal static class AccountSignIn
 {
     private static Style Style(string key) => (Style)Application.Current.Resources[key];
 
-    internal static async Task<SignInResult?> ShowAsync(XamlRoot host, bool setup, string? savedEmail = null, string? server = null, bool verifyCurrent = false)
+    internal static async Task<SignInResult?> ShowAsync(XamlRoot host, bool setup, string? savedEmail = null, string? server = null,
+        bool verifyCurrent = false, bool switchService = false)
     {
         var service = CloudSyncService.Instance;
         using var lifetime = new CancellationTokenSource();
         var panel = new StackPanel { Spacing = 14, Width = Math.Clamp(host.Size.Width - 112,240,346) };
-        var dialog = WorkspaceDialogs.Details(host,"登录 Stealth",panel);
+        var dialog = WorkspaceDialogs.Details(host,switchService ? "切换到新版账号" : "登录 Stealth",panel);
         const string instructions = "输入邮箱获取验证码。首次验证后会自动创建账号。";
         const string legacyInstructions = "使用旧版服务的邮箱和原保险箱主密码继续。原有资料保留在旧服务。";
         var hint = new TextBlock { Text = instructions, TextWrapping = TextWrapping.Wrap,
@@ -48,7 +49,9 @@ internal static class AccountSignIn
             email.IsReadOnly = true;
             address.IsReadOnly = true;
             switchMode.Visibility = custom.Visibility = Visibility.Collapsed;
-            hint.Text = "验证当前邮箱以继续。邮箱验证码只用于账号登录。";
+            hint.Text = switchService
+                ? "验证邮箱后，这台电脑将使用新版服务。旧云端副本和本机资料都会保留。确认同步范围前不会上传。"
+                : "验证当前邮箱以继续。邮箱验证码只用于账号登录。";
         }
         AutomationProperties.SetAutomationId(address,"AccountServer");
         AutomationProperties.SetAutomationId(custom,"ServerSettings");
@@ -86,7 +89,7 @@ internal static class AccountSignIn
         void Caption()
         {
             action.Content = busy ? (requesting ? "正在发送…" : "正在验证…")
-                : legacy ? "使用旧账号继续" : challenge==null ? "发送验证码" : "验证并登录";
+                : legacy ? "使用旧账号继续" : challenge==null ? "发送验证码" : switchService ? "验证并切换" : "验证并登录";
             action.IsEnabled = !busy;
             email.IsEnabled = address.IsEnabled = code.IsEnabled = back.IsEnabled = custom.IsEnabled = switchMode.IsEnabled = !busy;
             switchMode.Content = legacy ? "验证码登录" : "旧版账号";
