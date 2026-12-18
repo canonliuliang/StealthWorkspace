@@ -3,19 +3,61 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:StealthWorkspace.Controls"
     KeyDown="Manager_KeyDown">
-    <Grid Padding="12,12,10,8" RowSpacing="8">
+    <Grid Padding="14,14,14,10" RowSpacing="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <Grid ColumnSpacing="2">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBlock Style="{StaticResource StealthSubtitleStyle}" Text="收藏夹" Margin="3,0" VerticalAlignment="Center"/>
             <Button x:Name="OpenWorkspaceBtn" Grid.Column="1" Width="32" Height="32" Padding="0" Style="{ThemeResource SubtleButtonStyle}"
                     Click="OpenWorkspace_Click" ToolTipService.ToolTip="在独立「收藏夹」页面管理全部收藏、文件夹与网站组" AutomationProperties.Name="收藏夹管理页面">
                 <FontIcon Glyph="&#xE74C;" FontSize="{StaticResource ToolbarIconSize}"/>
             </Button>
-            <ToggleButton x:Name="AllLevels" Grid.Column="2" Width="32" Height="32" Padding="0"
+            <Button x:Name="MoreActions" Grid.Column="2" Width="32" Height="32" Padding="0" Style="{ThemeResource SubtleButtonStyle}"
+                    ToolTipService.ToolTip="更多操作与导入导出" AutomationProperties.Name="导入和导出收藏">
+                <FontIcon Glyph="&#xE712;" FontSize="{StaticResource ToolbarIconSize}"/>
+                <Button.Flyout><MenuFlyout>
+                    <MenuFlyoutItem Text="在独立页面管理全部收藏…" Icon="Manage" Click="OpenWorkspace_Click"/>
+                    <MenuFlyoutSeparator/>
+                    <MenuFlyoutItem x:Name="ImportButton" Text="从 Chrome 导入…" Click="Import_Click"/>
+                    <MenuFlyoutItem x:Name="ExportButton" Text="导出为 HTML…" Click="Export_Click"/>
+                </MenuFlyout></Button.Flyout>
+            </Button>
+            <Button x:Name="CloseRail" Grid.Column="3" Width="32" Height="32" Padding="0" Style="{ThemeResource SubtleButtonStyle}"
+                    ToolTipService.ToolTip="收起收藏夹" AutomationProperties.Name="收起收藏夹" Click="Close_Click">
+                <FontIcon Glyph="&#xE711;" FontSize="{StaticResource ToolbarIconSize}"/>
+            </Button>
+        </Grid>
+        <Grid Grid.Row="1" x:Name="SearchRow">
+            <TextBox x:Name="Filter" Style="{StaticResource PanelSearchStyle}" Padding="34,6,8,6" MaxLength="200" PlaceholderText="搜索收藏"
+                     AutomationProperties.Name="搜索全部收藏和文件夹" TextChanged="Filter_Changed"/>
+            <FontIcon Margin="11,0" HorizontalAlignment="Left" IsHitTestVisible="False" Glyph="&#xE721;" FontSize="{StaticResource ToolbarIconSize}"
+                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw"/>
+        </Grid>
+        <Grid Grid.Row="2" ColumnSpacing="4" x:Name="Actions">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Button x:Name="CurrentPage" HorizontalAlignment="Stretch" Click="CurrentPage_Click" Padding="8,5"
+                    BorderThickness="0" Background="{ThemeResource StealthBrandSubtleBrush}" Foreground="{ThemeResource StealthBrandBrush}">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE734;" FontSize="{StaticResource ToolbarIconSize}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource StealthNoteStyle}" x:Name="CurrentLabel" Text="收藏本页" TextTrimming="CharacterEllipsis"/>
+                </Grid>
+            </Button>
+            <Button Grid.Column="1" x:Name="AddLink" Width="34" Height="32" Padding="0" Click="AddLink_Click"
+                    Style="{ThemeResource SubtleButtonStyle}" ToolTipService.ToolTip="添加链接" AutomationProperties.Name="添加链接">
+                <FontIcon Glyph="&#xE71B;" FontSize="{StaticResource ToolbarIconSize}"/>
+            </Button>
+            <Button Grid.Column="2" x:Name="Create" Width="34" Height="32" Padding="0" Click="Create_Click"
+                    Style="{ThemeResource SubtleButtonStyle}" ToolTipService.ToolTip="新建文件夹" AutomationProperties.Name="新建文件夹">
+                <FontIcon Glyph="&#xE8F4;" FontSize="{StaticResource ToolbarIconSize}"/>
+            </Button>
+        </Grid>
+        <Grid Grid.Row="3" x:Name="DirectoryHeader" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="0,7,0,0" ColumnSpacing="6">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <ToggleButton x:Name="AllLevels" Grid.Column="3" Width="32" Height="32" Padding="0"
                           Background="Transparent" BorderThickness="0"
                           Checked="AllLevels_Changed" Unchecked="AllLevels_Changed" AutomationProperties.Name="显示全部层级"
                           ToolTipService.ToolTip="显示全部层级的收藏和文件夹">
@@ -29,59 +71,22 @@
                 </ToggleButton.Resources>
                 <FontIcon Glyph="&#xE8FD;" FontSize="{StaticResource ToolbarIconSize}"/>
             </ToggleButton>
-            <Button x:Name="MoreActions" Grid.Column="3" Width="32" Height="32" Padding="0" Style="{ThemeResource SubtleButtonStyle}"
-                    ToolTipService.ToolTip="更多操作与导入导出" AutomationProperties.Name="导入和导出收藏">
-                <FontIcon Glyph="&#xE712;" FontSize="{StaticResource ToolbarIconSize}"/>
-                <Button.Flyout><MenuFlyout>
-                    <MenuFlyoutItem Text="在独立页面管理全部收藏…" Icon="Manage" Click="OpenWorkspace_Click"/>
-                    <MenuFlyoutSeparator/>
-                    <MenuFlyoutItem x:Name="ImportButton" Text="从 Chrome 导入…" Click="Import_Click"/>
-                    <MenuFlyoutItem x:Name="ExportButton" Text="导出为 HTML…" Click="Export_Click"/>
-                </MenuFlyout></Button.Flyout>
-            </Button>
-            <Button x:Name="CloseRail" Grid.Column="4" Width="32" Height="32" Padding="0" Style="{ThemeResource SubtleButtonStyle}"
-                    ToolTipService.ToolTip="收起收藏夹" AutomationProperties.Name="收起收藏夹" Click="Close_Click">
-                <FontIcon Glyph="&#xE974;" FontSize="{StaticResource ToolbarIconSize}"/>
-            </Button>
-        </Grid>
-        <Grid Grid.Row="1" x:Name="SearchRow">
-            <TextBox x:Name="Filter" Style="{StaticResource PanelSearchStyle}" Padding="34,6,8,6" MaxLength="200" PlaceholderText="搜索收藏"
-                     AutomationProperties.Name="搜索全部收藏和文件夹" TextChanged="Filter_Changed"/>
-            <FontIcon Margin="11,0" HorizontalAlignment="Left" IsHitTestVisible="False" Glyph="&#xE721;" FontSize="{StaticResource ToolbarIconSize}"
-                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw"/>
-        </Grid>
-        <Grid Grid.Row="2" ColumnSpacing="4" x:Name="Actions">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <Button x:Name="CurrentPage" HorizontalAlignment="Stretch" Click="CurrentPage_Click" Padding="8,4">
-                <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE734;" FontSize="{StaticResource ToolbarIconSize}"/><TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="CurrentLabel" Text="收藏本页"/></StackPanel>
-            </Button>
-            <Button Grid.Column="1" x:Name="AddLink" Width="34" Height="32" Padding="0" Click="AddLink_Click"
-                    Style="{ThemeResource SubtleButtonStyle}" ToolTipService.ToolTip="添加链接" AutomationProperties.Name="添加链接">
-                <FontIcon Glyph="&#xE71B;" FontSize="{StaticResource ToolbarIconSize}"/>
-            </Button>
-            <Button Grid.Column="2" x:Name="Create" Width="34" Height="32" Padding="0" Click="Create_Click"
-                    Style="{ThemeResource SubtleButtonStyle}" ToolTipService.ToolTip="新建文件夹" AutomationProperties.Name="新建文件夹">
-                <FontIcon Glyph="&#xE8F4;" FontSize="{StaticResource ToolbarIconSize}"/>
-            </Button>
-        </Grid>
-        <Grid Grid.Row="3" x:Name="DirectoryHeader" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="0,7,0,0" ColumnSpacing="6">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <Button x:Name="Up" Width="32" Height="32" MinWidth="0" MinHeight="0" Padding="0" Click="Up_Click"
                     Style="{ThemeResource SubtleButtonStyle}" AutomationProperties.Name="返回上一级文件夹" ToolTipService.ToolTip="返回上一级">
                 <FontIcon Glyph="&#xE72B;" FontSize="{StaticResource ToolbarIconSize}"/>
             </Button>
-            <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="Location" Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Style="{StaticResource StealthStrongStyle}" x:Name="Location" Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             <TextBlock Style="{StaticResource StealthCountStyle}" x:Name="Count" Grid.Column="2" Margin="0,0,4,0" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
         </Grid>
         <Grid Grid.Row="4">
             <ListView x:Name="Rows" AutomationProperties.AutomationId="Rows" SelectionMode="Single" IsItemClickEnabled="True"
                       ContainerContentChanging="RowContainer_Changing" ItemClick="Row_Click" KeyDown="Rows_KeyDown"
-                      Padding="0,0,8,0"
+                      Padding="0,0,4,0"
                       HorizontalContentAlignment="Stretch" AutomationProperties.Name="收藏列表">
                 <ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions>
-                <ListView.ItemContainerStyle><Style TargetType="ListViewItem">
-                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="6,3"/>
-                    <Setter Property="MinHeight" Value="34"/>
+                <ListView.ItemContainerStyle><Style TargetType="ListViewItem" BasedOn="{StaticResource BookmarkDirectoryItemStyle}">
+                    <Setter Property="Padding" Value="12,5,4,5"/>
+                    <Setter Property="MinHeight" Value="46"/>
                 </Style></ListView.ItemContainerStyle>
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="local:BookmarkManagerEntry" x:DefaultBindMode="OneTime">
@@ -95,13 +100,16 @@
                                 <MenuFlyoutItem Text="删除…" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Tag="{x:Bind}" Click="Remove_Click"/>
                             </MenuFlyout></Grid.ContextFlyout>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <FontIcon Glyph="{x:Bind Glyph}" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <Grid Width="30" Height="30" CornerRadius="8" VerticalAlignment="Center">
+                                <Border Visibility="{x:Bind FolderVisibility}" Background="{ThemeResource StealthBrandSubtleBrush}"/>
+                                <FontIcon Glyph="{x:Bind Glyph}" FontSize="15" Foreground="{ThemeResource StealthBrandBrush}" AutomationProperties.AccessibilityView="Raw"/>
+                            </Grid>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                 <TextBlock Style="{StaticResource StealthBodyStyle}" Text="{x:Bind Title}" TextTrimming="CharacterEllipsis"/>
                                 <TextBlock Style="{StaticResource StealthNoteStyle}" Text="{x:Bind ParentPath}" Visibility="{x:Bind DetailVisibility}" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                             </StackPanel>
                             <Button Grid.Column="2" Tag="{x:Bind}" Click="EditEntry_Click" MinWidth="28" MinHeight="28" Padding="4"
-                                    Opacity="0.45" Style="{ThemeResource SubtleButtonStyle}" ToolTipService.ToolTip="编辑或移动"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{ThemeResource SubtleButtonStyle}" ToolTipService.ToolTip="编辑或移动"
                                     AutomationProperties.Name="{x:Bind EditLabel}" AutomationProperties.AutomationId="{x:Bind EditId}">
                                 <FontIcon Glyph="&#xE70F;" FontSize="{StaticResource AuxiliaryIconSize}"/>
                             </Button>

@@ -20,7 +20,12 @@ public sealed record BookmarkManagerEntry(object Value, string Title, string Par
     public string AccessibleName => (Value is BookmarkFolder ? "文件夹，" : "链接，") + Title +
         (ParentPath.Length == 0 ? "" : "，" + ParentPath);
     public string EditLabel => "编辑或移动" + AccessibleName;
-    public string Glyph => Value is BookmarkFolder ? "\uE8B7" : "\uE71B";
+    public string Glyph => Value switch
+    {
+        BookmarkFolder { IsTabGroup: true } => "\uE8F1",
+        BookmarkFolder => "\uE8B7",
+        _ => "\uE71B"
+    };
     public string Hint => Value is BookmarkItem { ContainsLoginInfo: false } b ? b.Url : Title;
     public Visibility FolderVisibility => Value is BookmarkFolder ? Visibility.Visible : Visibility.Collapsed;
     public Visibility LinkActionVisibility => Value is BookmarkItem { ContainsLoginInfo: false } ? Visibility.Visible : Visibility.Collapsed;
@@ -165,7 +170,7 @@ public sealed partial class BookmarkManager : UserControl
         bool searching = query.Length != 0;
         bool allLevels = AllLevels.IsChecked == true;
         Up.Visibility = searching || allLevels || folder != null ? Visibility.Visible : Visibility.Collapsed;
-        Location.Text = searching ? "搜索结果" : allLevels ? "全部层级" : folder?.Name ?? "全部收藏";
+        Location.Text = searching ? "搜索结果" : allLevels ? "全部收藏" : folder?.Name ?? "收藏栏";
         ToolTipService.SetToolTip(Location, searching ? "搜索全部文件夹" : library.PathName(_current));
         IEnumerable<object> entries = searching
             ? library.Folders.Where(f => f.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).Cast<object>()

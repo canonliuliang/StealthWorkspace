@@ -7,6 +7,7 @@
     CornerRadius="{StaticResource OverlayCornerRadius}"
     DefaultButton="None">
     <ContentDialog.Resources>
+        <CollectionViewSource x:Name="BookmarkSections" IsSourceGrouped="True"/>
         <x:Double x:Key="ContentDialogMaxWidth">900</x:Double>
         <x:Double x:Key="ContentDialogMaxHeight">680</x:Double>
     </ContentDialog.Resources>
@@ -61,10 +62,13 @@
                 <ColumnDefinition Width="220" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Grid x:Name="SearchHost">
-                <TextBox x:Name="SearchBox" Style="{StaticResource PanelSearchStyle}" Padding="34,6,8,6" PlaceholderText="搜索标题、网址或文件夹"
+            <Grid x:Name="SearchHost" ColumnSpacing="6">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <ComboBox x:Name="FolderSelector" Width="132" Visibility="Collapsed" DisplayMemberPath="Name"
+                          SelectionChanged="FolderTree_SelectionChanged" AutomationProperties.Name="选择收藏目录"/>
+                <TextBox Grid.Column="1" x:Name="SearchBox" Style="{StaticResource PanelSearchStyle}" Padding="34,6,8,6" PlaceholderText="搜索标题、网址或文件夹"
                          AutomationProperties.Name="搜索收藏夹" TextChanged="SearchBox_TextChanged" />
-                <FontIcon Margin="11,0" HorizontalAlignment="Left" IsHitTestVisible="False" Glyph="&#xE721;" FontSize="14"
+                <FontIcon Grid.Column="1" Margin="11,0" HorizontalAlignment="Left" IsHitTestVisible="False" Glyph="&#xE721;" FontSize="14"
                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw" />
             </Grid>
             <Border x:Name="BatchTools" Grid.Column="1" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
@@ -131,36 +135,47 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- Left Pane: Folder Tree -->
-            <Border x:Name="FolderPane" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                    CornerRadius="{StaticResource ControlCornerRadius}" Padding="4">
-                <ListView x:Name="FolderTreeList" SelectionMode="Single" SelectionChanged="FolderTree_SelectionChanged"
-                          AutomationProperties.Name="收藏夹目录">
-                    <ListView.ItemContainerStyle>
-                        <Style TargetType="ListViewItem">
-                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                            <Setter Property="Padding" Value="6,4" />
-                            <Setter Property="MinHeight" Value="34" />
-                            <Setter Property="CornerRadius" Value="6" />
-                        </Style>
-                    </ListView.ItemContainerStyle>
+            <Grid x:Name="FolderPane">
+                <ListView x:Name="FolderTreeList" SelectionMode="Single"
+                          SelectionChanged="FolderTree_SelectionChanged"
+                          ItemContainerStyle="{StaticResource BookmarkDirectoryItemStyle}"
+                          ItemsSource="{x:Bind BookmarkSections.View, Mode=OneWay}"
+                          HorizontalContentAlignment="Stretch" SingleSelectionFollowsFocus="False"
+                          AutomationProperties.Name="收藏夹目录" ScrollViewer.HorizontalScrollMode="Disabled">
+                    <ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions>
+                    <ListView.ItemsPanel>
+                        <ItemsPanelTemplate><ItemsStackPanel AreStickyGroupHeadersEnabled="False"/></ItemsPanelTemplate>
+                    </ListView.ItemsPanel>
+                    <ListView.GroupStyle>
+                        <GroupStyle HeaderContainerStyle="{StaticResource BookmarkDirectorySectionStyle}">
+                            <GroupStyle.HeaderTemplate>
+                                <DataTemplate x:DataType="local:BookmarkDirectorySection" x:DefaultBindMode="OneTime">
+                                    <Grid Margin="{x:Bind HeaderMargin}" Padding="16,12,12,6" MinHeight="42"
+                                          BorderThickness="{x:Bind HeaderBorder}" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                                        <TextBlock Text="{x:Bind Title}" Style="{StaticResource BookmarkDirectoryHeadingStyle}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </GroupStyle.HeaderTemplate>
+                        </GroupStyle>
+                    </ListView.GroupStyle>
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="local:BookmarkFolderNode" x:DefaultBindMode="OneTime">
-                            <Grid ColumnSpacing="8" Margin="{x:Bind IndentMargin}">
+                            <Grid ColumnSpacing="10" Margin="{x:Bind IndentMargin}" Background="Transparent" Tag="{x:Bind}"
+                                  AutomationProperties.Name="{x:Bind AccessibleName}" ToolTipService.ToolTip="{x:Bind Name}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="18"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <FontIcon Glyph="{x:Bind Glyph}" FontSize="13" Foreground="{ThemeResource StealthBrandBrush}" VerticalAlignment="Center" />
-                                <TextBlock Style="{StaticResource StealthNoteStyle}" Grid.Column="1" Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                <TextBlock Style="{StaticResource StealthCountStyle}" Grid.Column="2" Text="{x:Bind CountLabel}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
+                                <TextBlock Grid.Column="1" Text="{x:Bind Name}" Style="{StaticResource StealthBodyStyle}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="2" Text="{x:Bind CountLabel}" Style="{StaticResource StealthCountStyle}"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
                             </Grid>
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>
-            </Border>
+            </Grid>
 
             <!-- Right Pane: Items + Inline Confirmation / Quick Editor -->
             <Border x:Name="EntriesPane" Grid.Column="1" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"

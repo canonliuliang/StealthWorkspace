@@ -84,12 +84,36 @@ namespace StealthWorkspace
             {
                 SettingsService.Instance.EditBookmarkFolder(bmSession, null, "", "设计灵感", null);
                 var designFolder = SettingsService.Instance.GetBookmarkLibrary().Folders.FirstOrDefault(f => f.Name == "设计灵感");
+                if (designFolder == null) throw new InvalidOperationException("Missing visual fixture folder.");
+                SettingsService.Instance.EditBookmarkFolder(bmSession, null, designFolder.Id, "交互动效", null);
+                SettingsService.Instance.EditBookmarkFolder(bmSession, null, "", "产品与开发", null);
+                SettingsService.Instance.EditBookmarkFolder(bmSession, null, "", "稍后阅读 · Windows 应用设计指南与无障碍规范", null);
                 SettingsService.Instance.EditBookmark(bmSession, null, "Fluent 2 Design System", "https://fluent2.microsoft.design/", designFolder?.Id ?? "");
                 SettingsService.Instance.EditBookmark(bmSession, null, "GitHub · StealthWorkspace", "https://github.com/canonliuliang/StealthWorkspace", "");
                 SettingsService.Instance.SaveTabGroup(bmSession, "日常开发组合", [
                     new BookmarkItem { Title = "GitHub", Url = "https://github.com/" },
                     new BookmarkItem { Title = "Cloudflare", Url = "https://dash.cloudflare.com/" }
                 ]);
+                var library = SettingsService.Instance.GetBookmarkLibrary();
+                var group = library.Folders.Single(f => f.IsTabGroup);
+                if (new BookmarkDirectory(library, group.Id, false, true).Selected.Id != group.Id)
+                    throw new InvalidOperationException("Bookmark group lost during browser handoff.");
+                var tab = browser.SmokeSelectedTab ?? throw new InvalidOperationException("Missing active browser tab.");
+                MediaAcceptance.Invoke((Button)tab.FindName("ManageBarBookmarks"));
+                await WaitAboutAsync(() => tab.ActiveBarEditor is { IsLoaded: true, ActualWidth: > 0 }, "bookmark side pane");
+                await Task.Delay(400);
+                var rail = tab.ActiveBarEditor!;
+                await UiCapture.SaveAsync((FrameworkElement)tab.FindName("BookmarkBar"), "bookmarks-browser.png");
+                MediaAcceptance.Invoke((Button)rail.FindName("CloseRail"));
+                await WaitAboutAsync(() => tab.ActiveBarEditor == null, "bookmark side pane closed");
+
+                var dialog = new BookmarkWorkspaceDialog(bmSession) { XamlRoot = RootGrid.XamlRoot };
+                var showDialog = WorkspaceDialogs.ShowAsync(dialog);
+                await WaitAboutAsync(() => dialog.IsLoaded && dialog.FindName("ItemsList") is ListView { Items.Count: > 0 }, "populated bookmark dialog");
+                await Task.Delay(420);
+                await UiCapture.SaveAsync(dialog, "bookmarks-dialog.png");
+                dialog.Hide();
+                await showDialog;
             }
             double browserWidth = NavFrame.ActualWidth;
             foreach (var (type, name) in new[] { (typeof(BookmarksPage), "bookmarks"), (typeof(VaultPage), "vault"),
@@ -144,18 +168,52 @@ namespace StealthWorkspace
                         throw new InvalidOperationException("Expected populated bookmarks with no batch commands.");
                     MediaAcceptance.Invoke(selectAll);
                     await WaitAboutAsync(() => rows.SelectedItems.Count == rows.Items.Count && bar.Visibility == Visibility.Visible, "show batch commands");
+                    if (rows.Items.OfType<BookmarksPageRow>().Any(row => row.CheckVisibility != Visibility.Visible))
+                        throw new InvalidOperationException("Missing bookmark selection indicators.");
                     await Capture("bookmarks-selected");
                     MediaAcceptance.Invoke(selectAll);
                     await WaitAboutAsync(() => rows.SelectedItems.Count == 0 && bar.Visibility == Visibility.Collapsed, "clear selection");
                     var split = (SplitView)bookmarks.FindName("SplitRoot");
+                    var tree = (ListView)bookmarks.FindName("FolderTreeList");
+                    var title = (TextBlock)bookmarks.FindName("ScopeTitleText");
+                    void CheckDirectory()
+                    {
+                        if (tree.SelectedItem is not BookmarkFolderNode node || node.Count != rows.Items.Count || title.Text != node.Name)
+                            throw new InvalidOperationException("Bookmark directory and contents disagree.");
+                    }
+                    CheckDirectory();
                     if (split.DisplayMode == SplitViewDisplayMode.Overlay)
                     {
-                        MediaAcceptance.Invoke((Button)bookmarks.FindName("FolderDrawerButton"));
+                        var trigger = (Button)bookmarks.FindName("FolderDrawerButton");
+                        MediaAcceptance.Invoke(trigger);
                         await WaitAboutAsync(() => split.IsPaneOpen, "open bookmark directory");
                         await Capture("bookmarks-directory");
-                        ((ListView)bookmarks.FindName("FolderTreeList")).SelectedIndex = 1;
-                        await WaitAboutAsync(() => !split.IsPaneOpen && rows.Items.Count > 0, "navigate to root folder");
+                        if (!split.IsPaneOpen || !tree.IsLoaded || tree.ActualWidth < 160 || tree.ActualHeight < 40)
+                            throw new InvalidOperationException($"Drawer not visible: open={split.IsPaneOpen} size={tree.ActualWidth}x{tree.ActualHeight}");
                     }
+                    tree.SelectedIndex = 1;
+                    await WaitAboutAsync(() => (split.DisplayMode == SplitViewDisplayMode.Inline || !split.IsPaneOpen)
+                        && title.Text == "收藏栏" && rows.Items.Count > 0, "navigate to root folder");
+                    CheckDirectory();
+                    tree.SelectedIndex = 2;
+                    CheckDirectory();
+                    var folder = tree.Items.OfType<BookmarkFolderNode>().Single(n => n.Name == "设计灵感");
+                    tree.SelectedItem = folder;
+                    await WaitAboutAsync(() => title.Text == folder.Name, "open nested collection");
+                    CheckDirectory();
+                    await Capture("bookmarks-folder");
+                    tree.SelectedItem = tree.Items.OfType<BookmarkFolderNode>().Single(n => n.Depth == 1);
+                    CheckDirectory();
+                    MediaAcceptance.Invoke((Button)bookmarks.FindName("ScopeBackButton"));
+                    await WaitAboutAsync(() => title.Text == folder.Name, "back to parent");
+                    CheckDirectory();
+                    var filter = (TextBox)bookmarks.FindName("SearchBox");
+                    filter.Text = "Cloudflare";
+                    await WaitAboutAsync(() => rows.Items.Count == 1 && title.Text == "搜索结果", "search across directories");
+                    tree.SelectedIndex = 0;
+                    await WaitAboutAsync(() => filter.Text.Length == 0 && title.Text == "全部收藏", "leave search via directory");
+                    CheckDirectory();
+                    SmokeTest.Report("bookmarks: root, group, nested folder, empty child, back, global search and counts verified");
                 }
                 if (NavFrame.Content is SettingsPage settings)
                 {

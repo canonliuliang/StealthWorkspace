@@ -5,13 +5,6 @@ using StealthWorkspace.Services;
 
 namespace StealthWorkspace.Controls;
 
-public sealed record BookmarkFolderNode(string Id, string Name, int Depth, int Count, bool IsAll)
-{
-    public Thickness IndentMargin => new(Depth * 14, 0, 0, 0);
-    public string Glyph => IsAll ? "\uE8FD" : "\uE8B7";
-    public string CountLabel => Count > 0 ? Count.ToString() : "";
-}
-
 public sealed record BookmarkWorkspaceRow(object Value, string Title, string Subtitle, bool IsFolder)
 {
     public string Glyph => IsFolder ? "\uE8B7" : "\uE71B";
@@ -21,7 +14,7 @@ public sealed partial class BookmarkWorkspaceDialog : ContentDialog
 {
     private void Dismiss_Click(object sender, RoutedEventArgs e) => Hide();
 
-    private const string AllScopeId = "__ALL__";
+    private const string AllScopeId = BookmarkDirectory.All;
     private readonly SettingsService _settings = SettingsService.Instance;
     private readonly SettingsService.BookmarkSession _session;
     private string _selectedScope = AllScopeId;
@@ -70,7 +63,12 @@ public sealed partial class BookmarkWorkspaceDialog : ContentDialog
         bool compact = available < 630;
         AddLinkLabel.Visibility = AddFolderLabel.Visibility = LibrarySummary.Visibility =
             available < 500 ? Visibility.Collapsed : Visibility.Visible;
-        FolderColumn.Width = new GridLength(Math.Clamp(w * 0.3, 110, 220));
+        bool drawer = available < 530;
+        FolderColumn.Width = new GridLength(Math.Clamp(w * .3, 180, 220));
+        FolderPane.Visibility = _firstUse || drawer ? Visibility.Collapsed : Visibility.Visible;
+        FolderSelector.Visibility = _firstUse || !drawer ? Visibility.Collapsed : Visibility.Visible;
+        Grid.SetColumn(EntriesPane, drawer || _firstUse ? 0 : 1);
+        Grid.SetColumnSpan(EntriesPane, drawer || _firstUse ? 2 : 1);
         Grid.SetColumnSpan(SearchHost, compact || BatchTools.Visibility == Visibility.Collapsed ? 2 : 1);
         Grid.SetRow(BatchTools, compact ? 1 : 0);
         Grid.SetColumn(BatchTools, compact ? 0 : 1);
@@ -92,33 +90,15 @@ public sealed partial class BookmarkWorkspaceDialog : ContentDialog
         var library = _settings.GetBookmarkLibrary();
         LibrarySummary.Text = $"共 {library.Folders.Count} 个文件夹 · {library.Items.Count} 条收藏";
 
-        var nodes = new List<BookmarkFolderNode>
-        {
-            new(AllScopeId, "全部收藏", 0, library.Items.Count, true),
-            new("", "收藏栏（根目录）", 0, library.Items.Count(i => i.FolderId == ""), false)
-        };
-        var byParent = library.Folders.ToLookup(f => f.ParentId, StringComparer.Ordinal);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        void Walk(string parentId, int depth)
-        {
-            foreach (var folder in byParent[parentId])
-            {
-                if (!seen.Add(folder.Id)) continue;
-                int count = library.Items.Count(i => i.FolderId == folder.Id);
-                nodes.Add(new(folder.Id, folder.Name, depth, count, false));
-                Walk(folder.Id, depth + 1);
-            }
-        }
-        Walk("", 1);
-
-        if (_selectedScope != AllScopeId && _selectedScope != "" && !library.Folders.Exists(f => f.Id == _selectedScope))
-            _selectedScope = AllScopeId;
-
+        var directory = new BookmarkDirectory(library, _selectedScope, _session.Temporary, separateGroups: false);
+        _selectedScope = directory.Selected.Id;
         _syncingTree = true;
         try
         {
-            FolderTreeList.ItemsSource = nodes;
-            FolderTreeList.SelectedItem = nodes.FirstOrDefault(n => n.Id == _selectedScope) ?? nodes[0];
+            BookmarkSections.Source = directory.Sections;
+            FolderSelector.ItemsSource = directory.Sections.SelectMany(section => section).ToList();
+            FolderTreeList.SelectedItem = directory.Selected;
+            FolderSelector.SelectedItem = directory.Selected;
         }
         finally { _syncingTree = false; }
 
@@ -166,9 +146,7 @@ public sealed partial class BookmarkWorkspaceDialog : ContentDialog
 
         ItemsList.ItemsSource = rows;
         _firstUse = !searching && library.Folders.Count == 0 && library.Items.Count == 0;
-        ManagerTools.Visibility = FolderPane.Visibility = _firstUse ? Visibility.Collapsed : Visibility.Visible;
-        Grid.SetColumn(EntriesPane, _firstUse ? 0 : 1);
-        Grid.SetColumnSpan(EntriesPane, _firstUse ? 2 : 1);
+        ManagerTools.Visibility = _firstUse ? Visibility.Collapsed : Visibility.Visible;
         BatchTools.Visibility = rows.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         ManagerEmpty.Visibility = rows.Length == 0 && InlineEditorCard.Visibility != Visibility.Visible
             ? Visibility.Visible : Visibility.Collapsed;
@@ -200,9 +178,16 @@ public sealed partial class BookmarkWorkspaceDialog : ContentDialog
 
     private void FolderTree_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_syncingTree || FolderTreeList.SelectedItem is not BookmarkFolderNode node) return;
-        _selectedScope = node.Id;
-        RefreshItems();
+        if (_syncingTree || sender is not Microsoft.UI.Xaml.Controls.Primitives.Selector { SelectedItem: BookmarkFolderNode node }) return;
+        _syncingTree = true;
+        try
+        {
+            _selectedScope = node.Id;
+            FolderTreeList.SelectedItem = FolderSelector.SelectedItem = node;
+        }
+        finally { _syncingTree = false; }
+        if (SearchBox.Text.Length > 0) SearchBox.Text = "";
+        else RefreshItems();
     }
 
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => RefreshItems();
