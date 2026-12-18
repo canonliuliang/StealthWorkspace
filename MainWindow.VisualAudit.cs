@@ -93,7 +93,8 @@ namespace StealthWorkspace
             }
             double browserWidth = NavFrame.ActualWidth;
             foreach (var (type, name) in new[] { (typeof(BookmarksPage), "bookmarks"), (typeof(VaultPage), "vault"),
-                (typeof(PlayerPage), "player"), (typeof(CleanerPage), "cleaner"), (typeof(SettingsPage), "settings") })
+                (typeof(PlayerPage), "player"), (typeof(CleanerPage), "cleaner"), (typeof(AccountPage), "account"),
+                (typeof(SettingsPage), "settings") })
             {
                 NavigateToPage(type, null, name, force: true);
                 await WaitAboutAsync(() => NavFrame.Content is Page p && p.GetType() == type && p.IsLoaded, name);
@@ -118,6 +119,19 @@ namespace StealthWorkspace
                     SmokeTest.Report("settings: all three theme choices applied and the final choice was read back from isolated storage");
                 }
                 await Capture(name);
+                if (NavFrame.Content is AccountPage account)
+                {
+                    // A fresh profile opens the guest flow. Never request an email or a challenge.
+                    MediaAcceptance.Invoke((Button)account.FindName("SignInButton"));
+                    ContentDialog? login = null;
+                    await WaitAboutAsync(() => (login = VisualTreeHelper.GetOpenPopupsForXamlRoot(account.XamlRoot)
+                        .Select(p => FindAboutPart<ContentDialog>(p.Child)).FirstOrDefault(d => d?.IsLoaded == true)) != null,
+                        "open sign-in from guest account");
+                    await Task.Delay(420);
+                    await UiCapture.SaveAsync(login!, "sign-in.png");
+                    login!.Hide();
+                    await WaitAboutAsync(() => !login.IsLoaded, "dismiss sign-in without requesting a code");
+                }
                 if (Math.Abs(NavFrame.ActualWidth - browserWidth) > 1)
                     throw new InvalidOperationException($"Pane change shifted {name} from {browserWidth} to {NavFrame.ActualWidth}.");
                 SmokeTest.Report(FormattableString.Invariant($"motion: stable frame width={NavFrame.ActualWidth:F1} DIP on {name}"));

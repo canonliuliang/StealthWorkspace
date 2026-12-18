@@ -21,8 +21,8 @@
                 <Grid.ColumnDefinitions><ColumnDefinition Width="20" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                 <FontIcon Glyph="{x:Bind Glyph}" FontSize="{StaticResource ToolbarIconSize}" VerticalAlignment="Center" />
                 <StackPanel Grid.Column="1" Spacing="2">
-                    <TextBlock Text="{x:Bind Title}" FontSize="14" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{x:Bind Detail}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Style="{StaticResource StealthBodyStyle}" Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Style="{StaticResource StealthNoteStyle}" Text="{x:Bind Detail}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </Grid>
         </DataTemplate>
@@ -88,7 +88,7 @@
                             <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                                 <icons:PrivacyShield xmlns:icons="using:StealthWorkspace.Controls" x:Name="AddressPrivacyShield" Width="18" Height="18" />
                                 <Border x:Name="ShieldBlockedBadge" Background="{ThemeResource StealthBrandSubtleBrush}" CornerRadius="4" Padding="4,0" Visibility="Collapsed">
-                                    <TextBlock x:Name="ShieldBlockedCountText" Text="0" FontSize="12" Foreground="{ThemeResource StealthBrandBrush}" FontWeight="SemiBold" />
+                                    <TextBlock Style="{StaticResource StealthCountStyle}" x:Name="ShieldBlockedCountText" Text="0" Foreground="{ThemeResource StealthBrandBrush}" />
                                 </Border>
                             </StackPanel>
 
@@ -127,11 +127,11 @@
                                             </Grid.ColumnDefinitions>
                                             <icons:PrivacyShield xmlns:icons="using:StealthWorkspace.Controls" x:Name="PermissionShield" Width="30" Height="30" VerticalAlignment="Center" />
                                             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                                <TextBlock x:Name="FlyoutDomainText" Text="站点隐私" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Style="{StaticResource StealthStrongStyle}" x:Name="FlyoutDomainText" Text="站点隐私" TextTrimming="CharacterEllipsis" />
                                                 <StackPanel Orientation="Horizontal" Spacing="6">
-                                                    <TextBlock x:Name="SessionStateText" Text="尚未打开网页" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                    <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="SessionStateText" Text="尚未打开网页" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                                 </StackPanel>
-                                                <TextBlock x:Name="DefaultProtectionText" FontSize="11.5" Foreground="{ThemeResource StealthBrandBrush}" TextWrapping="Wrap" />
+                                                <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="DefaultProtectionText" Foreground="{ThemeResource StealthBrandBrush}" TextWrapping="Wrap" />
                                             </StackPanel>
                                             <Button x:Name="ClosePrivacyButton" Grid.Column="2" Click="CloseFlyout_Click" Style="{ThemeResource SubtleButtonStyle}" Width="30" Height="30" Padding="0" VerticalAlignment="Top" AutomationProperties.Name="关闭站点隐私" ToolTipService.ToolTip="关闭">
                                                 <FontIcon Glyph="&#xE711;" FontSize="{StaticResource AuxiliaryIconSize}" />
@@ -159,7 +159,7 @@
                                                             <ComboBoxItem x:Name="CurrentSiteScope" Content="本站 · 离开本站或关闭标签页后还原" />
                                                             <ComboBoxItem Content="所有网站 · 保存为默认设置" />
                                                         </ComboBox>
-                                                        <TextBlock Text="开启后允许发起权限询问，关闭后直接阻止。" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="2,0,0,0" />
+                                                        <TextBlock Style="{StaticResource StealthNoteStyle}" Text="开启后允许发起权限询问，关闭后直接阻止。" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="2,0,0,0" />
                                                     </StackPanel>
                                                     <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="10" Padding="12,2">
                                                         <StackPanel>
@@ -169,7 +169,7 @@
                                                                     <Border Width="28" Height="28" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                                                                         <FontIcon Glyph="&#xE722;" FontSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                                                                     </Border>
-                                                                    <TextBlock Grid.Column="1" Text="摄像头" FontSize="13.5" VerticalAlignment="Center" />
+                                                                    <TextBlock Style="{StaticResource StealthBodyStyle}" Grid.Column="1" Text="摄像头" VerticalAlignment="Center" />
                                                                     <ToggleSwitch x:Name="CameraRequestToggle" Grid.Column="2" Toggled="PermissionToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="48" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="允许网页请求使用摄像头" ToolTipService.ToolTip="开启后可请求权限，关闭后阻止" />
                                                                 </Grid>
                                                             </Border>
@@ -179,7 +179,7 @@
                                                                     <Border Width="28" Height="28" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                                                                         <FontIcon Glyph="&#xE720;" FontSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                                                                     </Border>
-                                                                    <TextBlock Grid.Column="1" Text="麦克风" FontSize="13.5" VerticalAlignment="Center" />
+                                                                    <TextBlock Style="{StaticResource StealthBodyStyle}" Grid.Column="1" Text="麦克风" VerticalAlignment="Center" />
                                                                     <ToggleSwitch x:Name="MicRequestToggle" Grid.Column="2" Toggled="PermissionToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="48" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="允许网页请求使用麦克风" ToolTipService.ToolTip="开启后可请求权限，关闭后阻止" />
                                                                 </Grid>
                                                             </Border>
@@ -189,7 +189,7 @@
                                                                     <Border Width="28" Height="28" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                                                                         <FontIcon Glyph="&#xE81D;" FontSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                                                                     </Border>
-                                                                    <TextBlock Grid.Column="1" Text="位置信息" FontSize="13.5" VerticalAlignment="Center" />
+                                                                    <TextBlock Style="{StaticResource StealthBodyStyle}" Grid.Column="1" Text="位置信息" VerticalAlignment="Center" />
                                                                     <ToggleSwitch x:Name="GeoRequestToggle" Grid.Column="2" Toggled="PermissionToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="48" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="允许网页请求位置信息" ToolTipService.ToolTip="开启后可请求权限，关闭后阻止" />
                                                                 </Grid>
                                                             </Border>
@@ -199,7 +199,7 @@
                                                                     <Border Width="28" Height="28" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                                                                         <FontIcon Glyph="&#xE7E7;" FontSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                                                                     </Border>
-                                                                    <TextBlock Grid.Column="1" Text="通知" FontSize="13.5" VerticalAlignment="Center" />
+                                                                    <TextBlock Style="{StaticResource StealthBodyStyle}" Grid.Column="1" Text="通知" VerticalAlignment="Center" />
                                                                     <ToggleSwitch x:Name="NotifyRequestToggle" Grid.Column="2" Toggled="PermissionToggle_Toggled" OnContent="" OffContent="" MinWidth="0" Width="48" VerticalAlignment="Center" HorizontalAlignment="Right" AutomationProperties.Name="允许网页请求发送通知" ToolTipService.ToolTip="开启后可请求权限，关闭后阻止" />
                                                                 </Grid>
                                                             </Border>
@@ -208,9 +208,9 @@
                                                                 <Border Width="28" Height="28" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                                                                     <FontIcon Glyph="&#xE77F;" FontSize="13" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                                                                 </Border>
-                                                                <TextBlock Grid.Column="1" Text="剪贴板静默读取" FontSize="13.5" VerticalAlignment="Center" />
+                                                                <TextBlock Style="{StaticResource StealthBodyStyle}" Grid.Column="1" Text="剪贴板静默读取" VerticalAlignment="Center" />
                                                                 <Border Grid.Column="2" Background="{ThemeResource StealthBrandSubtleBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
-                                                                    <TextBlock Text="已阻止" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}" />
+                                                                    <TextBlock Style="{StaticResource StealthNoteStyle}" Text="已阻止" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}" />
                                                                 </Border>
                                                             </Grid>
                                                         </StackPanel>
@@ -228,34 +228,34 @@
                                             </ScrollViewer>
                                             <ScrollViewer x:Name="PanelCookie" Padding="14,10" Visibility="Collapsed" HorizontalScrollBarVisibility="Disabled">
                                                 <StackPanel Spacing="10">
-                                                    <TextBlock Text="网站登录" FontWeight="SemiBold" FontSize="14"/>
-                                                    <TextBlock x:Name="AccountModeDescription" FontSize="12" TextWrapping="Wrap"
+                                                    <TextBlock Style="{StaticResource StealthBodyStyle}" Text="网站登录" FontWeight="SemiBold"/>
+                                                    <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="AccountModeDescription" TextWrapping="Wrap"
                                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                                     <Grid RowSpacing="6" ColumnSpacing="6">
                                                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                                        <TextBlock Text="当前网站" FontWeight="SemiBold" FontSize="13" HorizontalAlignment="Center"/>
-                                                        <TextBlock Grid.Column="1" Text="所有网站" FontWeight="SemiBold" FontSize="13" HorizontalAlignment="Center"/>
+                                                        <TextBlock Style="{StaticResource StealthNoteStyle}" Text="当前网站" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                                        <TextBlock Style="{StaticResource StealthNoteStyle}" Grid.Column="1" Text="所有网站" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                                         <Button Grid.Row="1" x:Name="SiteCookiesOnlyButton" Click="ClearCookiesOnly_Click" IsEnabled="False"
                                                                 AutomationProperties.Name="仅清除本站 Cookie" HorizontalAlignment="Stretch" Padding="4,7">
-                                                            <TextBlock Text="仅清除 Cookie…" FontSize="13" TextWrapping="Wrap"/>
+                                                            <TextBlock Style="{StaticResource StealthNoteStyle}" Text="仅清除 Cookie…" TextWrapping="Wrap"/>
                                                         </Button>
                                                         <Button Grid.Row="1" Grid.Column="1" x:Name="AllCookiesOnlyButton" Click="ClearCookiesOnly_Click" IsEnabled="False"
                                                                 AutomationProperties.Name="仅清除所有 Cookie" HorizontalAlignment="Stretch" Padding="4,7">
-                                                            <TextBlock Text="仅清除 Cookie…" FontSize="13" TextWrapping="Wrap"/>
+                                                            <TextBlock Style="{StaticResource StealthNoteStyle}" Text="仅清除 Cookie…" TextWrapping="Wrap"/>
                                                         </Button>
                                                         <Button Grid.Row="2" x:Name="ForgetSiteButton" Click="ForgetSite_Click" Style="{StaticResource DestructiveButtonStyle}"
                                                                 HorizontalAlignment="Stretch" AutomationProperties.Name="清除本站账号和数据" Padding="4,7">
-                                                            <TextBlock Text="清除账号和数据…" FontSize="13" TextWrapping="Wrap"/>
+                                                            <TextBlock Style="{StaticResource StealthNoteStyle}" Text="清除账号和数据…" TextWrapping="Wrap"/>
                                                         </Button>
                                                         <Button Grid.Row="2" Grid.Column="1" x:Name="ClearAllAccountsBtn" Click="ClearAllAccounts_Click" Style="{StaticResource DestructiveButtonStyle}"
                                                                 HorizontalAlignment="Stretch" AutomationProperties.Name="清除所有网站账号和数据" Padding="4,7">
-                                                            <TextBlock Text="清除账号和数据…" FontSize="13" TextWrapping="Wrap"/>
+                                                            <TextBlock Style="{StaticResource StealthNoteStyle}" Text="清除账号和数据…" TextWrapping="Wrap"/>
                                                         </Button>
                                                     </Grid>
                                                     <Expander Header="查看 Cookie 详情" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                                                         <StackPanel Spacing="6">
-                                                            <TextBlock Text="这些是网站保存在本机的小记录，可能用于登录、偏好或识别设备。" FontSize="12" TextWrapping="Wrap" />
+                                                            <TextBlock Style="{StaticResource StealthNoteStyle}" Text="这些是网站保存在本机的小记录，可能用于登录、偏好或识别设备。" TextWrapping="Wrap" />
                                                             <Grid ColumnSpacing="4">
                                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                                                 <TextBox x:Name="CookieSearchBox" Style="{StaticResource PanelSearchStyle}" PlaceholderText="搜索名称或域名" AutomationProperties.Name="搜索 Cookie 名称或域名" TextChanged="CookieSearchBox_TextChanged"/>
@@ -266,7 +266,7 @@
                                                                     <ListView.ItemTemplate><DataTemplate>
                                                                         <Grid ColumnSpacing="6" Padding="2,4">
                                                                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                                                            <StackPanel><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Domain}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
+                                                                            <StackPanel><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/><TextBlock Style="{StaticResource StealthNoteStyle}" Text="{Binding Domain}" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
                                                                             <Button Grid.Column="1" Tag="{Binding}" Click="DeleteSingleCookie_Click" AutomationProperties.Name="移除此 Cookie" Width="32" Height="32" Padding="0" Style="{StaticResource DestructiveButtonStyle}"><FontIcon Glyph="&#xE74D;" FontSize="{StaticResource ToolbarIconSize}"/></Button>
                                                                         </Grid>
                                                                     </DataTemplate></ListView.ItemTemplate>
@@ -285,10 +285,10 @@
                                                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                                             <FontIcon Glyph="&#xE774;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentFillColorDefaultBrush}" VerticalAlignment="Center" />
                                                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                                <TextBlock Text="本站的离线数据" FontWeight="SemiBold" FontSize="14" />
-                                                                <TextBlock Text="移除这个网站的草稿、离线内容和偏好，部分网站可能要求重新登录" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                                                <TextBlock Style="{StaticResource StealthBodyStyle}" Text="本站的离线数据" FontWeight="SemiBold" />
+                                                                <TextBlock Style="{StaticResource StealthNoteStyle}" Text="移除这个网站的草稿、离线内容和偏好，部分网站可能要求重新登录" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                                                             </StackPanel>
-                                                            <Button x:Name="ClearSiteStorageBtn" Grid.Column="2" Content="清除…" AutomationProperties.Name="清除本站的离线数据" Click="ClearSiteStorage_Click" Style="{StaticResource DestructiveButtonStyle}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="8,4" FontSize="12" />
+                                                            <Button x:Name="ClearSiteStorageBtn" Grid.Column="2" Content="清除…" AutomationProperties.Name="清除本站的离线数据" Click="ClearSiteStorage_Click" Style="{StaticResource DestructiveButtonStyle}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="8,4" FontSize="{StaticResource StealthNoteSize}" />
                                                         </Grid>
                                                     </Border>
                                                     <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{StaticResource ControlCornerRadius}" Padding="10,8">
@@ -300,10 +300,10 @@
                                                             </Grid.ColumnDefinitions>
                                                             <FontIcon Glyph="&#xE8D7;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentFillColorDefaultBrush}" VerticalAlignment="Center" />
                                                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                                <TextBlock Text="所有网站的本地存储" FontWeight="SemiBold" FontSize="14" />
-                                                                <TextBlock Text="包括离线文件、网站数据库和草稿" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                                                <TextBlock Style="{StaticResource StealthBodyStyle}" Text="所有网站的本地存储" FontWeight="SemiBold" />
+                                                                <TextBlock Style="{StaticResource StealthNoteStyle}" Text="包括离线文件、网站数据库和草稿" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                                                             </StackPanel>
-                                                            <Button Grid.Column="2" Content="清除…" AutomationProperties.Name="清除所有网站的本地存储" Click="ClearAllStorage_Click" Style="{StaticResource DestructiveButtonStyle}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="8,4" FontSize="12" />
+                                                            <Button Grid.Column="2" Content="清除…" AutomationProperties.Name="清除所有网站的本地存储" Click="ClearAllStorage_Click" Style="{StaticResource DestructiveButtonStyle}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="8,4" FontSize="{StaticResource StealthNoteSize}" />
                                                         </Grid>
                                                     </Border>
 
@@ -317,10 +317,10 @@
                                                             </Grid.ColumnDefinitions>
                                                             <FontIcon Glyph="&#xE74D;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentFillColorDefaultBrush}" VerticalAlignment="Center" />
                                                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                                <TextBlock Text="网页临时文件" FontWeight="SemiBold" FontSize="14" />
-                                                                <TextBlock Text="保留登录状态和网页应用的离线内容" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                                                <TextBlock Style="{StaticResource StealthBodyStyle}" Text="网页临时文件" FontWeight="SemiBold" />
+                                                                <TextBlock Style="{StaticResource StealthNoteStyle}" Text="保留登录状态和网页应用的离线内容" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                                                             </StackPanel>
-                                                            <Button Grid.Column="2" Content="清除" AutomationProperties.Name="清除 网页临时文件" Click="ClearHttpCache_Click" Style="{StaticResource DestructiveButtonStyle}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="8,4" FontSize="12" />
+                                                            <Button Grid.Column="2" Content="清除" AutomationProperties.Name="清除 网页临时文件" Click="ClearHttpCache_Click" Style="{StaticResource DestructiveButtonStyle}" CornerRadius="{StaticResource ControlCornerRadius}" Padding="8,4" FontSize="{StaticResource StealthNoteSize}" />
                                                         </Grid>
                                                     </Border>
 
@@ -334,10 +334,10 @@
                                                             </Grid.ColumnDefinitions>
                                                             <FontIcon Glyph="&#xE72C;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource StealthBrandBrush}" VerticalAlignment="Center" />
                                                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                                <TextBlock Text="重新加载当前页面" FontWeight="SemiBold" FontSize="14" />
-                                                                <TextBlock Text="重新下载本页，保留账号和离线内容" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                                                <TextBlock Style="{StaticResource StealthBodyStyle}" Text="重新加载当前页面" FontWeight="SemiBold" />
+                                                                <TextBlock Style="{StaticResource StealthNoteStyle}" Text="重新下载本页，保留账号和离线内容" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                                                             </StackPanel>
-                                                            <Button x:Name="ReloadSiteFilesBtn" Grid.Column="2" Content="重载" Click="CleanReload_Click" CornerRadius="{StaticResource ControlCornerRadius}" Padding="8,4" FontSize="12" />
+                                                            <Button x:Name="ReloadSiteFilesBtn" Grid.Column="2" Content="重载" Click="CleanReload_Click" CornerRadius="{StaticResource ControlCornerRadius}" Padding="8,4" FontSize="{StaticResource StealthNoteSize}" />
                                                         </Grid>
                                                     </Border>
                                                 </StackPanel>
@@ -370,10 +370,10 @@
                                                                             <ColumnDefinition Width="Auto" />
                                                                         </Grid.ColumnDefinitions>
                                                                         <StackPanel Grid.Column="0" Spacing="1">
-                                                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis" />
-                                                                            <TextBlock Text="{Binding Url}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                                                            <TextBlock Style="{StaticResource StealthBodyStyle}" Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                                            <TextBlock Style="{StaticResource StealthNoteStyle}" Text="{Binding Url}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                                                                         </StackPanel>
-                                                                        <TextBlock Grid.Column="1" Text="{Binding FormattedTime}" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" VerticalAlignment="Center" />
+                                                                        <TextBlock Style="{StaticResource StealthCountStyle}" Grid.Column="1" Text="{Binding FormattedTime}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" VerticalAlignment="Center" />
                                                                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="1">
                                                                             <Button AutomationProperties.Name="删除" Click="HistoryDelete_Click" Tag="{Binding}" Style="{StaticResource DestructiveButtonStyle}" ToolTipService.ToolTip="删除" Width="32" Height="32" Padding="0">
                                                                                 <FontIcon Glyph="&#xE74D;" FontSize="{StaticResource AuxiliaryIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -391,13 +391,13 @@
                                                     </StackPanel>
                                                 </Grid>
 
-                                                <Button Grid.Row="2" x:Name="ClearHistoryAction" Content="清空本次浏览记录" HorizontalAlignment="Right" Click="ClearSessionHistory_Click" Style="{StaticResource DestructiveButtonStyle}" Padding="10,5" FontSize="13" />
+                                                <Button Grid.Row="2" x:Name="ClearHistoryAction" Content="清空本次浏览记录" HorizontalAlignment="Right" Click="ClearSessionHistory_Click" Style="{StaticResource DestructiveButtonStyle}" Padding="10,5" FontSize="{StaticResource StealthNoteSize}" />
                                             </Grid>
                                         </Grid>
 
                                         <!-- Hub Footer -->
                                         <Border Grid.Row="3" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="14,9">
-                                            <TextBlock x:Name="HubStatusText" Text="输入网址或关键词后开始浏览。" FontSize="11.5" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
+                                            <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="HubStatusText" Text="输入网址或关键词后开始浏览。" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
                                         </Border>
                                     </Grid>
                                 </Flyout>
@@ -422,7 +422,7 @@
                                  BorderThickness="0"
                                  CornerRadius="0"
                                  Padding="4,6"
-                                 FontSize="14"
+                                 FontSize="{StaticResource StealthBodySize}"
                                  VerticalAlignment="Center" ItemTemplate="{StaticResource AddressSuggestionTemplate}">
                             <AutoSuggestBox.Resources>
                                 <SolidColorBrush x:Key="TextControlBackground" Color="Transparent" />
@@ -463,9 +463,9 @@
                                         <StackPanel x:Name="WebDarkFlyoutContent" x:Load="False" Width="312" Padding="16" Spacing="10" Background="{ThemeResource StealthSurfaceBrush}">
                                             <Grid ColumnSpacing="8">
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                                <TextBlock Text="网页强力暗色适配" FontWeight="SemiBold" FontSize="14.5" VerticalAlignment="Center" />
+                                                <TextBlock Style="{StaticResource StealthBodyStyle}" Text="网页强力暗色适配" FontWeight="SemiBold" VerticalAlignment="Center" />
                                                 <Border Grid.Column="1" Background="{ThemeResource StealthBrandSubtleBrush}" CornerRadius="5" Padding="7,2" VerticalAlignment="Center">
-                                                    <TextBlock x:Name="WebDarkStatusBadgeText" Text="未启用" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}" />
+                                                    <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="WebDarkStatusBadgeText" Text="未启用" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}" />
                                                 </Border>
                                             </Grid>
                                             <ComboBox x:Name="WebDarkGlobalPolicyCombo" Header="全局暗色策略" HorizontalAlignment="Stretch" SelectionChanged="WebDarkOption_Changed">
@@ -483,14 +483,14 @@
                                                 <ComboBoxItem Content="护眼暖暗（低蓝光柔和对比度）" />
                                             </ComboBox>
                                             <StackPanel Spacing="4">
-                                                <Grid><TextBlock Text="亮度" FontSize="12" /><TextBlock x:Name="WebDarkBrightnessVal" Text="96%" FontSize="12" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /></Grid>
+                                                <Grid><TextBlock Style="{StaticResource StealthNoteStyle}" Text="亮度" /><TextBlock Style="{StaticResource StealthCountStyle}" x:Name="WebDarkBrightnessVal" Text="96%" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /></Grid>
                                                 <Slider x:Name="WebDarkBrightnessSlider" Minimum="70" Maximum="115" Value="96" StepFrequency="2" ValueChanged="WebDarkOption_Changed" />
-                                                <Grid><TextBlock Text="对比度" FontSize="12" /><TextBlock x:Name="WebDarkContrastVal" Text="100%" FontSize="12" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /></Grid>
+                                                <Grid><TextBlock Style="{StaticResource StealthNoteStyle}" Text="对比度" /><TextBlock Style="{StaticResource StealthCountStyle}" x:Name="WebDarkContrastVal" Text="100%" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /></Grid>
                                                 <Slider x:Name="WebDarkContrastSlider" Minimum="80" Maximum="125" Value="100" StepFrequency="2" ValueChanged="WebDarkOption_Changed" />
-                                                <Grid><TextBlock Text="暖色护眼" FontSize="12" /><TextBlock x:Name="WebDarkWarmthVal" Text="0%" FontSize="12" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /></Grid>
+                                                <Grid><TextBlock Style="{StaticResource StealthNoteStyle}" Text="暖色护眼" /><TextBlock Style="{StaticResource StealthCountStyle}" x:Name="WebDarkWarmthVal" Text="0%" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /></Grid>
                                                 <Slider x:Name="WebDarkWarmthSlider" Minimum="0" Maximum="40" Value="0" StepFrequency="2" ValueChanged="WebDarkOption_Changed" />
                                             </StackPanel>
-                                            <Button Content="恢复默认视觉参数" Click="WebDarkReset_Click" HorizontalAlignment="Stretch" Style="{ThemeResource SubtleButtonStyle}" FontSize="12" />
+                                            <Button Content="恢复默认视觉参数" Click="WebDarkReset_Click" HorizontalAlignment="Stretch" Style="{ThemeResource SubtleButtonStyle}" FontSize="{StaticResource StealthNoteSize}" />
                                         </StackPanel>
                                     </Flyout>
                                 </Button.Flyout>
@@ -532,7 +532,7 @@
                     <StackPanel Orientation="Horizontal" Spacing="3">
                         <FontIcon Glyph="&#xE896;" FontSize="{StaticResource ToolbarIconSize}" />
                         <Border x:Name="DownloadCountBadge" Visibility="Collapsed" Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="8" Padding="4,0">
-                            <TextBlock x:Name="DownloadCountText" FontSize="11" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                            <TextBlock Style="{StaticResource StealthCountStyle}" x:Name="DownloadCountText" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" VerticalAlignment="Center" />
                         </Border>
                     </StackPanel>
                 </Button>
@@ -555,7 +555,7 @@
                                 <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="4,3" />
                                 <Button x:Name="OpenInEdgeBtn" Content="在 Edge 隐私窗口打开" AutomationProperties.HelpText="打开独立的 Edge InPrivate 窗口。关闭 Stealth 不会关闭该窗口。" Click="OpenInEdge_Click" ToolTipService.ToolTip="新标签打开空白隐私窗口；网页打开当前地址。Edge 的窗口需要单独关闭。" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Style="{ThemeResource SubtleButtonStyle}" />
                                 <StackPanel x:Name="PageActionsGroup" Spacing="2">
-                                    <TextBlock x:Name="PageActionsHint" Text="打开网页后可使用以下操作" TextWrapping="Wrap" Margin="10,5,8,2" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="PageActionsHint" Text="打开网页后可使用以下操作" TextWrapping="Wrap" Margin="10,5,8,2" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     <Button x:Name="FindMenuButton" AutomationProperties.Name="页内查找" Click="FindInPageBtn_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Style="{ThemeResource SubtleButtonStyle}">
                                         <Grid ColumnSpacing="18">
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
@@ -626,7 +626,7 @@
                          Grid.Column="1"
                          PlaceholderText="查找网页内容…"
                          Padding="6,2"
-                         FontSize="12"
+                         FontSize="{StaticResource StealthNoteSize}"
                          KeyDown="FindTextBox_KeyDown"
                          TextChanged="FindTextBox_TextChanged"
                          VerticalAlignment="Center" />
@@ -638,7 +638,7 @@
                 </Button>
                 <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                     <ToggleButton x:Name="FindCaseToggle" Content="Aa" AutomationProperties.Name="区分大小写" ToolTipService.ToolTip="区分大小写" Checked="FindCaseToggle_Changed" Unchecked="FindCaseToggle_Changed" Padding="6,2" />
-                    <TextBlock x:Name="FindStatusText" Text="" MaxWidth="92" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                    <TextBlock Style="{StaticResource StealthCountStyle}" x:Name="FindStatusText" Text="" MaxWidth="92" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
                 </StackPanel>
                 <Button MinWidth="32" MinHeight="32" AutomationProperties.Name="关闭 (Esc)" Grid.Column="5" Click="CloseFindBar_Click" Style="{ThemeResource SubtleButtonStyle}" ToolTipService.ToolTip="关闭 (Esc)" Padding="5,3">
                     <FontIcon Glyph="&#xE711;" FontSize="{StaticResource AuxiliaryIconSize}" />
@@ -689,22 +689,10 @@
                               HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
                     <Grid>
                         <StackPanel x:Name="StartContent" Margin="24" Spacing="24" VerticalAlignment="Center" HorizontalAlignment="Center">
-                            <Grid x:Name="StartHeroPanel" MinHeight="164" CornerRadius="16" Background="{ThemeResource StealthSurfaceBrush}">
-                                <Border CornerRadius="16" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" IsHitTestVisible="False">
-                                    <Border.Background>
-                                        <LinearGradientBrush StartPoint="0,0.9" EndPoint="1,0.1" Opacity="0.18">
-                                            <GradientStop Offset="0" Color="Transparent" />
-                                            <GradientStop Offset="0.5" Color="{ThemeResource SystemAccentColorLight1}" />
-                                            <GradientStop Offset="1" Color="Transparent" />
-                                        </LinearGradientBrush>
-                                    </Border.Background>
-                                </Border>
-                                <StackPanel Margin="16,24" Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Center">
-                                    <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center">
-                                        <ContentControl Template="{StaticResource WorkspaceBrandTemplate}" Width="48" Height="48" IsTabStop="False" AutomationProperties.AccessibilityView="Raw" />
-                                        <TextBlock Text="Stealth" Style="{StaticResource StealthPageTitleStyle}" FontSize="36" FontFamily="Segoe UI Variable Display"
-                                                   VerticalAlignment="Center" AutomationProperties.Name="Stealth 浏览器，新标签页" />
-                                    </StackPanel>
+                            <Grid x:Name="StartHeroPanel" MinHeight="164" CornerRadius="16" Background="{ThemeResource StealthHeroBrush}">
+                                <StackPanel Margin="12,8,12,14" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                    <ContentControl Style="{StaticResource StealthSignatureStyle}" Width="200" Height="60"
+                                                    Margin="20" AutomationProperties.Name="Stealth 浏览器，新标签页"/>
                                     <Button x:Name="SearchHomeBtn" Click="HomeBtn_Click" Style="{ThemeResource SubtleButtonStyle}" HorizontalAlignment="Center"
                                             Padding="8,4" AutomationProperties.Name="打开搜索引擎首页" ToolTipService.ToolTip="打开当前搜索引擎的首页">
                                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -773,10 +761,10 @@
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <FontIcon x:Name="DownloadToastIcon" Glyph="&#xE896;" VerticalAlignment="Top" Margin="0,7,0,0" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                     <StackPanel Grid.Column="1" Spacing="2">
-                        <TextBlock x:Name="DownloadToastTitle" Text="下载文件" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis" MaxWidth="360" AutomationProperties.LiveSetting="Polite" />
-                        <TextBlock x:Name="DownloadToastDesc" FontSize="12" TextWrapping="Wrap" MaxWidth="360" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Style="{StaticResource StealthBodyStyle}" x:Name="DownloadToastTitle" Text="下载文件" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="360" AutomationProperties.LiveSetting="Polite" />
+                        <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="DownloadToastDesc" TextWrapping="Wrap" MaxWidth="360" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         <StackPanel x:Name="DownloadVaultActions" Visibility="Collapsed" Spacing="4">
-                            <TextBlock Text="{Binding Status}" FontSize="12" TextWrapping="Wrap" MaxWidth="360" />
+                            <TextBlock Style="{StaticResource StealthNoteStyle}" Text="{Binding Status}" TextWrapping="Wrap" MaxWidth="360" />
                             <Button Content="加密入库并粉碎原件" Click="StoreDownload_Click" IsEnabled="{Binding CanStore}" Visibility="{Binding StoreVisibility}" />
                         </StackPanel>
                         <StackPanel x:Name="ToastBatchActions" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">

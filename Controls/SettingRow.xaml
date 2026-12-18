@@ -16,7 +16,7 @@
         <FontIcon x:Name="Icon" FontSize="18" Foreground="{ThemeResource StealthBrandBrush}"
                   AutomationProperties.AccessibilityView="Raw"/>
         <StackPanel Grid.Column="1" x:Name="Copy" VerticalAlignment="Center" Spacing="2">
-            <TextBlock x:Name="Label" Style="{ThemeResource BodyTextBlockStyle}" TextWrapping="Wrap"/>
+            <TextBlock x:Name="Label" Style="{StaticResource StealthBodyStyle}" TextWrapping="Wrap"/>
             <TextBlock x:Name="Hint" Style="{StaticResource StealthCaptionStyle}" Visibility="Collapsed"/>
             <TextBlock x:Name="WarningText" Style="{StaticResource StealthCaptionStyle}" Visibility="Collapsed"
                        AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource SystemFillColorCautionBrush}"/>

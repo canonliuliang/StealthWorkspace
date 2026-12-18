@@ -153,8 +153,9 @@ public sealed partial class PlayerPage : Page
     {
         if (PlayerCommands == null) return;
         double width = args.NewSize.Width;
-        bool stacked = width < 760;
-        bool compact = width < 480;
+        double available = WorkspaceTypography.Available(width);
+        bool stacked = available < 760;
+        bool compact = available < 480;
         int gutter = width < 640 ? 16 : 24;
         PlayerTopBar.Padding = new Thickness(gutter, 8, gutter, 8);
         NavigationBar.Padding = new Thickness(gutter, 8, gutter, 8);

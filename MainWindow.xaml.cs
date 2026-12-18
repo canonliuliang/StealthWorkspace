@@ -1616,11 +1616,14 @@ public sealed partial class MainWindow : Window
     public void UpdateTitle(string newTitle)
     {
         if (string.IsNullOrWhiteSpace(newTitle)) return;
+        bool showMark = newTitle == "Stealth";
         if (SmokeTest.Enabled) newTitle += " · 测试窗口";
         Title = newTitle;
         if (AppTitleBar != null)
         {
-            AppTitleBar.Title = newTitle;
+            // The caption only has room for the mark. Keep the OS title and privacy titles intact.
+            TitleMark.Visibility = showMark ? Visibility.Visible : Visibility.Collapsed;
+            AppTitleBar.Title = showMark ? (SmokeTest.Enabled ? "测试窗口" : "") : newTitle;
             if (VaultWork.IsBusy) RefreshWorkspaceStatus();
         }
     }

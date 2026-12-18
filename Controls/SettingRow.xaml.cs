@@ -9,7 +9,7 @@ public sealed partial class SettingRow : UserControl
     public SettingRow()
     {
         InitializeComponent();
-        SizeChanged += (_, args) => ArrangeEditor(args.NewSize.Width);
+        SizeChanged += (_, args) => ArrangeEditor(WorkspaceTypography.Available(args.NewSize.Width));
     }
 
     public string Title { get => Label.Text; set => Label.Text = value; }

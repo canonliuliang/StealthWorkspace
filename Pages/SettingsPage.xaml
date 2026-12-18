@@ -82,15 +82,13 @@
                 <RowDefinition Height="Auto"/>
               </Grid.RowDefinitions>
               <Grid x:Name="Preview" Background="{TemplateBinding Background}">
-                <Path Stretch="Fill" Fill="#23FFFFFF" Data="M0,0 H290 C114,0 147,68 0,68 Z"/>
-                <Path Stretch="Fill" Fill="#16033E52" Data="M0,68 C170,68 193,0 290,0 V68 Z"/>
                 <Viewbox MaxWidth="116" Margin="8,14,8,0" VerticalAlignment="Bottom" StretchDirection="DownOnly">
                   <ContentPresenter Content="{TemplateBinding Content}"/>
                 </Viewbox>
               </Grid>
               <Grid Grid.Row="1" MinHeight="36" Padding="12,6" ColumnSpacing="6">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/></Grid.ColumnDefinitions>
-                <ContentPresenter Content="{TemplateBinding Tag}" VerticalAlignment="Center" FontSize="14"/>
+                <ContentPresenter Content="{TemplateBinding Tag}" VerticalAlignment="Center" FontSize="{StaticResource StealthBodySize}"/>
                 <Border x:Name="Check" Grid.Column="1" Opacity="0" Height="16" CornerRadius="8" Background="{ThemeResource StealthBrandBrush}">
                   <FontIcon Glyph="&#xE73E;" FontSize="10" Foreground="{ThemeResource StealthOnBrandBrush}"/>
                 </Border>
@@ -150,13 +148,7 @@
           <Grid ColumnSpacing="12">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <RadioButton x:Name="SystemThemeOption" Tag="跟随系统" GroupName="Appearance" AutomationProperties.Name="跟随系统"
-                         Style="{StaticResource ThemeTile}" Checked="ThemeOption_Checked">
-              <RadioButton.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.3">
-                  <GradientStop Color="#A9E8E4" Offset="0"/><GradientStop Color="#75BDD3" Offset="0.42"/>
-                  <GradientStop Color="#478EA9" Offset="0.6"/><GradientStop Color="#205677" Offset="1"/>
-                </LinearGradientBrush>
-              </RadioButton.Background>
+                         Style="{StaticResource ThemeTile}" Checked="ThemeOption_Checked" Background="{ThemeResource StealthPreviewSystemBrush}">
               <Grid>
                 <ContentControl Template="{StaticResource ThemeWindow}" RequestedTheme="Light" IsTabStop="False">
                   <ContentControl.Clip><RectangleGeometry Rect="0,0,58,54"/></ContentControl.Clip>
@@ -167,21 +159,11 @@
               </Grid>
             </RadioButton>
             <RadioButton x:Name="LightThemeOption" Grid.Column="1" Tag="浅色" GroupName="Appearance" AutomationProperties.Name="浅色"
-                         Style="{StaticResource ThemeTile}" Checked="ThemeOption_Checked">
-              <RadioButton.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.85">
-                  <GradientStop Color="#C9EFDF" Offset="0"/><GradientStop Color="#92DCCC" Offset="0.53"/><GradientStop Color="#5CB7BB" Offset="1"/>
-                </LinearGradientBrush>
-              </RadioButton.Background>
+                         Style="{StaticResource ThemeTile}" Checked="ThemeOption_Checked" Background="{ThemeResource StealthPreviewLightBrush}">
               <ContentControl Template="{StaticResource ThemeWindow}" RequestedTheme="Light" IsTabStop="False"/>
             </RadioButton>
             <RadioButton x:Name="DarkThemeOption" Grid.Column="2" Tag="深色" GroupName="Appearance" AutomationProperties.Name="深色"
-                         Style="{StaticResource ThemeTile}" Checked="ThemeOption_Checked">
-              <RadioButton.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.85">
-                  <GradientStop Color="#52789F" Offset="0"/><GradientStop Color="#404C81" Offset="0.48"/><GradientStop Color="#1A234D" Offset="1"/>
-                </LinearGradientBrush>
-              </RadioButton.Background>
+                         Style="{StaticResource ThemeTile}" Checked="ThemeOption_Checked" Background="{ThemeResource StealthPreviewDarkBrush}">
               <ContentControl Template="{StaticResource ThemeWindow}" RequestedTheme="Dark" IsTabStop="False"/>
             </RadioButton>
           </Grid>
@@ -395,7 +377,7 @@
         </StackPanel>
         <Border x:Name="BackupSection" Visibility="Collapsed" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="10" Padding="16">
           <StackPanel Spacing="10">
-            <TextBlock Text="保险箱备份与换机" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+            <TextBlock Text="保险箱备份与换机" Style="{StaticResource StealthStrongStyle}" TextWrapping="Wrap" />
             <TextBlock Text="本机备份需要原 Windows 账户。换机包可在新电脑的首次设置页面恢复保险箱、收藏和标签组，网站需要重新登录。" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}" />
             <StackPanel x:Name="BackupButtonCommands" Orientation="Horizontal" Spacing="8">
               <Button x:Name="BackupButton" Content="创建加密备份" Click="Backup_Click" />
@@ -411,7 +393,7 @@
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <FontIcon Glyph="&#xE77B;" Foreground="{ThemeResource StealthBrandBrush}" FontSize="20"/>
               <StackPanel Grid.Column="1" Spacing="4">
-                <TextBlock Text="Stealth 账号" Style="{ThemeResource BodyStrongTextBlockStyle}"/>
+                <TextBlock Text="Stealth 账号" Style="{StaticResource StealthStrongStyle}"/>
                 <TextBlock x:Name="CloudSyncStatusText" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}"/>
               </StackPanel>
               <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
@@ -453,8 +435,8 @@
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <ContentControl Template="{StaticResource WorkspaceBrandTemplate}" Width="34" Height="34" IsTabStop="False" AutomationProperties.AccessibilityView="Raw" />
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-              <TextBlock Text="关于 Stealth" Style="{ThemeResource BodyStrongTextBlockStyle}"/>
-              <TextBlock x:Name="SettingsAboutVersion" Style="{StaticResource StealthCaptionStyle}" TextWrapping="Wrap"/>
+              <TextBlock Text="关于 Stealth" Style="{StaticResource StealthStrongStyle}"/>
+              <TextBlock x:Name="SettingsAboutVersion" FontFamily="{StaticResource StealthMonoFont}" Style="{StaticResource StealthCaptionStyle}" TextWrapping="Wrap"/>
             </StackPanel>
             <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="13" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
           </Grid>
@@ -465,15 +447,15 @@
               <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
               <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                 <FontIcon Glyph="&#xE777;" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource StealthBrandBrush}" />
-                <TextBlock Text="应用更新" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                <TextBlock Text="应用更新" Style="{StaticResource StealthStrongStyle}" TextWrapping="Wrap" />
               </StackPanel>
               <Border Grid.Column="1" Background="{ThemeResource StealthBrandSubtleBrush}" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
-                <TextBlock x:Name="UpdateBadgeText" TextTrimming="CharacterEllipsis" MaxWidth="174" Text="就绪" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}" />
+                <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="UpdateBadgeText" TextTrimming="CharacterEllipsis" MaxWidth="174" Text="就绪" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}" />
               </Border>
             </Grid>
             <TextBlock x:Name="UpdateStatusText" Text="支持应用内自动检查、SHA-256 校验与安全升级，保留本机加密保险箱与设置。" TextWrapping="Wrap" Style="{StaticResource StealthCaptionStyle}" />
             <StackPanel x:Name="UpdateNotesPanel" Spacing="4" Visibility="Collapsed" />
-            <CheckBox x:Name="AutoCheckUpdatesCheck" Content="启动时自动检查新版本" IsChecked="True" Checked="AutoCheckUpdatesCheck_Changed" Unchecked="AutoCheckUpdatesCheck_Changed" FontSize="13" />
+            <CheckBox x:Name="AutoCheckUpdatesCheck" Content="启动时自动检查新版本" IsChecked="True" Checked="AutoCheckUpdatesCheck_Changed" Unchecked="AutoCheckUpdatesCheck_Changed" FontSize="{StaticResource StealthNoteSize}" />
             <ProgressBar x:Name="UpdateProgressBar" Minimum="0" Maximum="100" Value="0" Visibility="Collapsed" AutomationProperties.Name="更新下载进度" />
             <StackPanel x:Name="CheckUpdateBtnCommands" Orientation="Horizontal" Spacing="8">
               <Button x:Name="CheckUpdateBtn" Content="检查并自动更新" Style="{ThemeResource AccentButtonStyle}" Click="CheckUpdate_Click" />

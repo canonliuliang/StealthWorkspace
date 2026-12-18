@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Stealth · 品牌、字体与色彩</title>
+<link rel="stylesheet" href="specimen.css">
+</head>
+<body>
+<div id="stealth-proof" lang="zh-CN" aria-label="Stealth 品牌样张">
+  <header class="sp-header">
+    <nav aria-label="品牌规范">
+      <button data-view="brand" aria-pressed="true">品牌标志</button>
+      <button data-view="type" aria-pressed="false">字体排印</button>
+      <button data-view="color" aria-pressed="false">色彩</button>
+    </nav>
+    <div class="sp-theme" role="group" aria-label="底色">
+      <button data-tone="light" aria-label="浅色">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><span>浅色</span>
+      </button>
+      <button data-tone="dark" aria-label="深色">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 14a9.2 9.2 0 0 1-11-11 9.2 9.2 0 1 0 11 11Z"/></svg><span>深色</span>
+      </button>
+    </div>
+  </header>
+  <section data-sheet="brand" aria-label="品牌标志">
+    <div class="sp-hero">
+      <div class="sp-paper" id="sp-main"></div>
+      <div class="sp-tools">
+        <button id="sp-mono" aria-pressed="false">单色</button>
+        <button id="sp-guides" aria-pressed="false">比例标注</button>
+      </div>
+    </div>
+    <div class="sp-tiles">
+      <div class="sp-reverse"><div id="sp-inverse"></div><small>反色组合</small></div>
+      <button class="sp-letter" data-jump="type" aria-label="查看字体排印">
+        <span aria-hidden="true">Aa<span>字</span></span><small>字体排印 <b>↗</b></small>
+      </button>
+      <button class="sp-stripe" data-jump="color" aria-label="查看品牌色彩">
+        <span aria-hidden="true"></span><small>青玉色阶 <b>↗</b></small>
+      </button>
+    </div>
+    <div id="sp-measures" class="sp-foot"></div>
+  </section>
+  <section data-sheet="type" aria-label="字体排印" hidden>
+    <div class="sp-typehead">
+      <div class="sp-spec">
+        <p id="sp-headline">留一方安静的空间。</p>
+        <p lang="en">A space of your own.</p>
+        <small id="sp-family"></small>
+      </div>
+      <div class="sp-try">
+        <label>试排文字<input id="sp-input" type="text" maxlength="36" placeholder="输入中英文或数字" autocomplete="off" spellcheck="false"></label>
+        <label>中文字体<select id="sp-face"><option value="pair" disabled>标题用 Noto Sans SC</option><option value="native">系统中文</option><option value="noto" disabled>Noto Sans SC</option></select></label>
+      </div>
+    </div>
+    <div class="sp-rule"><h2>中英混排</h2><small>字号 / 行高　字重</small></div>
+    <div id="sp-rows"></div>
+  </section>
+  <section data-sheet="color" aria-label="品牌色彩" hidden>
+    <div class="sp-keys" id="sp-keys"></div>
+    <div id="sp-ramps"></div>
+    <div id="sp-pick" aria-live="polite"></div>
+    <div class="sp-rule"><h2>文字与底色</h2><small>对比度</small></div>
+    <div id="sp-pairs"></div>
+  </section>
+  <noscript>请启用 JavaScript 以查看矢量标志与色彩样张。</noscript>
+</div>
+<script src="identity.js"></script>
+<script src="specimen.js"></script>
+</body>
+</html>

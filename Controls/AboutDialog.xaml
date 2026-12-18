@@ -12,19 +12,20 @@
     </ContentDialog.Resources>
     <Grid x:Name="AboutFrame" RowSpacing="14">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-        <Grid ColumnSpacing="14">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <Button Grid.Column="2" x:Name="DismissAbout" Style="{StaticResource PanelDismissStyle}" Click="Dismiss_Click" VerticalAlignment="Top" AutomationProperties.Name="关闭关于"/>
-            <ContentControl x:Name="AboutBrand" Template="{StaticResource WorkspaceBrandTemplate}"
-                            Width="46" Height="46" IsTabStop="False" AutomationProperties.AccessibilityView="Raw"/>
-            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                <TextBlock x:Name="ProductText" Style="{StaticResource StealthPageTitleStyle}" FontSize="22"/>
-                <StackPanel Orientation="Horizontal" Spacing="10">
-                    <TextBlock x:Name="VersionText" Style="{ThemeResource BodyStrongTextBlockStyle}"
+        <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel Spacing="0" VerticalAlignment="Center">
+                <ContentControl x:Name="AboutBrand" Style="{StaticResource StealthSignatureStyle}"
+                                HorizontalAlignment="Left" Width="140" Height="42" Margin="0,0,14,14"
+                                AutomationProperties.AccessibilityView="Raw"/>
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock x:Name="VersionText" Style="{StaticResource StealthNumbersStyle}"
                                IsTextSelectionEnabled="True" Foreground="{ThemeResource StealthBrandBrush}"/>
-                    <TextBlock x:Name="PublicationStatus" Style="{StaticResource StealthCaptionStyle}" VerticalAlignment="Center"/>
-                </StackPanel>
+                    <TextBlock x:Name="PublicationStatus" Grid.Column="1" Style="{StaticResource StealthCaptionStyle}" VerticalAlignment="Center"/>
+                </Grid>
             </StackPanel>
+            <Button Grid.Column="1" x:Name="DismissAbout" Style="{StaticResource PanelDismissStyle}" Click="Dismiss_Click" VerticalAlignment="Top" AutomationProperties.Name="关闭关于"/>
         </Grid>
         <ScrollViewer x:Name="AboutScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel x:Name="AboutSurface" Spacing="12" Margin="1,2,5,2">
@@ -36,8 +37,8 @@
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBlock Text="项目维护　canonliuliang" Style="{StaticResource StealthCaptionStyle}" VerticalAlignment="Center"/>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                            <Button x:Name="CheckUpdateButton" Content="检查更新" Click="CheckUpdate_Click" Padding="10,4" FontSize="12" AutomationProperties.Name="检查应用更新"/>
-                            <Button x:Name="ApplyUpdateButton" Content="立即更新" Style="{ThemeResource AccentButtonStyle}" Click="ApplyUpdate_Click" Padding="10,4" FontSize="12" Visibility="Collapsed" AutomationProperties.Name="下载或应用更新"/>
+                            <Button x:Name="CheckUpdateButton" Content="检查更新" Click="CheckUpdate_Click" Padding="10,4" FontSize="{StaticResource StealthNoteSize}" AutomationProperties.Name="检查应用更新"/>
+                            <Button x:Name="ApplyUpdateButton" Content="立即更新" Style="{ThemeResource AccentButtonStyle}" Click="ApplyUpdate_Click" Padding="10,4" FontSize="{StaticResource StealthNoteSize}" Visibility="Collapsed" AutomationProperties.Name="下载或应用更新"/>
                         </StackPanel>
                     </Grid>
                     <ProgressBar x:Name="AboutUpdateProgress" Minimum="0" Maximum="100" Value="0" Visibility="Collapsed" AutomationProperties.Name="更新进度"/>
@@ -70,10 +71,10 @@
                 </Expander>
                 <Expander x:Name="BuildSection" Style="{StaticResource AboutDisclosureStyle}" Header="版本与诊断">
                     <StackPanel Spacing="8">
-                        <TextBlock x:Name="BuildTimeText" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                        <TextBlock x:Name="BuildTimeText" FontFamily="{StaticResource StealthMonoFont}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                         <TextBlock x:Name="LatestPublicText" TextWrapping="Wrap"/>
                         <TextBlock x:Name="PublishedDateText" Visibility="Collapsed" TextWrapping="Wrap"/>
-                        <TextBlock x:Name="BuildDetails" Style="{StaticResource StealthCaptionStyle}" IsTextSelectionEnabled="True"/>
+                        <TextBlock x:Name="BuildDetails" FontFamily="{StaticResource StealthMonoFont}" Style="{StaticResource StealthCaptionStyle}" IsTextSelectionEnabled="True"/>
                         <Button x:Name="CopyDiagnosticsButton" Click="CopyDiagnostics_Click" AutomationProperties.Name="复制完整版本与诊断信息">
                             <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE8C8;" FontSize="14"/><TextBlock Text="复制诊断信息"/></StackPanel>
                         </Button>
@@ -88,7 +89,7 @@
                         <StackPanel x:Name="DependencyLinks" Spacing="2"/>
                         <ComboBox x:Name="LicensePicker" Header="随应用提供的许可原文" PlaceholderText="选择文档" HorizontalAlignment="Stretch"
                                   SelectionChanged="License_Changed"/>
-                        <TextBox x:Name="LicenseText" Visibility="Collapsed" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                        <TextBox x:Name="LicenseText" FontSize="{StaticResource StealthReadingSize}" Visibility="Collapsed" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
                                  Height="190" IsSpellCheckEnabled="False" ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="许可证原文"/>
                     </StackPanel>
                 </Expander>

@@ -18,16 +18,16 @@
                     AutomationProperties.Name="从收藏夹选择网站" ToolTipService.ToolTip="从收藏夹批量勾选网站加入此组">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                     <FontIcon Glyph="&#xE728;" FontSize="13" Foreground="{ThemeResource StealthBrandBrush}" />
-                    <TextBlock Text="从收藏夹添加" FontSize="13" />
+                    <TextBlock Style="{StaticResource StealthNoteStyle}" Text="从收藏夹添加" />
                 </StackPanel>
             </Button>
-            <Button Grid.Column="2" x:Name="IncludeOpen" Content="加入已打开" Click="IncludeOpen_Click" Padding="9,5" FontSize="13"
+            <Button Grid.Column="2" x:Name="IncludeOpen" Content="加入已打开" Click="IncludeOpen_Click" Padding="9,5" FontSize="{StaticResource StealthNoteSize}"
                     ToolTipService.ToolTip="加入当前窗口已打开的网页" />
             <Button Grid.Column="3" x:Name="AddSite" Click="Add_Click" Padding="9,5"
                     AutomationProperties.Name="手动添加网站" ToolTipService.ToolTip="添加空白网址行">
                 <StackPanel Orientation="Horizontal" Spacing="5">
                     <FontIcon Glyph="&#xE710;" FontSize="12" />
-                    <TextBlock Text="手动添加" FontSize="13" />
+                    <TextBlock Style="{StaticResource StealthNoteStyle}" Text="手动添加" />
                 </StackPanel>
             </Button>
         </Grid>
@@ -40,8 +40,8 @@
             <StackPanel Spacing="8">
                 <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                    <TextBlock Text="从收藏夹勾选要加入的网站" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
-                    <Button Grid.Column="1" Content="收起" Click="CloseBookmarkPicker_Click" Style="{ThemeResource SubtleButtonStyle}" Padding="8,3" FontSize="12" />
+                    <TextBlock Style="{StaticResource StealthNoteStyle}" Text="从收藏夹勾选要加入的网站" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="收起" Click="CloseBookmarkPicker_Click" Style="{ThemeResource SubtleButtonStyle}" Padding="8,3" FontSize="{StaticResource StealthNoteSize}" />
                 </Grid>
                 <Grid>
                     <TextBox x:Name="BookmarkSearchBox" Style="{StaticResource PanelSearchStyle}" Padding="34,6,8,6" PlaceholderText="搜索收藏标题、域名或文件夹"
@@ -66,12 +66,12 @@
                                 <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                     <StackPanel Spacing="1">
-                                        <TextBlock Text="{x:Bind Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Text="{x:Bind Subtitle}" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Style="{StaticResource StealthBodyStyle}" Text="{x:Bind Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Style="{StaticResource StealthNoteStyle}" Text="{x:Bind Subtitle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                     <Border Grid.Column="1" Visibility="{x:Bind AlreadyAddedVisibility}" Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                                             CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
-                                        <TextBlock Text="已在组内" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Style="{StaticResource StealthNoteStyle}" Text="已在组内" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     </Border>
                                 </Grid>
                             </DataTemplate>
@@ -83,9 +83,9 @@
                 <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                     <TextBlock x:Name="BookmarkPickedCount" Text="已选 0 项" Style="{StaticResource StealthCaptionStyle}" VerticalAlignment="Center" />
-                    <Button Grid.Column="1" x:Name="SelectAllBookmarksBtn" Content="全选当前" Click="SelectAllBookmarks_Click" Style="{ThemeResource SubtleButtonStyle}" Padding="8,4" FontSize="12" />
+                    <Button Grid.Column="1" x:Name="SelectAllBookmarksBtn" Content="全选当前" Click="SelectAllBookmarks_Click" Style="{ThemeResource SubtleButtonStyle}" Padding="8,4" FontSize="{StaticResource StealthNoteSize}" />
                     <Button Grid.Column="2" x:Name="AddPickedBookmarksBtn" Content="添加所选" Click="AddPickedBookmarks_Click"
-                            Style="{ThemeResource AccentButtonStyle}" IsEnabled="False" Padding="12,4" FontSize="12.5" />
+                            Style="{ThemeResource AccentButtonStyle}" IsEnabled="False" Padding="12,4" FontSize="{StaticResource StealthNoteSize}" />
                 </Grid>
             </StackPanel>
         </Border>
@@ -113,8 +113,8 @@
                                     <Image Source="{x:Bind Icon, Mode=OneWay}" Width="18" Height="18" Visibility="{x:Bind IconVisibility, Mode=OneWay}" />
                                 </Grid>
                                 <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-                                    <TextBlock Text="{x:Bind Label, Mode=OneWay}" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="{x:Bind DisplayAddress, Mode=OneWay}" Style="{StaticResource StealthCaptionStyle}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Style="{StaticResource StealthBodyStyle}" Text="{x:Bind Label, Mode=OneWay}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{x:Bind DisplayAddress, Mode=OneWay}" Style="{StaticResource StealthCaptionStyle}" TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>

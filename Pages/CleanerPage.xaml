@@ -9,7 +9,7 @@
     <Page.Resources>
         <CollectionViewSource x:Name="CleanupGroups" IsSourceGrouped="True" />
         <DataTemplate x:Key="ScanPathTemplate">
-            <TextBlock Text="{Binding}" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontFamily="Consolas" FontSize="12" Margin="8,4" />
+            <TextBlock Style="{StaticResource StealthNoteStyle}" Text="{Binding}" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontFamily="{StaticResource StealthMonoFont}" Margin="8,4" />
         </DataTemplate>
     </Page.Resources>
     <controls:WorkspacePageLayout MaxWidth="{StaticResource WorkspaceContentMaxWidth}" RowSpacing="8">
@@ -39,12 +39,12 @@
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                             <StackPanel Spacing="1" VerticalAlignment="Center">
-                                <TextBlock x:Name="ReclaimableSizeText" Text="—" FontSize="23" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}"/>
-                                <TextBlock Text="可统计的大小" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Style="{StaticResource StealthSubtitleStyle}" FontFamily="{StaticResource StealthMonoFont}" x:Name="ReclaimableSizeText" Text="—" Foreground="{ThemeResource StealthBrandBrush}"/>
+                                <TextBlock Style="{StaticResource StealthNoteStyle}" Text="可统计的大小" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                             </StackPanel>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3" BorderThickness="1,0,0,0"
                                         Padding="12,0,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
-                                <TextBlock x:Name="StatsBadgeText" Text="等待扫描" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap"/>
+                                <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="StatsBadgeText" Text="等待扫描" FontWeight="SemiBold" TextWrapping="Wrap"/>
                                 <TextBlock x:Name="SummaryText" Text="正在准备扫描…" Style="{StaticResource StealthCaptionStyle}" AutomationProperties.LiveSetting="Polite"/>
                             </StackPanel>
                             <Grid Grid.Column="2" VerticalAlignment="Center" MinWidth="92">
@@ -113,7 +113,7 @@
                     <GroupStyle.HeaderTemplate>
                         <DataTemplate x:DataType="pages:CleanupScope" x:DefaultBindMode="OneTime">
                             <Grid Background="{ThemeResource StealthCanvasBrush}" Padding="0,16,0,8">
-                                <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level3" />
+                                <TextBlock Text="{x:Bind Title}" Style="{StaticResource StealthStrongStyle}" AutomationProperties.HeadingLevel="Level3" />
                             </Grid>
                         </DataTemplate>
                     </GroupStyle.HeaderTemplate>
@@ -133,8 +133,8 @@
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                             <CheckBox Grid.RowSpan="3" IsChecked="{x:Bind IsSelected, Mode=TwoWay}" IsEnabled="{x:Bind CanClean}" MinWidth="32" VerticalAlignment="Top" AutomationProperties.Name="{x:Bind Name}" />
-                            <TextBlock Grid.Column="1" Text="{x:Bind Name}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
-                            <TextBlock Grid.Column="2" Text="{x:Bind DisplaySize, Mode=OneWay}" Foreground="{ThemeResource StealthBrandBrush}" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                            <TextBlock Grid.Column="1" Text="{x:Bind Name}" Style="{StaticResource StealthStrongStyle}" TextWrapping="Wrap" />
+                            <TextBlock Grid.Column="2" Text="{x:Bind DisplaySize, Mode=OneWay}" Foreground="{ThemeResource StealthBrandBrush}" Style="{StaticResource StealthStrongStyle}" />
                             <TextBlock Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="1" Margin="0,4,0,0" Text="{x:Bind Description}" Style="{StaticResource StealthCaptionStyle}" />
                             <Grid Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="2" ColumnSpacing="8" Margin="0,4,0,0">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
@@ -152,7 +152,7 @@
             <Grid ColumnSpacing="16">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                 <StackPanel Spacing="4" VerticalAlignment="Center">
-                    <TextBlock x:Name="SelectedSummaryText" Text="未勾选清理类别" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="SelectedSummaryText" Text="未勾选清理类别" Style="{StaticResource StealthStrongStyle}" TextWrapping="Wrap" />
                     <TextBlock x:Name="SelectionImpact" Visibility="Collapsed" Style="{StaticResource StealthCaptionStyle}" AutomationProperties.LiveSetting="Polite" />
                 </StackPanel>
                 <Button x:Name="CancelBtn" Grid.Column="1" Content="停止" Click="CancelBtn_Click" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Center" />

@@ -22,7 +22,7 @@
                         IsEnabled="False" Padding="8,4" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         AutomationProperties.Name="显示文件夹路径" ToolTipService.ToolTip="查看或复制文件夹路径">
                     <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock Text="路径" FontSize="13"/>
+                        <TextBlock Style="{StaticResource StealthNoteStyle}" Text="路径"/>
                         <FontIcon x:Name="PathChevron" Glyph="&#xE70D;" FontSize="10"/>
                     </StackPanel>
                 </Button>
@@ -38,7 +38,7 @@
             <ComboBox x:Name="Locations" Visibility="Collapsed" AutomationProperties.Name="下载位置" HorizontalAlignment="Stretch" SelectionChanged="LocationChanged">
                 <ComboBox.ItemTemplate><DataTemplate x:DataType="controls:DownloadFolderLocation" x:DefaultBindMode="OneTime"><TextBlock Text="{x:Bind Name}"/></DataTemplate></ComboBox.ItemTemplate>
             </ComboBox>
-            <TextBox x:Name="FolderAddress" Visibility="Collapsed" IsReadOnly="True" FontSize="13" TextWrapping="Wrap"
+            <TextBox x:Name="FolderAddress" FontFamily="{StaticResource StealthMonoFont}" Visibility="Collapsed" IsReadOnly="True" FontSize="{StaticResource StealthNoteSize}" TextWrapping="Wrap"
                      MaxHeight="90" AcceptsReturn="True" ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="文件夹路径"/>
         </StackPanel>
         <Grid Grid.Row="2">
@@ -54,7 +54,7 @@
                     <Path Stroke="{ThemeResource StealthBrandBrush}" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                           StrokeLineJoin="Round" Data="M34,25 V38 M28,32 L34,38 L40,32"/>
                 </Canvas>
-                <TextBlock Text="暂无下载文件" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                <TextBlock Style="{StaticResource StealthBodyStyle}" Text="暂无下载文件" FontWeight="SemiBold" HorizontalAlignment="Center"/>
             </StackPanel>
             <ListView x:Name="Files" Visibility="Collapsed" MaxHeight="224" SelectionChanged="FileChanged" AutomationProperties.Name="已下载文件">
                 <ListView.ItemTemplate>
@@ -64,7 +64,7 @@
                             <FontIcon Glyph="&#xE8A5;" FontSize="18" Foreground="{ThemeResource StealthBrandBrush}"/>
                             <StackPanel Grid.Column="1" Spacing="2">
                                 <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Name}"/>
-                                <TextBlock Text="{x:Bind Detail}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Style="{StaticResource StealthNoteStyle}" Text="{x:Bind Detail}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                             </StackPanel>
                         </Grid>
                     </DataTemplate>
@@ -76,12 +76,12 @@
                 CornerRadius="{StaticResource ControlCornerRadius}" Padding="8">
             <StackPanel Spacing="6">
                 <Image x:Name="SelectedFilePreview" MaxHeight="144" Stretch="Uniform" HorizontalAlignment="Center"/>
-                <TextBlock x:Name="SelectedFilePreviewInfo" FontSize="12" HorizontalAlignment="Center"
+                <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="SelectedFilePreviewInfo" HorizontalAlignment="Center"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
             </StackPanel>
         </Border>
         <StackPanel Grid.Row="4" Spacing="12">
-            <TextBlock x:Name="FolderStatus" Visibility="Collapsed" TextWrapping="Wrap" FontSize="13" HorizontalAlignment="Center"
+            <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="FolderStatus" Visibility="Collapsed" TextWrapping="Wrap" HorizontalAlignment="Center"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite"/>
             <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
                 <Button x:Name="OpenExplorer" IsEnabled="False" Click="OpenExplorer_Click" Padding="16,7"

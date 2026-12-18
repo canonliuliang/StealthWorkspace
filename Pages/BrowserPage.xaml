@@ -142,12 +142,12 @@
                                                   Data="M4,2 H14 Q17,2 17,5 V13 Q17,16 14,16 H4 Q1,16 1,13 V5 Q1,2 4,2 Z M6,9 H12 M9,6 V12" />
                                             <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind Address}">
                                                 <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{x:Bind Address}" Visibility="{x:Bind AddressVisibility}" FontSize="12"
+                                                <TextBlock Style="{StaticResource StealthNoteStyle}" Text="{x:Bind Address}" Visibility="{x:Bind AddressVisibility}"
                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                                             </StackPanel>
                                             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Visibility="{x:Bind CurrentVisibility}">
                                                 <Ellipse Width="6" Height="6" Fill="{ThemeResource StealthBrandBrush}" />
-                                                <TextBlock Text="当前" FontSize="12" Foreground="{ThemeResource StealthBrandBrush}" />
+                                                <TextBlock Style="{StaticResource StealthNoteStyle}" Text="当前" Foreground="{ThemeResource StealthBrandBrush}" />
                                             </StackPanel>
                                             <Button Grid.Column="3" Visibility="{x:Bind CloseVisibility}" Click="CloseSearchTab_Click"
                                                     Style="{ThemeResource SubtleButtonStyle}" Width="28" Height="28" Padding="0" VerticalAlignment="Center"
@@ -158,15 +158,15 @@
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
                             </ListView>
-                            <TextBlock x:Name="TabSearchEmpty" Grid.Row="2" Text="没有匹配的标签页" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                       Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8,18" FontSize="13" />
+                            <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="TabSearchEmpty" Grid.Row="2" Text="没有匹配的标签页" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8,18" />
                             <Grid Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" Padding="0,6,0,0">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <Button x:Name="TabGroupsButton" Click="TabGroups_Click" HorizontalAlignment="Left" Padding="10,6" Style="{StaticResource SubtleButtonStyle}"
                                         AutomationProperties.Name="管理网站组" ToolTipService.ToolTip="打开或编辑网站组 (Ctrl+Shift+D 保存当前标签页)">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <FontIcon Glyph="&#xE80A;" FontSize="14" Foreground="{ThemeResource StealthBrandBrush}" />
-                                        <TextBlock Text="网站组" FontSize="13" />
+                                        <TextBlock Style="{StaticResource StealthNoteStyle}" Text="网站组" />
                                     </StackPanel>
                                 </Button>
                                 <Button Grid.Column="1" x:Name="EndSessionBtn" Click="BurnAllTabs_Click" Style="{StaticResource SubtleButtonStyle}" Padding="10,6"
@@ -176,7 +176,7 @@
                                         <Path Width="16" Height="16" Stroke="{ThemeResource TextFillColorSecondaryBrush}" StrokeThickness="1.25"
                                               VerticalAlignment="Center" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                               Data="M8,2 H4 Q2,2 2,4 V12 Q2,14 4,14 H8 M6,8 H15 M11.5,4.5 L15,8 L11.5,11.5" />
-                                        <TextBlock Text="结束会话" FontSize="13" />
+                                        <TextBlock Style="{StaticResource StealthNoteStyle}" Text="结束会话" />
                                     </StackPanel>
                                 </Button>
                             </Grid>

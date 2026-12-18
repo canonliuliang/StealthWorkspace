@@ -128,7 +128,7 @@ public sealed partial class BrowserTabControl
     private void BrowserBody_SizeChanged(object sender, SizeChangedEventArgs args)
     {
         // Keep the address field usable when the native command buttons would consume most of its row.
-        bool narrow = args.NewSize.Width < 584;
+        bool narrow = WorkspaceTypography.Available(args.NewSize.Width) < 584;
         if (narrow != (Grid.GetRow(BrowserNavigationButtons) == 1))
         {
             BrowserToolbarLayout.RowSpacing = narrow ? 4 : 0;

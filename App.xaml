@@ -8,114 +8,37 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+                <ResourceDictionary Source="ms-appx:///Controls/BrandResources.xaml"/>
             </ResourceDictionary.MergedDictionaries>
 
-            <!-- One quiet palette shared by the shell, browser and library. Native
-                 control templates, keyboard focus and system contrast stay intact. -->
-            <ResourceDictionary.ThemeDictionaries>
-                <ResourceDictionary x:Key="Light">
-                    <SolidColorBrush x:Key="WorkspaceChromeBrush" Color="#E8EEF0" />
-                    <LinearGradientBrush x:Key="LockBackdropBrush" StartPoint="0,0" EndPoint="1,1">
-                        <GradientStop Color="#EBF1F7" Offset="0"/>
-                        <GradientStop Color="#F2F7F9" Offset="0.52"/>
-                        <GradientStop Color="#D9F1EC" Offset="1"/>
-                    </LinearGradientBrush>
-                    <LinearGradientBrush x:Key="LockFoldBrush" StartPoint="0.1,1" EndPoint="0.9,0">
-                        <GradientStop Color="#DDE8F5" Offset="0"/>
-                        <GradientStop Color="#C1E6E4" Offset="0.48"/>
-                        <GradientStop Color="#88CFCB" Offset="1"/>
-                    </LinearGradientBrush>
-                    <LinearGradientBrush x:Key="LockEdgeBrush" StartPoint="0.05,1" EndPoint="1,0.15">
-                        <GradientStop Color="#D4F0ED" Offset="0"/>
-                        <GradientStop Color="#EAF5F6" Offset="0.35"/>
-                        <GradientStop Color="#D6E7F0" Offset="1"/>
-                    </LinearGradientBrush>
-                    <SolidColorBrush x:Key="LockPanelBrush" Color="#F7FFFFFF" />
-                    <SolidColorBrush x:Key="WorkspaceMarkPlateBrush" Color="#152622" />
-                    <SolidColorBrush x:Key="WorkspaceMarkInkBrush" Color="#91E5CD" />
-                    <SolidColorBrush x:Key="StealthCanvasBrush" Color="#F3F5F7" />
-                    <SolidColorBrush x:Key="StealthSurfaceBrush" Color="#FBFCFD" />
-                    <SolidColorBrush x:Key="StealthBrandBrush" Color="#096F59" />
-                    <SolidColorBrush x:Key="StealthOnBrandBrush" Color="#FFFFFF" />
-                    <SolidColorBrush x:Key="StealthBrandSubtleBrush" Color="#E1F2EC" />
-                    <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="#F3F5F7" />
-                    <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#FFFFFF" />
-                    <SolidColorBrush x:Key="CardBackgroundFillColorSecondaryBrush" Color="#F5F7F9" />
-                    <SolidColorBrush x:Key="CardStrokeColorDefaultBrush" Color="#DFE5E8" />
-                    <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#087963" />
-                    <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#0D735F" />
-                    <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#09634F" />
-                    <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#086953" />
-                    <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="#087963" />
-                    <SolidColorBrush x:Key="AccentTextFillColorTertiaryBrush" Color="#397C6A" />
-                    <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FFFFFF" />
-                    <SolidColorBrush x:Key="TextOnAccentFillColorSecondaryBrush" Color="#FFFFFF" />
-                    <SolidColorBrush x:Key="TextOnAccentFillColorDisabledBrush" Color="#FFFFFF" />
-                </ResourceDictionary>
-                <ResourceDictionary x:Key="Dark">
-                    <SolidColorBrush x:Key="WorkspaceChromeBrush" Color="#101417" />
-                    <LinearGradientBrush x:Key="LockBackdropBrush" StartPoint="0,0" EndPoint="1,1">
-                        <GradientStop Color="#121820" Offset="0"/>
-                        <GradientStop Color="#14212A" Offset="0.52"/>
-                        <GradientStop Color="#0D2225" Offset="1"/>
-                    </LinearGradientBrush>
-                    <LinearGradientBrush x:Key="LockFoldBrush" StartPoint="0.1,1" EndPoint="0.9,0">
-                        <GradientStop Color="#1D3041" Offset="0"/>
-                        <GradientStop Color="#1E4145" Offset="0.48"/>
-                        <GradientStop Color="#245256" Offset="1"/>
-                    </LinearGradientBrush>
-                    <LinearGradientBrush x:Key="LockEdgeBrush" StartPoint="0.05,1" EndPoint="1,0.15">
-                        <GradientStop Color="#173937" Offset="0"/>
-                        <GradientStop Color="#152E37" Offset="0.35"/>
-                        <GradientStop Color="#1A2636" Offset="1"/>
-                    </LinearGradientBrush>
-                    <SolidColorBrush x:Key="LockPanelBrush" Color="#FA20292E" />
-                    <SolidColorBrush x:Key="WorkspaceMarkPlateBrush" Color="#91E5CD" />
-                    <SolidColorBrush x:Key="WorkspaceMarkInkBrush" Color="#152622" />
-                    <SolidColorBrush x:Key="StealthCanvasBrush" Color="#15191D" />
-                    <SolidColorBrush x:Key="StealthSurfaceBrush" Color="#1A1F24" />
-                    <SolidColorBrush x:Key="StealthBrandBrush" Color="#78DCC5" />
-                    <SolidColorBrush x:Key="StealthOnBrandBrush" Color="#102820" />
-                    <SolidColorBrush x:Key="StealthBrandSubtleBrush" Color="#233F36" />
-                    <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="#15191D" />
-                    <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#20262B" />
-                    <SolidColorBrush x:Key="CardBackgroundFillColorSecondaryBrush" Color="#272E34" />
-                    <SolidColorBrush x:Key="CardStrokeColorDefaultBrush" Color="#373F46" />
-                    <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#78DCC5" />
-                    <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#9AE5D3" />
-                    <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#5ABFA8" />
-                    <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#94E5D0" />
-                    <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="#78DCC5" />
-                    <SolidColorBrush x:Key="AccentTextFillColorTertiaryBrush" Color="#6DBFA9" />
-                    <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#102820" />
-                    <SolidColorBrush x:Key="TextOnAccentFillColorSecondaryBrush" Color="#102820" />
-                    <SolidColorBrush x:Key="TextOnAccentFillColorDisabledBrush" Color="#102820" />
-                </ResourceDictionary>
-                <ResourceDictionary x:Key="HighContrast">
-                    <SolidColorBrush x:Key="WorkspaceChromeBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="LockBackdropBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="LockFoldBrush" Color="Transparent" />
-                    <SolidColorBrush x:Key="LockEdgeBrush" Color="Transparent" />
-                    <SolidColorBrush x:Key="LockPanelBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="WorkspaceMarkPlateBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
-                    <SolidColorBrush x:Key="WorkspaceMarkInkBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="StealthCanvasBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="StealthSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="StealthBrandBrush" Color="{ThemeResource SystemColorHighlightColor}" />
-                    <SolidColorBrush x:Key="StealthOnBrandBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
-                    <SolidColorBrush x:Key="StealthBrandSubtleBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
-                </ResourceDictionary>
-            </ResourceDictionary.ThemeDictionaries>
-
-            <!-- WinUI's native focus, selection and toggle resources consume the
-                 accent color palette directly. Contrast themes use SystemColor*. -->
-            <Color x:Key="SystemAccentColor">#087963</Color>
-            <Color x:Key="SystemAccentColorLight1">#45B89D</Color>
-            <Color x:Key="SystemAccentColorLight2">#78DCC5</Color>
-            <Color x:Key="SystemAccentColorLight3">#ADEBDC</Color>
-            <Color x:Key="SystemAccentColorDark1">#096F59</Color>
-            <Color x:Key="SystemAccentColorDark2">#075B49</Color>
-            <Color x:Key="SystemAccentColorDark3">#064536</Color>
+            <!-- Use native input, focus, accessibility and keyboard behavior. -->
+            <Style TargetType="TextBlock" BasedOn="{StaticResource StealthBodyStyle}"/>
+            <Style x:Key="StealthStrongStyle" TargetType="TextBlock" BasedOn="{StaticResource StealthBodyStyle}">
+                <Setter Property="FontWeight" Value="SemiBold"/>
+            </Style>
+            <Style x:Key="StealthCountStyle" TargetType="TextBlock" BasedOn="{StaticResource StealthNoteStyle}">
+                <Setter Property="FontFamily" Value="{StaticResource StealthMonoFont}"/>
+            </Style>
+            <Style TargetType="MenuFlyoutPresenter" BasedOn="{StaticResource DefaultMenuFlyoutPresenterStyle}">
+                <Setter Property="FontFamily" Value="{StaticResource StealthBodyFont}"/>
+                <Setter Property="Background" Value="{ThemeResource StealthSurfaceBrush}"/>
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+                <Setter Property="CornerRadius" Value="12"/>
+                <Setter Property="Padding" Value="4"/>
+            </Style>
+            <Style TargetType="MenuFlyoutItem" BasedOn="{StaticResource DefaultMenuFlyoutItemStyle}">
+                <Setter Property="FontFamily" Value="{StaticResource StealthBodyFont}"/>
+                <Setter Property="MinHeight" Value="34"/>
+            </Style>
+            <Style x:Key="StealthSignatureStyle" TargetType="ContentControl">
+                <Setter Property="Template" Value="{StaticResource StealthSignatureTemplate}"/>
+                <Setter Property="HorizontalAlignment" Value="Center"/>
+                <Setter Property="IsTabStop" Value="False"/>
+                <Setter Property="AutomationProperties.Name" Value="Stealth"/>
+                <Setter Property="Width" Value="160"/>
+                <Setter Property="Height" Value="48"/>
+                <Setter Property="Margin" Value="16"/>
+            </Style>
 
             <CornerRadius x:Key="ControlCornerRadius">8</CornerRadius>
             <CornerRadius x:Key="OverlayCornerRadius">12</CornerRadius>
@@ -128,16 +51,6 @@
             <x:Double x:Key="TabViewItemMaxWidth">256</x:Double>
             <x:Double x:Key="ToolbarIconSize">14</x:Double>
             <x:Double x:Key="AuxiliaryIconSize">12</x:Double>
-            <!-- The original aperture artwork shares geometry across the lock, browser and About surfaces. -->
-            <ControlTemplate x:Key="WorkspaceBrandTemplate" TargetType="ContentControl">
-                <Viewbox>
-                    <Border Width="56" Height="56" CornerRadius="14" Background="{ThemeResource WorkspaceMarkPlateBrush}">
-                        <Path Width="29" Height="34" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
-                              Fill="{ThemeResource WorkspaceMarkInkBrush}"
-                              Data="M320 224H704Q752 224 752 272V368H416V480H272V272Q272 224 320 224Z M704 800H320Q272 800 272 752V656H608V544H752V752Q752 800 704 800Z"/>
-                    </Border>
-                </Viewbox>
-            </ControlTemplate>
             <Style TargetType="CheckBox" BasedOn="{StaticResource DefaultCheckBoxStyle}">
                 <Setter Property="CornerRadius" Value="4" />
             </Style>
@@ -146,7 +59,12 @@
             <Thickness x:Key="ContentDialogTitleMargin">0,0,0,10</Thickness>
             <Thickness x:Key="ContentDialogSeparatorThickness">0,0,0,1</Thickness>
             <SolidColorBrush x:Key="ContentDialogTopOverlay" Color="Transparent"/>
+            <DataTemplate x:Key="WorkspaceDialogTitle">
+                <TextBlock Text="{Binding}" Style="{StaticResource StealthSubtitleStyle}" TextWrapping="Wrap"
+                           Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+            </DataTemplate>
             <Style x:Key="WorkspaceDialogStyle" TargetType="ContentDialog" BasedOn="{StaticResource DefaultContentDialogStyle}">
+                <Setter Property="FontFamily" Value="{StaticResource StealthBodyFont}"/>
                 <Setter Property="CornerRadius" Value="16"/>
                 <Setter Property="Background" Value="{ThemeResource StealthSurfaceBrush}"/>
                 <Setter Property="BorderThickness" Value="1"/>
@@ -160,9 +78,8 @@
                 <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
             </Style>
             <Style TargetType="FlyoutPresenter" BasedOn="{StaticResource WorkspaceFlyoutStyle}"/>
-            <Style x:Key="PanelTitleStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="18"/>
-                <Setter Property="FontWeight" Value="SemiBold"/>
+            <Style x:Key="PanelTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource StealthSubtitleStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}"/>
                 <Setter Property="VerticalAlignment" Value="Center"/>
                 <Setter Property="TextWrapping" Value="Wrap"/>
                 <Setter Property="AutomationProperties.HeadingLevel" Value="Level1"/>
@@ -212,7 +129,7 @@
                 <Setter Property="Margin" Value="0,2,0,4"/>
                 <Setter Property="AutomationProperties.AccessibilityView" Value="Raw"/>
             </Style>
-            <Style x:Key="EmptyMessageStyle" TargetType="TextBlock">
+            <Style x:Key="EmptyMessageStyle" TargetType="TextBlock" BasedOn="{StaticResource StealthNoteStyle}">
                 <Setter Property="TextAlignment" Value="Center"/>
                 <Setter Property="TextWrapping" Value="Wrap"/>
                 <Setter Property="FontSize" Value="13"/>
@@ -227,18 +144,17 @@
             <Style x:Key="DestructiveButtonStyle" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
                 <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
             </Style>
-            <Style x:Key="StealthPageTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}">
-                <Setter Property="FontSize" Value="28" />
+            <Style x:Key="StealthPageTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource StealthTitleStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}"/>
                 <Setter Property="AutomationProperties.HeadingLevel" Value="Level1" />
                 <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
-            <Style x:Key="StealthSectionTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
-                <Setter Property="FontSize" Value="16" />
+            <Style x:Key="StealthSectionTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource StealthSubtitleStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}"/>
                 <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
                 <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
-            <Style x:Key="StealthCaptionStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
-                <Setter Property="FontSize" Value="13" />
+            <Style x:Key="StealthCaptionStyle" TargetType="TextBlock" BasedOn="{StaticResource StealthNoteStyle}">
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
                 <Setter Property="TextWrapping" Value="Wrap" />
             </Style>

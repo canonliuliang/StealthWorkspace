@@ -51,35 +51,21 @@
           <Grid Background="{ThemeResource StealthBrandSubtleBrush}" CornerRadius="16" MinHeight="210">
             <Viewbox x:Name="GuestArt" IsHitTestVisible="False" HorizontalAlignment="Right" Width="264" Margin="0,8,18,8"
                      AutomationProperties.AccessibilityView="Raw">
-              <Grid Width="264" Height="188">
-                <Path Data="M31 140 C-10 83 93 -6 193 23 C279 48 262 154 195 166 C135 176 67 187 31 140Z"
-                      Fill="{ThemeResource StealthBrandBrush}" Opacity=".08"/>
-                <Path Data="M40 104 C-19 166 93 164 182 126 C279 85 283 31 188 49"
-                      Stroke="{ThemeResource StealthBrandBrush}" Opacity=".4" StrokeThickness="1.4"/>
-                <Ellipse Fill="#75C2AE" Width="10" Height="10" Margin="0,0,12,58" HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
-                <Ellipse Fill="#ECAF58" Width="8" Height="8" Margin="33,49,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"/>
-                <Path Data="M225 94 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3Z M79 20 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2Z"
-                      Fill="{ThemeResource StealthBrandBrush}"/>
-                <Path Data="M54 145 V70 Q54 60 64 60 H186 Q196 60 196 70 V145Z" Fill="#24594F"/>
-                <Path Data="M60 140 V70 Q60 66 64 66 H186 Q190 66 190 70 V140Z">
-                  <Path.Fill><LinearGradientBrush StartPoint="0,0" EndPoint=".92,1">
-                    <GradientStop Color="#FCFFFE"/><GradientStop Color="#A3DFCF" Offset="1"/>
-                  </LinearGradientBrush></Path.Fill>
-                </Path>
-                <Path Data="M60 120 C103 78 141 162 190 94 V140 H60Z" Fill="#60BEA8" Opacity=".68"/>
-                <Path Data="M37 145 H213 Q213 155 199 155 H51 Q37 155 37 145Z" Fill="#49897E"/>
-                <Path Data="M108 145 H142 Q142 149 138 149 H112 Q108 149 108 145Z" Fill="#204F49"/>
-                <Path Data="M128 78 C102 78 101 45 122 41 C130 12 169 12 180 37 C210 29 219 78 193 78Z" Fill="#F6FFFD" Stroke="#78CDBA" StrokeThickness="1.6"/>
-                <Path Data="M125 78 L149 87 V103 Q149 121 125 132 Q101 121 101 103 V87 Z">
-                  <Path.Fill><LinearGradientBrush StartPoint=".3,0" EndPoint=".8,1">
-                    <GradientStop Color="#26AF91"/><GradientStop Color="#075948" Offset="1"/>
-                  </LinearGradientBrush></Path.Fill>
-                </Path>
-                <Path Data="M114 103 L122 111 L137 96" Stroke="White" StrokeThickness="4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-              </Grid>
+              <Canvas Width="264" Height="188">
+                <Rectangle Canvas.Left="24" Canvas.Top="28" Width="186" Height="126" RadiusX="10" RadiusY="10"
+                           Fill="{ThemeResource StealthSurfaceBrush}" Stroke="{ThemeResource StealthGraphicEdgeBrush}" StrokeThickness="2"/>
+                <ContentControl Canvas.Left="83" Canvas.Top="65" Width="50" Height="50" IsTabStop="False"
+                                Template="{StaticResource WorkspaceBrandTemplate}" AutomationProperties.AccessibilityView="Raw"/>
+                <Path Data="M12 154H224Q221 164 206 164H30Q15 164 12 154Z" Fill="{ThemeResource StealthGraphicEdgeBrush}"/>
+                <Rectangle Canvas.Left="166" Canvas.Top="63" Width="70" Height="111" RadiusX="12" RadiusY="12"
+                           Fill="{ThemeResource StealthSurfaceBrush}" Stroke="{ThemeResource StealthGraphicEdgeBrush}" StrokeThickness="2"/>
+                <Path Data="M190 72H212 M191 165H211" Stroke="{ThemeResource StealthGraphicEdgeBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                <Ellipse Canvas.Left="182" Canvas.Top="100" Width="38" Height="38" Fill="{ThemeResource StealthGraphicBrush}"/>
+                <Path Data="M192 119L198 125L210 112" Stroke="{ThemeResource StealthBrandBrush}" StrokeThickness="3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+              </Canvas>
             </Viewbox>
             <StackPanel x:Name="GuestIntro" VerticalAlignment="Center" HorizontalAlignment="Left" MaxWidth="420" Spacing="10" Margin="26,24,290,24">
-              <TextBlock x:Name="GuestTitle" Text="在其他设备上继续" TextWrapping="Wrap" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+              <TextBlock x:Name="GuestTitle" Text="在其他设备上继续" TextWrapping="Wrap" Style="{StaticResource StealthSubtitleStyle}"/>
               <TextBlock x:Name="GuestDetail" Text="登录后可同步收藏夹、网站组和加密媒体。你可以先查看范围，再决定是否开启。" TextWrapping="Wrap"/>
               <Button x:Name="SignInButton" Content="登录 Stealth" Margin="0,8,0,0" MinHeight="36" Padding="22,6" Click="SignIn_Click"
                       Style="{ThemeResource AccentButtonStyle}"/>
@@ -92,7 +78,7 @@
             <PersonPicture x:Name="IdentityPhoto" Width="62" Height="62" Background="{ThemeResource StealthBrandSubtleBrush}"
                            Foreground="{ThemeResource StealthBrandBrush}" AutomationProperties.AccessibilityView="Raw"/>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
-              <TextBlock x:Name="IdentityTitle" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+              <TextBlock x:Name="IdentityTitle" Style="{StaticResource StealthSubtitleStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
               <TextBlock x:Name="IdentitySubtitle" Style="{StaticResource StealthCaptionStyle}"/>
             </StackPanel>
           </Grid>

@@ -29,14 +29,16 @@
             <TitleBar
                 x:Name="AppTitleBar"
                 Grid.Column="0"
-                Title="Stealth"
+                Title=""
                 BackRequested="TitleBar_BackRequested"
                 IsBackButtonVisible="False"
                 IsPaneToggleButtonVisible="False"
                 PaneToggleRequested="TitleBar_PaneToggleRequested">
-                <TitleBar.IconSource>
-                    <BitmapIconSource UriSource="ms-appx:///Assets/AppIcon.png" ShowAsMonochrome="False" />
-                </TitleBar.IconSource>
+                <TitleBar.LeftHeader>
+                    <ContentControl x:Name="TitleMark" Template="{StaticResource WorkspaceBrandTemplate}"
+                                    Width="18" Height="18" Margin="6,0" IsTabStop="False" IsHitTestVisible="False"
+                                    AutomationProperties.AccessibilityView="Raw"/>
+                </TitleBar.LeftHeader>
             </TitleBar>
 
             <Button x:Name="QuickLockButton" Grid.Column="1" VerticalAlignment="Center" Click="QuickLockBtn_Click"

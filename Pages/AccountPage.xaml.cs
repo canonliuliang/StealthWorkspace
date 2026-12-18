@@ -84,13 +84,21 @@ public sealed partial class AccountPage : Page
     {
         double w = e.NewSize.Width;
         if (w <= 0) return;
-        bool wide = w >= 588;
+        double available = WorkspaceTypography.Available(w);
+        bool wide = available >= 588;
         GuestArt.Visibility = Visible(wide);
         GuestArt.Width = Math.Clamp(w * .34,190,274);
         GuestIntro.Margin = wide ? new Thickness(26,24,GuestArt.Width+34,24) : new Thickness(20);
-        SyncCommands.Orientation = w < 390 ? Orientation.Vertical : Orientation.Horizontal;
-        IdentityPhoto.Visibility = Visible(w >= 318);
-        IdentityTitle.FontSize = w < 480 ? 17 : 20;
+        SyncCommands.Orientation = available < 390 ? Orientation.Vertical : Orientation.Horizontal;
+        IdentityPhoto.Visibility = Visible(available >= 318);
+        SetIdentityStyle(available);
+    }
+
+    private void SetIdentityStyle(double available)
+    {
+        string style = available < 480 ? "StealthStrongStyle" :
+            IdentityTitle.Text.All(char.IsAscii) ? "StealthSubtitleLatinStyle" : "StealthSubtitleStyle";
+        IdentityTitle.Style = (Style)Application.Current.Resources[style];
     }
 
     private void Reload(bool reset = false)
@@ -142,6 +150,7 @@ public sealed partial class AccountPage : Page
             if (signed)
             {
                 IdentityTitle.Text = account.Email;
+                SetIdentityStyle(WorkspaceTypography.Available(AccountBody.ActualWidth));
                 IdentityPhoto.Initials = account.Email.Length > 0 ? account.Email[..1].ToUpperInvariant() : "S";
                 IdentitySubtitle.Text = account.DeviceName + "  ·  " + (account.Protocol == 2 ? "邮箱已验证" : "旧版账号");
                 bool separateLegacyService = account.UsesPreviousService;

@@ -192,7 +192,7 @@ public sealed partial class BrowserTabControl
         double verticalMargin = width < 480 ? 16 : 24;
         StartContent.Margin = new Thickness(gutter, verticalMargin, gutter, verticalMargin);
         StartContent.Width = Math.Clamp(width - 2 * gutter, 1, 776);
-        bool stacked = StartContent.Width < 432;
+        bool stacked = WorkspaceTypography.Available(StartContent.Width) < 432;
         StartDestinations.ColumnSpacing = stacked ? 0 : 8;
         StartDestinations.RowSpacing = stacked ? 8 : 0;
         StartVaultColumn.Width = StartDownloadsColumn.Width = stacked ? new GridLength(0) : new GridLength(1, GridUnitType.Star);

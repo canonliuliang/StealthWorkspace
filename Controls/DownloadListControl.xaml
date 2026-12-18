@@ -13,7 +13,7 @@
             <Grid ColumnSpacing="8">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <TextBlock Text="下载" Style="{StaticResource PanelTitleStyle}"/>
-                <Button Grid.Column="1" x:Name="ClearTasks" Content="清除已结束记录" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                <Button Grid.Column="1" x:Name="ClearTasks" Content="清除已结束记录" FontSize="{StaticResource StealthNoteSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         ToolTipService.ToolTip="移除本次会话中已结束的任务记录，已保存的文件仍可使用" Click="ClearFinished_Click" HorizontalAlignment="Right" Style="{ThemeResource SubtleButtonStyle}" />
             </Grid>
             <Button x:Name="QueueButton" Click="ToggleQueue_Click" Content="暂停收藏队列" Visibility="Collapsed" />
@@ -54,7 +54,7 @@
                         <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="12">
                             <StackPanel Spacing="7">
                                 <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" ToolTipService.ToolTip="{Binding FileName}" />
-                                <TextBlock Text="{Binding Status}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                <TextBlock Style="{StaticResource StealthNoteStyle}" Text="{Binding Status}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                                 <ProgressBar Value="{Binding Percent}" IsIndeterminate="{Binding IsIndeterminate}" Visibility="{Binding ActionVisibility}" AutomationProperties.Name="下载进度" />
                                 <Button Content="加密入库并粉碎原件" Click="StoreDownload_Click" Visibility="{Binding StoreVisibility}" IsEnabled="{Binding CanStore}" />
                                 <StackPanel Orientation="Horizontal" Spacing="6">
@@ -71,20 +71,20 @@
         </Grid>
         <InfoBar x:Name="ActionError" Grid.Row="2" IsOpen="False" Severity="Warning" />
         <StackPanel Grid.Row="3" Spacing="8" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" Padding="0,8,0,0">
-            <TextBlock x:Name="RetentionNote" Text="结束会话会清除任务记录和未入库的临时附件。已收藏的文件留在媒体库。" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="RetentionNote" Text="结束会话会清除任务记录和未入库的临时附件。已收藏的文件留在媒体库。" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             <Grid ColumnSpacing="6">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <Button x:Name="CurrentFolderButton" Click="OpenFolder_Click" Style="{StaticResource SubtleButtonStyle}" Padding="8,6" AutomationProperties.Name="打开下载文件夹">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon Glyph="&#xE8DA;" FontSize="15" Foreground="{ThemeResource StealthBrandBrush}"/>
-                        <TextBlock Text="打开下载文件夹" FontSize="13"/>
+                        <TextBlock Style="{StaticResource StealthNoteStyle}" Text="打开下载文件夹"/>
                     </StackPanel>
                 </Button>
                 <Button x:Name="ChooseResources" Grid.Column="1" Click="ChooseResources_Click" Style="{StaticResource SubtleButtonStyle}"
                         Padding="8,6" AutomationProperties.Name="选择网页资源">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon Glyph="&#xEB9F;" FontSize="15" Foreground="{ThemeResource StealthBrandBrush}"/>
-                        <TextBlock Text="选择网页资源" FontSize="13"/>
+                        <TextBlock Style="{StaticResource StealthNoteStyle}" Text="选择网页资源"/>
                     </StackPanel>
                 </Button>
             </Grid>

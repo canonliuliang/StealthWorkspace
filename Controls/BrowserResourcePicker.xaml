@@ -13,7 +13,7 @@
         <Grid x:Name="TopBar" Padding="12,8,8,4">
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock Text="网页收藏" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <TextBlock Style="{StaticResource StealthSubtitleStyle}" Text="网页收藏" VerticalAlignment="Center" Margin="0,0,8,0"/>
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2">
                 <Button x:Name="RefreshButton" Width="32" Height="32" Padding="0" Style="{ThemeResource SubtleButtonStyle}"
                         Click="Refresh_Click" AutomationProperties.Name="刷新资源列表" ToolTipService.ToolTip="刷新网页资源（F5）">
@@ -55,7 +55,7 @@
                                         <ComboBoxItem Content="按资源类型"/><ComboBoxItem Content="按文件格式"/>
                                     </ComboBox>
                                     <StackPanel x:Name="DimensionFilters" Spacing="3">
-                                        <TextBlock Text="网页显示版本的尺寸" Style="{ThemeResource BodyStrongTextBlockStyle}"/>
+                                        <TextBlock Text="网页显示版本的尺寸" Style="{StaticResource StealthStrongStyle}"/>
                                         <Grid ColumnSpacing="8">
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                             <NumberBox x:Name="MinWidthBox" Header="最小宽度（px）" Minimum="0" Maximum="1000000" SmallChange="100"
@@ -117,7 +117,7 @@
                                 <Image x:Name="PreviewImage" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw"/>
                                 <Border Margin="4" Padding="4,1" CornerRadius="3" HorizontalAlignment="Left" VerticalAlignment="Bottom"
                                         Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Visibility="{x:Bind OriginalHintVisibility, Mode=OneWay}">
-                                    <TextBlock Text="{x:Bind OriginalLabel, Mode=OneWay}" FontSize="10" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <TextBlock Style="{StaticResource StealthNoteStyle}" Text="{x:Bind OriginalLabel, Mode=OneWay}" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
                                 </Border>
                                 <Button x:Name="PreviewButton" Tag="{x:Bind}" Width="26" Height="25" MinWidth="0" MinHeight="0" Padding="0" Margin="4"
                                         HorizontalAlignment="Right" VerticalAlignment="Bottom" Visibility="{x:Bind ImageVisibility, Mode=OneWay}"
@@ -127,8 +127,8 @@
                                 </Button>
                             </Grid>
                             <StackPanel Grid.Row="1" Padding="6,4,6,5">
-                                <TextBlock Text="{x:Bind Name, Mode=OneWay}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Text="{x:Bind Detail, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Style="{StaticResource StealthBodyStyle}" Text="{x:Bind Name, Mode=OneWay}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Style="{StaticResource StealthNoteStyle}" Text="{x:Bind Detail, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </Grid>
                     </DataTemplate>
@@ -144,14 +144,14 @@
         </Grid>
         <Grid Grid.Row="3" Padding="10,0" ColumnSpacing="4">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock x:Name="ScanNotice" Margin="0,4" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"
+            <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="ScanNotice" Margin="0,4" TextWrapping="Wrap" VerticalAlignment="Center"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
             <Button x:Name="LoadMoreButton" Grid.Column="1" Content="加载更多" MinHeight="26" Margin="0,2" Padding="5,1"
                     Style="{ThemeResource SubtleButtonStyle}" Visibility="Collapsed" Click="LoadMore_Click"/>
         </Grid>
         <Grid Grid.Row="4" Padding="12,8,10,10" ColumnSpacing="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock x:Name="SelectionSummary" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap"
+            <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="SelectionSummary" VerticalAlignment="Center" TextWrapping="Wrap"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite"/>
             <Button x:Name="SaveButton" Grid.Column="1" Content="加密保存" Style="{ThemeResource AccentButtonStyle}" IsEnabled="False"
                     Click="Save_Click" AutomationProperties.Name="将所选资源加密保存到媒体库" ToolTipService.ToolTip="将所选资源加密保存到媒体库（Ctrl+Enter）"/>
@@ -165,7 +165,7 @@
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock x:Name="PreviewTitle" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock x:Name="PreviewCaption" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                            <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="PreviewCaption" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>
                         <Button x:Name="PreviewBackButton" Grid.Column="1" Width="30" Height="30" Padding="0" Style="{ThemeResource SubtleButtonStyle}"
                                 AutomationProperties.Name="关闭大图预览" ToolTipService.ToolTip="关闭预览（Esc）" Click="ClosePreview_Click"><FontIcon Glyph="&#xE711;" FontSize="14"/></Button>
@@ -178,7 +178,7 @@
                     </Grid>
                     <Grid Grid.Row="2" ColumnSpacing="6">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <TextBlock x:Name="PreviewDetail" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="PreviewDetail" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                         <Button x:Name="PreviewSelectButton" Grid.Column="1" Content="选择这张" Click="PreviewSelect_Click"/>
                     </Grid>
                 </Grid>

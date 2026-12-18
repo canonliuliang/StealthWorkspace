@@ -91,7 +91,7 @@
         if (parent) parent.append(node);
         return node;
     };
-    const dialog = create('dialog', 'all:initial;display:block;position:fixed;inset:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;box-sizing:border-box;border:0;padding:0;color:CanvasText;background:Canvas;font:14px "Segoe UI",system-ui,sans-serif;color-scheme:light dark;overflow:hidden;');
+    const dialog = create('dialog', 'all:initial;display:block;position:fixed;inset:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;box-sizing:border-box;border:0;padding:0;color:CanvasText;background:Canvas;font:14px/22px "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;color-scheme:light dark;overflow:hidden;');
     dialog.id = rootId;
     dialog.tabIndex = -1;
     dialog.setAttribute('aria-label', '网页图片阅读器');
@@ -101,13 +101,13 @@
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(`
         :host {
-            --canvas: light-dark(#f3f6f5, #111918);
-            --surface: light-dark(#fafcfb, #17211f);
-            --text: light-dark(#18231f, #edf5f0);
-            --muted: light-dark(#4e6159, #b7c8c0);
-            --line: light-dark(#dee6e2, #34443e);
-            --brand: light-dark(#096f59, #78dcc5);
-            --hover: light-dark(#e1f2ec, #233f36);
+            --canvas: light-dark(#F8FBFA, #0C1715);
+            --surface: light-dark(#FFFFFF, #152622);
+            --text: light-dark(#152622, #F0F5F4);
+            --muted: light-dark(#48635D, #A7BAB6);
+            --line: light-dark(#E3EBE9, #263D37);
+            --brand: light-dark(#07634F, #91E5CD);
+            --hover: light-dark(#E1F8F1, #06261F);
         }
         button { font: inherit; line-height: 20px; color: inherit; background: transparent; border: 1px solid transparent;
             border-radius: 8px; min-width: 36px; min-height: 36px; padding: 6px 10px; cursor: pointer; flex: none; box-sizing: border-box; }
@@ -140,11 +140,11 @@
     const footer = create('div', 'display:flex;align-items:center;justify-content:center;gap:12px;padding:6px 12px;min-height:34px;border-top:1px solid var(--line);background:var(--surface);box-sizing:border-box;', shell);
     const previous = button('‹', '上一张（左方向键）', () => move(-1), footer);
     previous.style.fontSize = '26px';
-    const counter = create('span', 'min-width:75px;text-align:center;font-variant-numeric:tabular-nums;', footer);
+    const counter = create('span', 'min-width:75px;text-align:center;font-family:"Cascadia Mono", Consolas, Menlo, "Microsoft YaHei UI", monospace;font-variant-numeric:tabular-nums;', footer);
     counter.setAttribute('aria-live', 'polite');
     const next = button('›', '下一张（右方向键）', () => move(1), footer);
     next.style.fontSize = '26px';
-    const status = create('span', 'max-width:45vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px;', footer);
+    const status = create('span', 'max-width:45vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:13px;', footer);
     status.setAttribute('role', 'status');
 
     let index = pictures.findIndex(picture => picture.requested);

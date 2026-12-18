@@ -119,7 +119,7 @@ public sealed partial class CleanerPage : Page
     private void ScopeHeader_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (ScopeActions == null) return;
-        bool narrow = e.NewSize.Width < 400;
+        bool narrow = WorkspaceTypography.Available(e.NewSize.Width) < 400;
         Grid.SetRow(ScopeActions, narrow ? 1 : 0);
         Grid.SetColumn(ScopeActions, narrow ? 0 : 1);
         Grid.SetColumnSpan(ScopeActions, narrow ? 2 : 1);

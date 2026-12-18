@@ -271,16 +271,16 @@
     }
 
     const THEMES = {
-        Dark:  { bg: '#131817', surface: '#1B2321', border: '#2D3A36', text: '#E5ECEA', muted: '#95ABA4', accent: '#78DCC5', accentBg: '#213B33', codeBg: '#192220' },
-        Light: { bg: '#FAFCFB', surface: '#FFFFFF', border: '#DEE6E2', text: '#1A2220', muted: '#5B6C66', accent: '#087F69', accentBg: '#E1F2EC', codeBg: '#F1F5F3' },
+        Dark:  { bg: '#0C1715', surface: '#152622', border: '#263D37', text: '#F0F5F4', muted: '#A7BAB6', accent: '#91E5CD', accentBg: '#06261F', codeBg: '#152622' },
+        Light: { bg: '#F8FBFA', surface: '#FFFFFF', border: '#E3EBE9', text: '#152622', muted: '#48635D', accent: '#07634F', accentBg: '#E1F8F1', codeBg: '#F0F5F4' },
         Sepia: { bg: '#F6EFE2', surface: '#FBF7EE', border: '#E3D7C3', text: '#362D23', muted: '#7A6B59', accent: '#8C5A2B', accentBg: '#ECE0CC', codeBg: '#EFE6D5' },
         Dim:   { bg: '#1C2026', surface: '#242A32', border: '#353D48', text: '#D6DCE5', muted: '#8E99A8', accent: '#78DCC5', accentBg: '#243A3A', codeBg: '#21272F' }
     };
 
     const FONTS = {
-        Sans:  '"Microsoft YaHei UI", "Segoe UI", "PingFang SC", system-ui, -apple-system, sans-serif',
+        Sans:  '"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif',
         Serif: '"Noto Serif SC", "Songti SC", "SimSun", Georgia, "Times New Roman", serif',
-        Mono:  '"Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace'
+        Mono:  '"Cascadia Mono", Consolas, Menlo, "Microsoft YaHei UI", monospace'
     };
 
     function applyReaderThemeVars(shadowRoot) {
@@ -297,6 +297,7 @@
         wrap.style.setProperty('--accent-bg', t.accentBg);
         wrap.style.setProperty('--code-bg', t.codeBg);
         wrap.style.setProperty('--font', f);
+        wrap.style.setProperty('--heading', f === FONTS.Sans ? '"Segoe UI Variable Display", "Segoe UI", "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif' : f);
         wrap.style.setProperty('--size', `${activeOptions.fontSize}px`);
         wrap.style.setProperty('--lh', String(activeOptions.lineHeight));
         wrap.style.setProperty('--maxw', `${activeOptions.maxWidth}px`);
@@ -383,7 +384,7 @@
 :host { all: initial; }
 #sr-root {
   position: fixed; inset: 0; background: var(--bg); color: var(--text);
-  font-family: var(--font); display: flex; flex-direction: column;
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif; display: flex; flex-direction: column;
   animation: sr-fade 220ms cubic-bezier(0.1, 0.9, 0.2, 1.0);
 }
 @keyframes sr-fade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
@@ -397,14 +398,14 @@
 .sr-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .sr-btn {
   appearance: none; border: 1px solid transparent; background: transparent; color: var(--text);
-  border-radius: 7px; padding: 5px 10px; font-size: 12.5px; cursor: pointer;
-  font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif; transition: background 120ms, border-color 120ms;
+  border-radius: 7px; padding: 5px 10px; font-size: 13px; cursor: pointer;
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif; transition: background 120ms, border-color 120ms;
 }
 .sr-btn:hover { background: var(--accent-bg); }
 .sr-btn.active { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); font-weight: 600; }
 .sr-btn.primary { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
 .sr-sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
-.sr-pct { font-size: 12px; color: var(--muted); min-width: 38px; }
+.sr-pct { font-size: 13px; color: var(--muted); min-width: 38px; }
 #sr-layout { flex: 1; overflow-y: auto; display: flex; justify-content: center; position: relative; scroll-behavior: smooth; }
 #sr-toc {
   position: sticky; top: 24px; align-self: flex-start; width: 230px; max-height: calc(100vh - 96px);
@@ -412,24 +413,26 @@
   background: var(--surface); border: 1px solid var(--border); display: none; flex-shrink: 0;
 }
 #sr-toc.open { display: block; }
-#sr-toc-title { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 8px; letter-spacing: 0.04em; }
+#sr-toc-title { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px; letter-spacing: normal; }
 .sr-toc-link {
   display: block; padding: 5px 8px; border-radius: 6px; color: var(--text); text-decoration: none;
-  font-size: 12.5px; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 13px; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.sr-toc-link.l3 { padding-left: 20px; color: var(--muted); font-size: 12px; }
+.sr-toc-link.l3 { padding-left: 20px; color: var(--muted); font-size: 13px; }
 .sr-toc-link:hover { background: var(--accent-bg); color: var(--accent); }
 #sr-main {
   width: 100%; max-width: var(--maxw); padding: 40px 28px 96px; box-sizing: border-box;
   font-size: var(--size); line-height: var(--lh);
 }
+#sr-body { font-family:var(--font) }
+#sr-title, #sr-body :is(h1,h2,h3,h4) { font-family:var(--heading) }
 #sr-header { margin-bottom: 28px; padding-bottom: 20px; border-bottom: 1px solid var(--border); }
-#sr-title { font-size: 1.85em; line-height: 1.32; font-weight: 700; margin: 0 0 12px; letter-spacing: -0.01em; }
+#sr-title { font-size: 1.85em; line-height: 1.32; font-weight: 600; margin: 0 0 12px; letter-spacing: normal; }
 #sr-meta { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
 #sr-meta a { color: var(--accent); text-decoration: none; }
 #sr-meta a:hover { text-decoration: underline; }
 #sr-body p { margin: 0 0 1.15em; text-align: start; word-break: break-word; }
-#sr-body h1, #sr-body h2, #sr-body h3, #sr-body h4 { margin: 1.65em 0 0.65em; line-height: 1.38; font-weight: 700; }
+#sr-body h1, #sr-body h2, #sr-body h3, #sr-body h4 { margin: 1.65em 0 0.65em; line-height: 1.38; font-weight: 600; }
 #sr-body h2 { font-size: 1.35em; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
 #sr-body h3 { font-size: 1.15em; }
 #sr-body a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
@@ -440,11 +443,11 @@
 #sr-body pre {
   background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px;
   padding: 14px 16px; overflow-x: auto; font-size: 0.85em; line-height: 1.6;
-  font-family: "Cascadia Mono", Consolas, monospace; margin: 1.2em 0;
+  font-family: "Cascadia Mono", Consolas, Menlo, "Microsoft YaHei UI", monospace; margin: 1.2em 0;
 }
 #sr-body code {
   background: var(--code-bg); border-radius: 4px; padding: 2px 5px;
-  font-size: 0.88em; font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.88em; font-family: "Cascadia Mono", Consolas, Menlo, "Microsoft YaHei UI", monospace;
 }
 #sr-body pre code { background: transparent; padding: 0; }
 #sr-body img {
@@ -456,7 +459,7 @@
 #sr-top-btn {
   position: fixed; right: 26px; bottom: 26px; z-index: 25;
   width: 40px; height: 40px; border-radius: 20px; border: 1px solid var(--border);
-  background: var(--surface); color: var(--accent); font-size: 16px; font-weight: 700;
+  background: var(--surface); color: var(--accent); font-size: 16px; font-weight: 600;
   box-shadow: 0 6px 20px rgba(0,0,0,0.28); cursor: pointer;
   opacity: 0; pointer-events: none; transform: translateY(8px);
   transition: opacity 180ms ease, transform 180ms ease, background 120ms ease;
@@ -486,6 +489,15 @@
 #sr-body table { width: 100%; border-collapse: collapse; margin: 1.4em 0; font-size: 0.88em; }
 #sr-body th, #sr-body td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; }
 #sr-body th { background: var(--surface); font-weight: 600; }
+@media (forced-colors: active) {
+  #sr-root { --bg:Canvas !important; --text:CanvasText !important; --muted:CanvasText !important;
+    --surface:Canvas !important; --accent:LinkText !important; --accent-bg:Canvas !important;
+    --border:ButtonText !important; --code-bg:Canvas !important; }
+  .sr-btn.active { outline:2px solid Highlight; outline-offset:-2px }
+}
+@media (prefers-reduced-motion: reduce) {
+  #sr-root, #sr-progress-bar, .sr-btn { transition:none; animation:none }
+}
 @media (max-width: 980px) { #sr-toc { display: none !important; } }
 `;
 
@@ -511,7 +523,7 @@
     <button class="sr-btn" data-font="Mono">等宽</button>
     <span class="sr-sep"></span>
     <button class="sr-btn" id="sr-size-dec">A−</button>
-    <span id="sr-size-val" style="font-size:12px;color:var(--muted);min-width:22px;text-align:center;">18</span>
+    <span id="sr-size-val" style="font-size: 13px;color:var(--muted);min-width:22px;text-align:center;">18</span>
     <button class="sr-btn" id="sr-size-inc">A+</button>
     <span class="sr-sep"></span>
     <button class="sr-btn" data-lh="1.55">紧</button>

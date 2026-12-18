@@ -23,7 +23,6 @@ public sealed partial class AboutDialog : ContentDialog
     {
         InitializeComponent();
         _host = XamlRoot = root;
-        ProductText.Text = AboutInfo.ProductName;
         VersionText.Text = AppInfo.DisplayVersion;
         BuildTimeText.Text = "构建于 " + AboutInfo.LocalTime(AppInfo.BuildTimeUtc);
         PublicationStatus.Text = AboutInfo.Status;

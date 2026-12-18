@@ -1,0 +1,329 @@
+<!-- Generated from docs/design/brand/identity.js by tools/Sync-Brand.mjs. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+            <SolidColorBrush x:Key="WorkspaceChromeBrush" Color="#F0F5F4"/>
+            <SolidColorBrush x:Key="LockPanelBrush" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="WorkspaceMarkPlateBrush" Color="#152622"/>
+            <SolidColorBrush x:Key="WorkspaceMarkInkBrush" Color="#91E5CD"/>
+            <SolidColorBrush x:Key="WorkspaceWordBrush" Color="#142C29"/>
+            <SolidColorBrush x:Key="StealthCanvasBrush" Color="#F8FBFA"/>
+            <SolidColorBrush x:Key="StealthSurfaceBrush" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="StealthBrandBrush" Color="#07634F"/>
+            <SolidColorBrush x:Key="StealthOnBrandBrush" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="StealthBrandSubtleBrush" Color="#E1F8F1"/>
+            <SolidColorBrush x:Key="StealthFocusBrush" Color="#087963"/>
+            <SolidColorBrush x:Key="StealthSelectedBrush" Color="#E1F8F1"/>
+            <SolidColorBrush x:Key="StealthSelectedHoverBrush" Color="#C4F0E4"/>
+            <SolidColorBrush x:Key="StealthPreviewLightBrush" Color="#D8F4F2"/>
+            <SolidColorBrush x:Key="StealthPreviewDarkBrush" Color="#183732"/>
+            <SolidColorBrush x:Key="StealthPreviewSystemBrush" Color="#E3EBE9"/>
+            <SolidColorBrush x:Key="StealthGraphicBrush" Color="#91E5CD"/>
+            <SolidColorBrush x:Key="StealthGraphicEdgeBrush" Color="#087963"/>
+            <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="#F8FBFA"/>
+            <SolidColorBrush x:Key="LayerFillColorAltBrush" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="CardBackgroundFillColorSecondaryBrush" Color="#F0F5F4"/>
+            <SolidColorBrush x:Key="CardStrokeColorDefaultBrush" Color="#E3EBE9"/>
+            <SolidColorBrush x:Key="DividerStrokeColorDefaultBrush" Color="#E3EBE9"/>
+            <SolidColorBrush x:Key="ControlStrokeColorDefaultBrush" Color="#C9D7D4"/>
+            <SolidColorBrush x:Key="ControlStrokeColorSecondaryBrush" Color="#A7BAB6"/>
+            <SolidColorBrush x:Key="ControlStrongStrokeColorDefaultBrush" Color="#607A75"/>
+            <SolidColorBrush x:Key="TextFillColorPrimaryBrush" Color="#152622"/>
+            <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="#48635D"/>
+            <SolidColorBrush x:Key="TextFillColorTertiaryBrush" Color="#48635D"/>
+            <SolidColorBrush x:Key="TextFillColorDisabledBrush" Color="#607A75"/>
+            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#087963"/>
+            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#07634F"/>
+            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#074D40"/>
+            <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#07634F"/>
+            <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="#074D40"/>
+            <SolidColorBrush x:Key="AccentTextFillColorTertiaryBrush" Color="#07634F"/>
+            <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="TextOnAccentFillColorSecondaryBrush" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="TextOnAccentFillColorDisabledBrush" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush" Color="#C9D7D4"/>
+            <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPointerOver" Color="#F0F5F4"/>
+            <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPressed" Color="#E3EBE9"/>
+            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#F0F5F4"/>
+            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#E3EBE9"/>
+            <SolidColorBrush x:Key="SubtleFillColorSecondaryBrush" Color="#E3EBE9"/>
+            <SolidColorBrush x:Key="SubtleFillColorTertiaryBrush" Color="#C9D7D4"/>
+            <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#087963"/>
+            <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#E1F8F1"/>
+            <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#C4F0E4"/>
+            <LinearGradientBrush x:Key="LockBackdropBrush" StartPoint="0,0" EndPoint="1,0.4">
+                <GradientStop Color="#D8F4F2" Offset="0"/>
+                <GradientStop Color="#E0F6F5" Offset="1"/>
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="LockFoldBrush" StartPoint="0,0" EndPoint="1,0.4">
+                <GradientStop Color="#C4F0E4" Offset="0"/>
+                <GradientStop Color="#D8F4F2" Offset="1"/>
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="LockEdgeBrush" StartPoint="0,0" EndPoint="1,0.4">
+                <GradientStop Color="#F8FBFA" Offset="0"/>
+                <GradientStop Color="#E0F6F5" Offset="1"/>
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="StealthHeroBrush" StartPoint="0,0" EndPoint="1,0.4">
+                <GradientStop Color="#D8F4F2" Offset="0"/>
+                <GradientStop Color="#E0F6F5" Offset="1"/>
+            </LinearGradientBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+            <SolidColorBrush x:Key="WorkspaceChromeBrush" Color="#102320"/>
+            <SolidColorBrush x:Key="LockPanelBrush" Color="#152622"/>
+            <SolidColorBrush x:Key="WorkspaceMarkPlateBrush" Color="#91E5CD"/>
+            <SolidColorBrush x:Key="WorkspaceMarkInkBrush" Color="#152622"/>
+            <SolidColorBrush x:Key="WorkspaceWordBrush" Color="#E4FBF5"/>
+            <SolidColorBrush x:Key="StealthCanvasBrush" Color="#0C1715"/>
+            <SolidColorBrush x:Key="StealthSurfaceBrush" Color="#152622"/>
+            <SolidColorBrush x:Key="StealthBrandBrush" Color="#91E5CD"/>
+            <SolidColorBrush x:Key="StealthOnBrandBrush" Color="#152622"/>
+            <SolidColorBrush x:Key="StealthBrandSubtleBrush" Color="#06261F"/>
+            <SolidColorBrush x:Key="StealthFocusBrush" Color="#91E5CD"/>
+            <SolidColorBrush x:Key="StealthSelectedBrush" Color="#09392F"/>
+            <SolidColorBrush x:Key="StealthSelectedHoverBrush" Color="#074D40"/>
+            <SolidColorBrush x:Key="StealthPreviewLightBrush" Color="#D8F4F2"/>
+            <SolidColorBrush x:Key="StealthPreviewDarkBrush" Color="#183732"/>
+            <SolidColorBrush x:Key="StealthPreviewSystemBrush" Color="#263D37"/>
+            <SolidColorBrush x:Key="StealthGraphicBrush" Color="#074D40"/>
+            <SolidColorBrush x:Key="StealthGraphicEdgeBrush" Color="#91E5CD"/>
+            <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="#0C1715"/>
+            <SolidColorBrush x:Key="LayerFillColorAltBrush" Color="#152622"/>
+            <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#152622"/>
+            <SolidColorBrush x:Key="CardBackgroundFillColorSecondaryBrush" Color="#263D37"/>
+            <SolidColorBrush x:Key="CardStrokeColorDefaultBrush" Color="#263D37"/>
+            <SolidColorBrush x:Key="DividerStrokeColorDefaultBrush" Color="#263D37"/>
+            <SolidColorBrush x:Key="ControlStrokeColorDefaultBrush" Color="#354E48"/>
+            <SolidColorBrush x:Key="ControlStrokeColorSecondaryBrush" Color="#48635D"/>
+            <SolidColorBrush x:Key="ControlStrongStrokeColorDefaultBrush" Color="#829B96"/>
+            <SolidColorBrush x:Key="TextFillColorPrimaryBrush" Color="#F0F5F4"/>
+            <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="#A7BAB6"/>
+            <SolidColorBrush x:Key="TextFillColorTertiaryBrush" Color="#A7BAB6"/>
+            <SolidColorBrush x:Key="TextFillColorDisabledBrush" Color="#829B96"/>
+            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#91E5CD"/>
+            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#C4F0E4"/>
+            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#60D1B4"/>
+            <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#91E5CD"/>
+            <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="#C4F0E4"/>
+            <SolidColorBrush x:Key="AccentTextFillColorTertiaryBrush" Color="#60D1B4"/>
+            <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#152622"/>
+            <SolidColorBrush x:Key="TextOnAccentFillColorSecondaryBrush" Color="#152622"/>
+            <SolidColorBrush x:Key="TextOnAccentFillColorDisabledBrush" Color="#0C1715"/>
+            <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="#152622"/>
+            <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush" Color="#354E48"/>
+            <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPointerOver" Color="#263D37"/>
+            <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPressed" Color="#354E48"/>
+            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#263D37"/>
+            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#354E48"/>
+            <SolidColorBrush x:Key="SubtleFillColorSecondaryBrush" Color="#263D37"/>
+            <SolidColorBrush x:Key="SubtleFillColorTertiaryBrush" Color="#354E48"/>
+            <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#91E5CD"/>
+            <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#09392F"/>
+            <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#074D40"/>
+            <LinearGradientBrush x:Key="LockBackdropBrush" StartPoint="0,0" EndPoint="1,0.4">
+                <GradientStop Color="#102320" Offset="0"/>
+                <GradientStop Color="#183732" Offset="1"/>
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="LockFoldBrush" StartPoint="0,0" EndPoint="1,0.4">
+                <GradientStop Color="#09392F" Offset="0"/>
+                <GradientStop Color="#183732" Offset="1"/>
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="LockEdgeBrush" StartPoint="0,0" EndPoint="1,0.4">
+                <GradientStop Color="#0C1715" Offset="0"/>
+                <GradientStop Color="#102320" Offset="1"/>
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="StealthHeroBrush" StartPoint="0,0" EndPoint="1,0.4">
+                <GradientStop Color="#102320" Offset="0"/>
+                <GradientStop Color="#183732" Offset="1"/>
+            </LinearGradientBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="HighContrast">
+            <SolidColorBrush x:Key="WorkspaceChromeBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+            <SolidColorBrush x:Key="LockPanelBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+            <SolidColorBrush x:Key="WorkspaceMarkPlateBrush" Color="{ThemeResource SystemColorWindowTextColor}"/>
+            <SolidColorBrush x:Key="WorkspaceMarkInkBrush" Color="Transparent"/>
+            <SolidColorBrush x:Key="WorkspaceWordBrush" Color="{ThemeResource SystemColorWindowTextColor}"/>
+            <SolidColorBrush x:Key="StealthCanvasBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+            <SolidColorBrush x:Key="StealthSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+            <SolidColorBrush x:Key="StealthBrandBrush" Color="{ThemeResource SystemColorWindowTextColor}"/>
+            <SolidColorBrush x:Key="StealthOnBrandBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+            <SolidColorBrush x:Key="StealthBrandSubtleBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+            <SolidColorBrush x:Key="StealthFocusBrush" Color="{ThemeResource SystemColorHighlightColor}"/>
+            <SolidColorBrush x:Key="StealthSelectedBrush" Color="{ThemeResource SystemColorHighlightColor}"/>
+            <SolidColorBrush x:Key="StealthSelectedHoverBrush" Color="{ThemeResource SystemColorHighlightColor}"/>
+            <SolidColorBrush x:Key="StealthPreviewLightBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+            <SolidColorBrush x:Key="StealthPreviewDarkBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+            <SolidColorBrush x:Key="StealthPreviewSystemBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+            <SolidColorBrush x:Key="StealthGraphicBrush" Color="{ThemeResource SystemColorWindowTextColor}"/>
+            <SolidColorBrush x:Key="StealthGraphicEdgeBrush" Color="{ThemeResource SystemColorWindowTextColor}"/>
+            <SolidColorBrush x:Key="LockBackdropBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+            <SolidColorBrush x:Key="LockFoldBrush" Color="Transparent"/>
+            <SolidColorBrush x:Key="LockEdgeBrush" Color="Transparent"/>
+            <SolidColorBrush x:Key="StealthHeroBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+    <Color x:Key="StealthGraphite025">#F8FBFA</Color>
+    <Color x:Key="StealthGraphite050">#F0F5F4</Color>
+    <Color x:Key="StealthGraphite100">#E3EBE9</Color>
+    <Color x:Key="StealthGraphite200">#C9D7D4</Color>
+    <Color x:Key="StealthGraphite300">#A7BAB6</Color>
+    <Color x:Key="StealthGraphite400">#829B96</Color>
+    <Color x:Key="StealthGraphite500">#607A75</Color>
+    <Color x:Key="StealthGraphite600">#48635D</Color>
+    <Color x:Key="StealthGraphite700">#354E48</Color>
+    <Color x:Key="StealthGraphite800">#263D37</Color>
+    <Color x:Key="StealthGraphite900">#152622</Color>
+    <Color x:Key="StealthGraphite950">#0C1715</Color>
+    <Color x:Key="StealthJade025">#F2FCF9</Color>
+    <Color x:Key="StealthJade050">#E1F8F1</Color>
+    <Color x:Key="StealthJade100">#C4F0E4</Color>
+    <Color x:Key="StealthJade200">#91E5CD</Color>
+    <Color x:Key="StealthJade300">#60D1B4</Color>
+    <Color x:Key="StealthJade400">#32B699</Color>
+    <Color x:Key="StealthJade500">#14967E</Color>
+    <Color x:Key="StealthJade600">#087963</Color>
+    <Color x:Key="StealthJade700">#07634F</Color>
+    <Color x:Key="StealthJade800">#074D40</Color>
+    <Color x:Key="StealthJade900">#09392F</Color>
+    <Color x:Key="StealthJade950">#06261F</Color>
+    <Color x:Key="StealthPlate">#152622</Color>
+    <Color x:Key="StealthCut">#91E5CD</Color>
+    <Color x:Key="StealthWord">#142C29</Color>
+    <Color x:Key="StealthInverse">#E4FBF5</Color>
+    <Color x:Key="StealthMist">#D8F4F2</Color>
+    <Color x:Key="StealthIce">#E0F6F5</Color>
+    <Color x:Key="StealthNight">#102320</Color>
+    <Color x:Key="StealthPine">#183732</Color>
+    <Color x:Key="StealthWhite">#FFFFFF</Color>
+    <Color x:Key="SystemAccentColor">#087963</Color>
+    <Color x:Key="SystemAccentColorLight1">#60D1B4</Color>
+    <Color x:Key="SystemAccentColorLight2">#91E5CD</Color>
+    <Color x:Key="SystemAccentColorLight3">#C4F0E4</Color>
+    <Color x:Key="SystemAccentColorDark1">#07634F</Color>
+    <Color x:Key="SystemAccentColorDark2">#074D40</Color>
+    <Color x:Key="SystemAccentColorDark3">#09392F</Color>
+    <FontFamily x:Key="ContentControlThemeFontFamily">Segoe UI Variable Text, Segoe UI, Arial, Microsoft YaHei UI, Microsoft YaHei, PingFang SC, Noto Sans SC</FontFamily>
+    <FontFamily x:Key="StealthBodyFont">Segoe UI Variable Text, Segoe UI, Arial, Microsoft YaHei UI, Microsoft YaHei, PingFang SC, Noto Sans SC</FontFamily>
+    <FontFamily x:Key="StealthHeadingFont">Segoe UI Variable Display, Segoe UI, Arial, Noto Sans SC, Microsoft YaHei UI, Microsoft YaHei, PingFang SC</FontFamily>
+    <FontFamily x:Key="StealthMonoFont">Cascadia Mono, Consolas, Menlo, Microsoft YaHei UI, Microsoft YaHei, PingFang SC, Noto Sans SC, Segoe UI Variable Text, Segoe UI, Arial</FontFamily>
+    <x:Double x:Key="StealthHeadlineSize">36</x:Double>
+    <Style x:Key="StealthHeadlineStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource StealthHeadingFont}"/>
+        <Setter Property="FontSize" Value="{StaticResource StealthHeadlineSize}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="LineStackingStrategy" Value="MaxHeight"/>
+        <Setter Property="LineHeight" Value="48"/>
+    </Style>
+    <Style x:Key="StealthHeadlineLatinStyle" TargetType="TextBlock" BasedOn="{StaticResource StealthHeadlineStyle}">
+        <Setter Property="CharacterSpacing" Value="-24"/>
+    </Style>
+    <x:Double x:Key="StealthTitleSize">28</x:Double>
+    <Style x:Key="StealthTitleStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource StealthHeadingFont}"/>
+        <Setter Property="FontSize" Value="{StaticResource StealthTitleSize}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="LineStackingStrategy" Value="MaxHeight"/>
+        <Setter Property="LineHeight" Value="38"/>
+    </Style>
+    <Style x:Key="StealthTitleLatinStyle" TargetType="TextBlock" BasedOn="{StaticResource StealthTitleStyle}">
+        <Setter Property="CharacterSpacing" Value="-18"/>
+    </Style>
+    <x:Double x:Key="StealthSubtitleSize">20</x:Double>
+    <Style x:Key="StealthSubtitleStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource StealthHeadingFont}"/>
+        <Setter Property="FontSize" Value="{StaticResource StealthSubtitleSize}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="LineStackingStrategy" Value="MaxHeight"/>
+        <Setter Property="LineHeight" Value="30"/>
+    </Style>
+    <Style x:Key="StealthSubtitleLatinStyle" TargetType="TextBlock" BasedOn="{StaticResource StealthSubtitleStyle}">
+        <Setter Property="CharacterSpacing" Value="-10"/>
+    </Style>
+    <x:Double x:Key="StealthLeadSize">18</x:Double>
+    <Style x:Key="StealthLeadStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource StealthBodyFont}"/>
+        <Setter Property="FontSize" Value="{StaticResource StealthLeadSize}"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="LineStackingStrategy" Value="MaxHeight"/>
+        <Setter Property="LineHeight" Value="30"/>
+    </Style>
+    <x:Double x:Key="StealthReadingSize">16</x:Double>
+    <Style x:Key="StealthReadingStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource StealthBodyFont}"/>
+        <Setter Property="FontSize" Value="{StaticResource StealthReadingSize}"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="LineStackingStrategy" Value="MaxHeight"/>
+        <Setter Property="LineHeight" Value="28"/>
+    </Style>
+    <x:Double x:Key="StealthBodySize">14</x:Double>
+    <Style x:Key="StealthBodyStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource StealthBodyFont}"/>
+        <Setter Property="FontSize" Value="{StaticResource StealthBodySize}"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="LineStackingStrategy" Value="MaxHeight"/>
+        <Setter Property="LineHeight" Value="22"/>
+    </Style>
+    <x:Double x:Key="StealthNoteSize">13</x:Double>
+    <Style x:Key="StealthNoteStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource StealthBodyFont}"/>
+        <Setter Property="FontSize" Value="{StaticResource StealthNoteSize}"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="LineStackingStrategy" Value="MaxHeight"/>
+        <Setter Property="LineHeight" Value="20"/>
+    </Style>
+    <x:Double x:Key="StealthNumbersSize">14</x:Double>
+    <Style x:Key="StealthNumbersStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource StealthMonoFont}"/>
+        <Setter Property="FontSize" Value="{StaticResource StealthNumbersSize}"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="LineStackingStrategy" Value="MaxHeight"/>
+        <Setter Property="LineHeight" Value="22"/>
+    </Style>
+    <x:Double x:Key="ControlContentThemeFontSize">14</x:Double>
+    <x:Double x:Key="ContentControlFontSize">14</x:Double>
+    <x:Double x:Key="BodyTextBlockFontSize">14</x:Double>
+    <x:Double x:Key="BodyStrongTextBlockFontSize">14</x:Double>
+    <x:Double x:Key="CaptionTextBlockFontSize">13</x:Double>
+    <x:Double x:Key="ToolTipContentThemeFontSize">13</x:Double>
+    <x:Double x:Key="TabViewItemHeaderFontSize">13</x:Double>
+    <x:Double x:Key="SubtitleTextBlockFontSize">20</x:Double>
+    <x:Double x:Key="TitleTextBlockFontSize">28</x:Double>
+    <x:Double x:Key="TitleLargeTextBlockFontSize">36</x:Double>
+    <ControlTemplate x:Key="WorkspaceBrandTemplate" TargetType="ContentControl">
+        <Viewbox Stretch="Uniform" IsHitTestVisible="False" HighContrastAdjustment="None">
+            <Canvas Width="60" Height="60" UseLayoutRounding="False">
+                <Canvas Width="1024" Height="1024">
+                    <Canvas.RenderTransform>
+                        <MatrixTransform Matrix="0.06696428571428571,0,0,0.06696428571428571,-4.285714285714286,-4.285714285714286"/>
+                    </Canvas.RenderTransform>
+                    <Path Stretch="None" Fill="{ThemeResource WorkspaceMarkPlateBrush}" Data="F0 M272 64H752A208 208 0 0 1 960 272V752A208 208 0 0 1 752 960H272A208 208 0 0 1 64 752V272A208 208 0 0 1 272 64Z M320 224H704Q752 224 752 272V368H416V480H272V272Q272 224 320 224Z M704 800H320Q272 800 272 752V656H608V544H752V752Q752 800 704 800Z"/>
+                    <Path Stretch="None" Fill="{ThemeResource WorkspaceMarkInkBrush}" Data="M320 224H704Q752 224 752 272V368H416V480H272V272Q272 224 320 224Z M704 800H320Q272 800 272 752V656H608V544H752V752Q752 800 704 800Z"/>
+                </Canvas>
+
+            </Canvas>
+        </Viewbox>
+    </ControlTemplate>
+    <ControlTemplate x:Key="StealthSignatureTemplate" TargetType="ContentControl">
+        <Viewbox Stretch="Uniform" IsHitTestVisible="False" HighContrastAdjustment="None">
+            <Canvas Width="200" Height="60" UseLayoutRounding="False">
+                <Canvas Width="1024" Height="1024">
+                    <Canvas.RenderTransform>
+                        <MatrixTransform Matrix="0.06696428571428571,0,0,0.06696428571428571,-4.285714285714286,-4.285714285714286"/>
+                    </Canvas.RenderTransform>
+                    <Path Stretch="None" Fill="{ThemeResource WorkspaceMarkPlateBrush}" Data="F0 M272 64H752A208 208 0 0 1 960 272V752A208 208 0 0 1 752 960H272A208 208 0 0 1 64 752V272A208 208 0 0 1 272 64Z M320 224H704Q752 224 752 272V368H416V480H272V272Q272 224 320 224Z M704 800H320Q272 800 272 752V656H608V544H752V752Q752 800 704 800Z"/>
+                    <Path Stretch="None" Fill="{ThemeResource WorkspaceMarkInkBrush}" Data="M320 224H704Q752 224 752 272V368H416V480H272V272Q272 224 320 224Z M704 800H320Q272 800 272 752V656H608V544H752V752Q752 800 704 800Z"/>
+                </Canvas>
+                <Path Stretch="None" Fill="{ThemeResource WorkspaceWordBrush}" Data="F0 M99.5 20.1L96.8 24.65C94.4 23.35 92.05 22.7 89.75 22.7C87.23 22.7 85.93 23.58 85.93 25.06C85.93 26.63 87.18 27.22 91.64 28.45C97.62 30.09 100.4 32.32 100.4 36.72C100.4 42.1 96.23 45.5 89.96 45.5C86.07 45.5 82.69 44.48 80 42.65L82.62 37.96C85.09 39.58 87.57 40.31 90.15 40.31C92.91 40.31 94.38 39.43 94.38 37.74C94.38 36.15 93.25 35.47 88.77 34.25C82.99 32.69 80.12 30.67 80.12 26.04C80.12 21.06 84.13 17.55 90 17.55C93.72 17.55 96.84 18.48 99.5 20.1Z"/>
+                <Path Canvas.Left="100.7" Stretch="None" Fill="{ThemeResource WorkspaceWordBrush}" Data="F0 M0 25.85H2.73V21.58L8.33 19.94V25.85H13.18V30.26H8.33V38.17Q8.33 40.76 10.68 40.76Q12 40.76 13.02 40.19L13.88 44.39Q12.02 45.5 9.13 45.5C4.92 45.5 2.73 43.22 2.73 38.96V30.26H0Z"/>
+                <Path Stretch="None" Fill="{ThemeResource WorkspaceWordBrush}" Data="F0 M134.19 36.93H120.52C120.92 39.79 122.72 41.18 125.72 41.18C127.92 41.18 129.61 40.57 131.38 39.27L133.7 42.92C131.46 44.68 128.66 45.5 125.24 45.5C118.86 45.5 114.94 41.73 114.94 35.55C114.94 29.63 119.02 25.38 124.85 25.38C130.74 25.38 134.24 29.28 134.24 35.23Q134.24 36.03 134.19 36.93ZM120.56 33.44H128.83C128.55 30.91 127.16 29.5 124.84 29.5C122.47 29.5 121.06 30.88 120.56 33.44Z"/>
+                <Path Stretch="None" Fill="{ThemeResource WorkspaceWordBrush}" Data="F0 M136.07 28.23C138.22 26.43 141.16 25.38 144.59 25.38C150.19 25.38 153.12 28.28 153.12 33.54V45H147.79L147.65 42.71C146.31 44.55 144.28 45.5 141.45 45.5C137.32 45.5 134.86 43.09 134.86 39.52C134.86 35.7 137.81 33.75 143.18 33.38L147.61 33.07V32.85C147.61 30.74 146.32 29.78 143.87 29.78C141.72 29.78 139.78 30.51 138.28 31.72ZM147.61 36.52L144 36.84C141.51 37.07 140.38 37.81 140.38 39.19C140.38 40.61 141.39 41.37 143.13 41.37C145.66 41.37 147.61 39.78 147.61 37.41Z"/>
+                <Path Stretch="None" Fill="{ThemeResource WorkspaceWordBrush}" Data="F0 M156.25 15.4H161.92V45H156.25Z"/>
+                <Path Canvas.Left="164.1" Stretch="None" Fill="{ThemeResource WorkspaceWordBrush}" Data="F0 M0 25.85H2.73V21.58L8.33 19.94V25.85H13.18V30.26H8.33V38.17Q8.33 40.76 10.68 40.76Q12 40.76 13.02 40.19L13.88 44.39Q12.02 45.5 9.13 45.5C4.92 45.5 2.73 43.22 2.73 38.96V30.26H0Z"/>
+                <Path Stretch="None" Fill="{ThemeResource WorkspaceWordBrush}" Data="F0 M180.08 15.4H185.75V28.22C187.17 26.33 189.28 25.38 192.03 25.38C196.82 25.38 199.6 28.29 199.6 33.64V45H193.92V34.33C193.92 31.75 192.78 30.38 190.45 30.38C187.71 30.38 185.75 32.28 185.75 35.54V45H180.08Z"/>
+            </Canvas>
+        </Viewbox>
+    </ControlTemplate>
+</ResourceDictionary>

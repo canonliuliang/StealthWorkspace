@@ -55,10 +55,10 @@
                 <!-- Media Title & Info Badge -->
                 <Grid x:Name="PlayerTitlePanel" Grid.Column="1" ColumnSpacing="8" VerticalAlignment="Center" HorizontalAlignment="Left">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                    <TextBlock x:Name="MediaTitleText" Text="未选择媒体" FontWeight="SemiBold" FontSize="16" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <TextBlock Style="{StaticResource StealthStrongStyle}" x:Name="MediaTitleText" Text="未选择媒体" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                     <Border x:Name="MediaFormatPill" Grid.Column="1" Visibility="Collapsed" Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                             CornerRadius="{StaticResource BadgeCornerRadius}" Padding="6,2" VerticalAlignment="Center">
-                        <TextBlock x:Name="MediaFormatBadge" Text="" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                        <TextBlock Style="{StaticResource StealthCountStyle}" x:Name="MediaFormatBadge" Text="" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                     </Border>
                 </Grid>
 
@@ -86,7 +86,7 @@
                             AutomationProperties.Name="开始或暂停图片轮播" ToolTipService.ToolTip="自动循环轮播图片（空格键）">
                         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                             <FontIcon x:Name="SlideshowToggleIcon" Glyph="&#xE768;" FontSize="13" />
-                            <TextBlock x:Name="SlideshowToggleLabel" Text="轮播" FontSize="12.5" FontWeight="Medium" />
+                            <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="SlideshowToggleLabel" Text="轮播" />
                         </StackPanel>
                     </Button>
                     <Button x:Name="SlideshowSettingsBtn" Visibility="Collapsed"
@@ -113,28 +113,28 @@
                                             Background="{ThemeResource StealthSurfaceBrush}">
                                     <Grid ColumnSpacing="8">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <TextBlock Text="图片轮播设置" FontWeight="SemiBold" FontSize="14.5" VerticalAlignment="Center" />
+                                        <TextBlock Style="{StaticResource StealthBodyStyle}" Text="图片轮播设置" FontWeight="SemiBold" VerticalAlignment="Center" />
                                         <Border Grid.Column="1" Background="{ThemeResource StealthBrandSubtleBrush}" CornerRadius="5" Padding="7,2" VerticalAlignment="Center">
-                                            <TextBlock x:Name="SlideshowStatusBadge" Text="循环 · 4 秒" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}" />
+                                            <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="SlideshowStatusBadge" Text="循环 · 4 秒" FontWeight="SemiBold" Foreground="{ThemeResource StealthBrandBrush}" />
                                         </Border>
                                     </Grid>
                                     <StackPanel Spacing="6">
-                                        <TextBlock Text="快捷切换间隔" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Style="{StaticResource StealthNoteStyle}" Text="快捷切换间隔" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                         <Grid ColumnSpacing="6" RowSpacing="6">
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                                            <Button Content="2 秒" Tag="2" Click="SlideshowPreset_Click" HorizontalAlignment="Stretch" Padding="0,5" FontSize="12" />
-                                            <Button Grid.Column="1" Content="3 秒" Tag="3" Click="SlideshowPreset_Click" HorizontalAlignment="Stretch" Padding="0,5" FontSize="12" />
-                                            <Button Grid.Column="2" Content="5 秒" Tag="5" Click="SlideshowPreset_Click" HorizontalAlignment="Stretch" Padding="0,5" FontSize="12" />
-                                            <Button Grid.Row="1" Content="8 秒" Tag="8" Click="SlideshowPreset_Click" HorizontalAlignment="Stretch" Padding="0,5" FontSize="12" />
-                                            <Button Grid.Row="1" Grid.Column="1" Content="15 秒" Tag="15" Click="SlideshowPreset_Click" HorizontalAlignment="Stretch" Padding="0,5" FontSize="12" />
-                                            <Button Grid.Row="1" Grid.Column="2" Content="30 秒" Tag="30" Click="SlideshowPreset_Click" HorizontalAlignment="Stretch" Padding="0,5" FontSize="12" />
+                                            <Button Content="2 秒" Tag="2" Click="SlideshowPreset_Click" HorizontalAlignment="Stretch" Padding="0,5" FontSize="{StaticResource StealthNoteSize}" />
+                                            <Button Grid.Column="1" Content="3 秒" Tag="3" Click="SlideshowPreset_Click" HorizontalAlignment="Stretch" Padding="0,5" FontSize="{StaticResource StealthNoteSize}" />
+                                            <Button Grid.Column="2" Content="5 秒" Tag="5" Click="SlideshowPreset_Click" HorizontalAlignment="Stretch" Padding="0,5" FontSize="{StaticResource StealthNoteSize}" />
+                                            <Button Grid.Row="1" Content="8 秒" Tag="8" Click="SlideshowPreset_Click" HorizontalAlignment="Stretch" Padding="0,5" FontSize="{StaticResource StealthNoteSize}" />
+                                            <Button Grid.Row="1" Grid.Column="1" Content="15 秒" Tag="15" Click="SlideshowPreset_Click" HorizontalAlignment="Stretch" Padding="0,5" FontSize="{StaticResource StealthNoteSize}" />
+                                            <Button Grid.Row="1" Grid.Column="2" Content="30 秒" Tag="30" Click="SlideshowPreset_Click" HorizontalAlignment="Stretch" Padding="0,5" FontSize="{StaticResource StealthNoteSize}" />
                                         </Grid>
                                     </StackPanel>
                                     <StackPanel Spacing="4">
                                         <Grid>
-                                            <TextBlock Text="自定义间隔（秒）" FontSize="12" VerticalAlignment="Center" />
-                                            <TextBlock x:Name="SlideshowIntervalValText" Text="4 秒" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" Foreground="{ThemeResource StealthBrandBrush}" />
+                                            <TextBlock Style="{StaticResource StealthNoteStyle}" Text="自定义间隔（秒）" VerticalAlignment="Center" />
+                                            <TextBlock Style="{StaticResource StealthCountStyle}" x:Name="SlideshowIntervalValText" Text="4 秒" HorizontalAlignment="Right" Foreground="{ThemeResource StealthBrandBrush}" />
                                         </Grid>
                                         <Slider x:Name="SlideshowIntervalSlider" Minimum="1" Maximum="60" StepFrequency="1" Value="4" ValueChanged="SlideshowIntervalSlider_ValueChanged" />
                                         <NumberBox x:Name="SlideshowIntervalNumberBox" Minimum="1" Maximum="120" SmallChange="1" LargeChange="5" Value="4"
@@ -146,22 +146,22 @@
                                     <Grid ColumnSpacing="10">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                         <StackPanel Spacing="1">
-                                            <TextBlock Text="循环播放" FontSize="13" FontWeight="Medium" />
-                                            <TextBlock Text="播完最后一张后自动回到第一张" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Style="{StaticResource StealthNoteStyle}" Text="循环播放" />
+                                            <TextBlock Style="{StaticResource StealthNoteStyle}" Text="播完最后一张后自动回到第一张" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                         </StackPanel>
                                         <ToggleSwitch x:Name="SlideshowLoopToggle" Grid.Column="1" Toggled="SlideshowOption_Toggled" OnContent="" OffContent="" MinWidth="0" Width="44" HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.Name="循环播放" />
                                     </Grid>
                                     <Grid ColumnSpacing="10">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                         <StackPanel Spacing="1">
-                                            <TextBlock Text="随机顺序" FontSize="13" FontWeight="Medium" />
-                                            <TextBlock Text="每轮随机不重复轮播所有图片" FontSize="11.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Style="{StaticResource StealthNoteStyle}" Text="随机顺序" />
+                                            <TextBlock Style="{StaticResource StealthNoteStyle}" Text="每轮随机不重复轮播所有图片" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                         </StackPanel>
                                         <ToggleSwitch x:Name="SlideshowShuffleToggle" Grid.Column="1" Toggled="SlideshowOption_Toggled" OnContent="" OffContent="" MinWidth="0" Width="44" HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.Name="随机顺序轮播" />
                                     </Grid>
                                     <Grid ColumnSpacing="10">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <TextBlock Text="显示切换倒计时条" FontSize="13" VerticalAlignment="Center" />
+                                        <TextBlock Style="{StaticResource StealthNoteStyle}" Text="显示切换倒计时条" VerticalAlignment="Center" />
                                         <ToggleSwitch x:Name="SlideshowProgressToggle" Grid.Column="1" Toggled="SlideshowOption_Toggled" OnContent="" OffContent="" MinWidth="0" Width="44" HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.Name="显示切换倒计时条" />
                                     </Grid>
                                 </StackPanel>
@@ -225,7 +225,7 @@
                         Click="SlideshowToggle_Click" AutomationProperties.Name="全屏轮播播放或暂停" ToolTipService.ToolTip="开始或暂停轮播（空格键）">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <FontIcon x:Name="FullScreenSlideshowIcon" Glyph="&#xE768;" FontSize="{StaticResource ToolbarIconSize}" />
-                        <TextBlock x:Name="FullScreenSlideshowLabel" Text="轮播" FontSize="12" VerticalAlignment="Center" />
+                        <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="FullScreenSlideshowLabel" Text="轮播" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
                 <Button x:Name="ExitFullScreenButton" MinWidth="32" MinHeight="32" Visibility="Collapsed"
@@ -292,7 +292,7 @@
             <Grid ColumnSpacing="16">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                <TextBlock x:Name="NavigationHint" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="NavigationHint" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                 <StackPanel x:Name="QueueNavigation" Grid.Column="1" HorizontalAlignment="Center" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <Button x:Name="PreviousButton" Click="Previous_Click" AutomationProperties.Name="上一项" ToolTipService.ToolTip="上一项（Page Up）" Style="{ThemeResource SubtleButtonStyle}" Width="44" Height="40"><FontIcon Glyph="&#xE76B;" FontSize="{StaticResource ToolbarIconSize}" /></Button>
                     <TextBlock x:Name="PositionText" MinWidth="72" TextAlignment="Center" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />

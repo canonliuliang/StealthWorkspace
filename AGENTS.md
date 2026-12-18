@@ -17,6 +17,11 @@ git tag --list 'RC*' --sort=-version:refname
 - 本地提交和标签允许自动创建。任何公网推送、发行或渠道写入都需要所有者明确批准具体版本和提交。交给用户体验的本地版本显示裸 RC 编号；公开流程由 [版本规约](VERSIONING.md) 管理。
 - 使用全新的隔离数据目录做回归。真实使用中的保险箱、会话、配置和其他工作的进程优先保护。保留最近三个成功公开版本的双架构 ZIP 与校验，以及最新有效本地构建。先用 `WorkspaceStorage.ps1 -Mode Plan` 核实可再生文件，再清理。禁止整项目复制、重写历史和强制推送。
 
+## Stealth 界面设计
+
+- 新增或改动自有界面时以 [品牌规范](docs/design/brand/README.md) 和 [WinUI 实施说明](docs/design/WINUI-BRAND.md) 为准。标志、色阶和排版参数取自 `docs/design/brand/identity.js`。品牌样张仅用于核对素材，不规定页面布局。
+- 复用全局语义资源和文字样式，正式字标直接使用矢量组合。用 `node tools/Sync-Brand.mjs` 检查资源是否同步。检查浅色、深色、系统对比度、放大文字、窄窗和不同 DPI 下的真实界面。
+
 This is a WinUI 3 app built with the
 [Windows App SDK](https://learn.microsoft.com/windows/apps/windows-app-sdk/).
 

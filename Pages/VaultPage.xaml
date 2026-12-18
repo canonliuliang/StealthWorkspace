@@ -178,7 +178,7 @@
                     Canvas.ZIndex="10">
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12">
                     <FontIcon Glyph="&#xE898;" FontSize="48" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
-                    <TextBlock Text="松开鼠标，加密导入" TextWrapping="Wrap" TextAlignment="Center" Style="{ThemeResource SubtitleTextBlockStyle}" FontWeight="Bold" />
+                    <TextBlock Text="松开鼠标，加密导入" TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource StealthSubtitleStyle}" FontWeight="Bold" />
                 </StackPanel>
             </Border>
 
@@ -240,7 +240,7 @@
 
                                 <!-- Card Center: Title -->
                                 <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="12,4,12,0">
-                                    <TextBlock Text="{x:Bind OriginalFileName, Mode=OneWay}" FontWeight="SemiBold" FontSize="14"
+                                    <TextBlock Style="{StaticResource StealthBodyStyle}" Text="{x:Bind OriginalFileName, Mode=OneWay}" FontWeight="SemiBold"
                                                MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind OriginalFileName, Mode=OneWay}" />
                                 </StackPanel>
 
@@ -252,13 +252,13 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <TextBlock Text="{x:Bind FileExtension}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                        <TextBlock Text="{x:Bind DisplaySize}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <TextBlock Style="{StaticResource StealthCountStyle}" Text="{x:Bind FileExtension}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <TextBlock Style="{StaticResource StealthCountStyle}" Text="{x:Bind DisplaySize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                     </StackPanel>
-                                    <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{x:Bind SourceHost, Mode=OneWay}"
-                                               FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    <TextBlock Style="{StaticResource StealthNoteStyle}" Grid.Row="1" Grid.ColumnSpan="2" Text="{x:Bind SourceHost, Mode=OneWay}"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind SourceHost, Mode=OneWay}" />
-                                    <TextBlock Grid.Column="1" Text="{x:Bind DisplayDuration, Mode=OneWay}" FontSize="12" HorizontalAlignment="Right" />
+                                    <TextBlock Style="{StaticResource StealthCountStyle}" Grid.Column="1" Text="{x:Bind DisplayDuration, Mode=OneWay}" HorizontalAlignment="Right" />
                                 </Grid>
                             </Grid>
                         </Border>
@@ -322,7 +322,7 @@
                                 </Border>
                                 <TextBlock Grid.Row="1" Text="{x:Bind Name}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
                                            Margin="0,2,0,0" ToolTipService.ToolTip="{x:Bind Name}" TextAlignment="Center"/>
-                                <TextBlock Grid.Row="2" Text="{x:Bind Detail}" Style="{StaticResource StealthCaptionStyle}" FontSize="12" HorizontalAlignment="Center"/>
+                                <TextBlock Grid.Row="2" Text="{x:Bind Detail}" Style="{StaticResource StealthCaptionStyle}" HorizontalAlignment="Center"/>
                             </Grid>
                         </DataTemplate>
                     </GridView.ItemTemplate>

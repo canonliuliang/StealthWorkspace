@@ -10,7 +10,7 @@
         </Grid.RowDefinitions>
         <Grid ColumnSpacing="2">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock Text="收藏夹" FontSize="17" FontWeight="SemiBold" Margin="3,0" VerticalAlignment="Center"/>
+            <TextBlock Style="{StaticResource StealthSubtitleStyle}" Text="收藏夹" Margin="3,0" VerticalAlignment="Center"/>
             <Button x:Name="OpenWorkspaceBtn" Grid.Column="1" Width="32" Height="32" Padding="0" Style="{ThemeResource SubtleButtonStyle}"
                     Click="OpenWorkspace_Click" ToolTipService.ToolTip="在独立「收藏夹」页面管理全部收藏、文件夹与网站组" AutomationProperties.Name="收藏夹管理页面">
                 <FontIcon Glyph="&#xE74C;" FontSize="{StaticResource ToolbarIconSize}"/>
@@ -53,7 +53,7 @@
         <Grid Grid.Row="2" ColumnSpacing="4" x:Name="Actions">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <Button x:Name="CurrentPage" HorizontalAlignment="Stretch" Click="CurrentPage_Click" Padding="8,4">
-                <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE734;" FontSize="{StaticResource ToolbarIconSize}"/><TextBlock x:Name="CurrentLabel" Text="收藏本页" FontSize="13"/></StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE734;" FontSize="{StaticResource ToolbarIconSize}"/><TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="CurrentLabel" Text="收藏本页"/></StackPanel>
             </Button>
             <Button Grid.Column="1" x:Name="AddLink" Width="34" Height="32" Padding="0" Click="AddLink_Click"
                     Style="{ThemeResource SubtleButtonStyle}" ToolTipService.ToolTip="添加链接" AutomationProperties.Name="添加链接">
@@ -70,8 +70,8 @@
                     Style="{ThemeResource SubtleButtonStyle}" AutomationProperties.Name="返回上一级文件夹" ToolTipService.ToolTip="返回上一级">
                 <FontIcon Glyph="&#xE72B;" FontSize="{StaticResource ToolbarIconSize}"/>
             </Button>
-            <TextBlock x:Name="Location" Grid.Column="1" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-            <TextBlock x:Name="Count" Grid.Column="2" FontSize="12" Margin="0,0,4,0" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            <TextBlock Style="{StaticResource StealthNoteStyle}" x:Name="Location" Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Style="{StaticResource StealthCountStyle}" x:Name="Count" Grid.Column="2" Margin="0,0,4,0" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
         </Grid>
         <Grid Grid.Row="4">
             <ListView x:Name="Rows" AutomationProperties.AutomationId="Rows" SelectionMode="Single" IsItemClickEnabled="True"
@@ -97,8 +97,8 @@
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <FontIcon Glyph="{x:Bind Glyph}" FontSize="{StaticResource ToolbarIconSize}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="{x:Bind Title}" FontSize="13" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Text="{x:Bind ParentPath}" Visibility="{x:Bind DetailVisibility}" FontSize="11" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Style="{StaticResource StealthBodyStyle}" Text="{x:Bind Title}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Style="{StaticResource StealthNoteStyle}" Text="{x:Bind ParentPath}" Visibility="{x:Bind DetailVisibility}" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                             </StackPanel>
                             <Button Grid.Column="2" Tag="{x:Bind}" Click="EditEntry_Click" MinWidth="28" MinHeight="28" Padding="4"
                                     Opacity="0.45" Style="{ThemeResource SubtleButtonStyle}" ToolTipService.ToolTip="编辑或移动"
@@ -117,7 +117,7 @@
             </StackPanel>
             <ScrollViewer x:Name="EditorScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                 <StackPanel x:Name="Editor" Visibility="Collapsed" Spacing="10" Padding="2,2,4,6" KeyDown="Editor_KeyDown">
-                    <TextBlock x:Name="EditorHeading" FontWeight="SemiBold" FontSize="15"/>
+                    <TextBlock Style="{StaticResource StealthStrongStyle}" x:Name="EditorHeading"/>
                     <TextBox x:Name="EntryName" Header="名称" MaxLength="200"/>
                     <TextBox x:Name="Address" Header="网址" PlaceholderText="https://" Visibility="Collapsed"/>
                     <local:BookmarkDestinationBox x:Name="ParentFolder" Header="保存到" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"/>
@@ -130,7 +130,7 @@
                 </StackPanel>
             </ScrollViewer>
         </Grid>
-        <TextBlock Grid.Row="5" x:Name="Feedback" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+        <TextBlock Style="{StaticResource StealthNoteStyle}" Grid.Row="5" x:Name="Feedback" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                    AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" Visibility="Collapsed"/>
     </Grid>
 </UserControl>

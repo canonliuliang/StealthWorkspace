@@ -80,6 +80,9 @@ internal static class WorkspaceDialogs
         if (!StillCurrent()) return ContentDialogResult.None;
 
         dialog.Style = (Style)Application.Current.Resources["WorkspaceDialogStyle"];
+        // A non-null template creates title space even on custom, titleless sheets.
+        if (dialog.Title is string { Length: > 0 } && dialog.TitleTemplate == null)
+            dialog.TitleTemplate = (DataTemplate)Application.Current.Resources["WorkspaceDialogTitle"];
         dialog.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("ms-appx:///Controls/PanelResources.xaml") });
         if (string.IsNullOrEmpty(dialog.PrimaryButtonText) && string.IsNullOrEmpty(dialog.SecondaryButtonText) &&
             string.IsNullOrEmpty(dialog.CloseButtonText))

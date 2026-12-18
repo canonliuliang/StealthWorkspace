@@ -60,13 +60,14 @@ public sealed partial class SettingsPage
     private void SettingsHeader_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (e.NewSize.Width <= 0 || SearchSettingControls == null) return;
-        bool narrow = e.NewSize.Width < 364;
+        double available = WorkspaceTypography.Available(e.NewSize.Width);
+        bool narrow = available < 364;
         Grid.SetColumn(SearchSettingControls, narrow ? 0 : 1);
         Grid.SetColumnSpan(SearchSettingControls, narrow ? 2 : 1);
         Grid.SetRow(SearchSettingControls, narrow ? 1 : 0);
         SearchSettingControls.Width = narrow ? double.NaN : Math.Min(288, e.NewSize.Width * .58);
         foreach (var actions in new[] { CheckUpdateBtnCommands, BackupButtonCommands, ChangeMasterPwdBtnCommands })
-            if (actions != null) actions.Orientation = e.NewSize.Width < 540 ? Orientation.Vertical : Orientation.Horizontal;
+            if (actions != null) actions.Orientation = available < 540 ? Orientation.Vertical : Orientation.Horizontal;
     }
 
     private void SettingsCategories_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)

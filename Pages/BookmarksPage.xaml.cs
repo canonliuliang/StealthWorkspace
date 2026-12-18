@@ -127,9 +127,10 @@ public sealed partial class BookmarksPage : Page
     private void AdaptLayout(double width)
     {
         if (SplitRoot == null || width <= 0) return;
-        bool compact = width < 748;
-        bool stacked = width < 560;
-        bool icons = width < 492;
+        double available = WorkspaceTypography.Available(width);
+        bool compact = available < 748;
+        bool stacked = available < 560;
+        bool icons = available < 492;
         Grid.SetRow(LibraryActions, compact ? 1 : 0);
         Grid.SetColumn(LibraryActions, compact ? 0 : 1);
         Grid.SetColumnSpan(LibraryActions, compact ? 2 : 1);

@@ -28,7 +28,7 @@ internal static class AccountSignIn
         var email = new TextBox { Header = "邮箱", Text = savedEmail ?? "", PlaceholderText = "you@example.com", MaxLength=254 };
         AutomationProperties.SetAutomationId(email,"AccountEmail");
         var code = new PasswordBox { PlaceholderText = "6 位验证码", MaxLength=6, PasswordRevealMode=PasswordRevealMode.Hidden,
-            CharacterSpacing=180, FontSize=16, Visibility=Visibility.Collapsed };
+            CharacterSpacing=120, FontSize=(double)Application.Current.Resources["StealthReadingSize"], Visibility=Visibility.Collapsed };
         AutomationProperties.SetAutomationId(code,"AccountCode");
         AutomationProperties.SetName(code,"六位验证码");
         var action = new Button { Content = "发送验证码", HorizontalAlignment=HorizontalAlignment.Stretch,

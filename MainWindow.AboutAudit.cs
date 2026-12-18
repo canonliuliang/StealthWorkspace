@@ -32,6 +32,7 @@ public sealed partial class MainWindow
         var locked = (LockPage)NavFrame.Content;
         var lockVersion = (TextBlock)locked.FindName("BuildLabel");
         RequireAbout(lockVersion.Text.Contains(AppInfo.DisplayVersion, StringComparison.Ordinal), "version visible before unlock");
+        await CheckBrandResourcesAsync(locked);
         await VerifyAboutDialogAsync(locked, "LockAboutButton");
         RequireAbout(_isLocked && !vault.HasVault && !vault.IsUnlocked && ReferenceEquals(NavFrame.Content, locked),
             "lock-page About left the workspace locked and empty");
@@ -136,16 +137,23 @@ public sealed partial class MainWindow
                 // Let the native popup finish compositing before checking exact, fully opaque pixels.
                 await Task.Delay(420);
                 byte[] pixels = await UiCapture.PixelsAsync(brand);
-                int mint = 0, graphite = 0;
+                int mint = 0, graphite = 0, lettering = 0;
                 for (int i = 0; i < pixels.Length; i += 4)
                 {
                     if (pixels[i + 3] != 255) continue;
                     if (pixels[i] == 0xCD && pixels[i + 1] == 0xE5 && pixels[i + 2] == 0x91) mint++;
                     if (pixels[i] == 0x22 && pixels[i + 1] == 0x26 && pixels[i + 2] == 0x15) graphite++;
+                    if (theme == ElementTheme.Light
+                        ? pixels[i] == 0x29 && pixels[i + 1] == 0x2C && pixels[i + 2] == 0x14
+                        : pixels[i] == 0xF5 && pixels[i + 1] == 0xFB && pixels[i + 2] == 0xE4) lettering++;
                 }
                 if (!contrast)
+                {
                     RequireAbout(Math.Min(mint, graphite) > pixels.Length / 80 && (mint > graphite) == (theme == ElementTheme.Dark),
                         "rendered internal brand colors " + theme);
+                    RequireAbout(lettering > pixels.Length / 100 && Math.Abs(brand.ActualWidth * 3 - brand.ActualHeight * 10) < 1,
+                        "rendered signature proportions and lettering ink " + theme);
+                }
                 RequireAbout(systemIcon != 0 && NativeMethods.SendMessage(CurrentHandle, getIcon, 1, 0) == systemIcon,
                     "native window icon stays fixed in " + theme);
                 await UiCapture.SaveAsync(dialog, $"about-{theme}.png");
@@ -153,6 +161,40 @@ public sealed partial class MainWindow
             SmokeTest.Report($"about: viewport {host.ActualWidth:0} × {host.ActualHeight:0} DIP, rasterization scale {host.XamlRoot.RasterizationScale:0.##}");
         }
         finally { host.RequestedTheme = original; }
+    }
+
+    private static async Task CheckBrandResourcesAsync(LockPage page)
+    {
+        var resources = Application.Current.Resources;
+        var brand = resources.MergedDictionaries.Single(d => d.Source?.AbsolutePath.EndsWith("/BrandResources.xaml") == true);
+        var contrast = (ResourceDictionary)brand.ThemeDictionaries["HighContrast"];
+        RequireAbout(contrast["WorkspaceMarkInkBrush"] is SolidColorBrush { Color.A: 0 } &&
+            contrast["WorkspaceWordBrush"] is SolidColorBrush && contrast["StealthCanvasBrush"] is SolidColorBrush,
+            "high contrast signature knockout and system brushes");
+        var mark = (ContentControl)page.FindName("LockBrandPlate");
+        // FontIcon also has an internal TextBlock. Inspect the actual heading instances.
+        var labels = new[] { (TextBlock)page.FindName("LocalSetupHeading"), (TextBlock)page.FindName("CloudSetupHeading") };
+        SmokeTest.Report($"about: heading {labels[0].FontFamily.Source} weight={labels[0].FontWeight.Weight} " +
+            $"size={labels[0].FontSize} line={labels[0].LineHeight} scaling={labels[0].IsTextScaleFactorEnabled}");
+        RequireAbout(labels.All(t => t.IsTextScaleFactorEnabled && t.FontFamily.Source.Contains("Noto Sans SC")
+            && t.FontWeight.Weight == 600 && t.FontSize == 20 && t.LineHeight == 30), "native heading metrics and text scaling");
+        double width = mark.ActualWidth;
+        try
+        {
+            // Exercise the real narrow buttons at twice the nominal heading size.
+            // Do not edit the host's accessibility preferences.
+            foreach (var label in labels) label.FontSize = 40;
+            page.UpdateLayout();
+            await UiCapture.SaveAsync(page, "setup-enlarged-headings.png");
+            RequireAbout(labels.All(t => t.ActualHeight >= 40 && !t.IsTextTrimmed) &&
+                Math.Abs(width - mark.ActualWidth) < 1 && WorkspaceTypography.Available(600, 2) < 400,
+                "enlarged headings reflow independently of the signature");
+        }
+        finally
+        {
+            foreach (var label in labels) label.ClearValue(TextBlock.FontSizeProperty);
+            page.UpdateLayout();
+        }
     }
 
     private static T? FindAboutPart<T>(DependencyObject? node, string? name = null) where T : FrameworkElement

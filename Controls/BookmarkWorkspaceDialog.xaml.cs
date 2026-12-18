@@ -66,9 +66,10 @@ public sealed partial class BookmarkWorkspaceDialog : ContentDialog
         WorkspaceRoot.Width = w;
         WorkspaceRoot.MaxHeight = h;
         WorkspaceRoot.Height = _firstUse ? double.NaN : h;
-        bool compact = w < 630;
+        double available = WorkspaceTypography.Available(w);
+        bool compact = available < 630;
         AddLinkLabel.Visibility = AddFolderLabel.Visibility = LibrarySummary.Visibility =
-            w < 500 ? Visibility.Collapsed : Visibility.Visible;
+            available < 500 ? Visibility.Collapsed : Visibility.Visible;
         FolderColumn.Width = new GridLength(Math.Clamp(w * 0.3, 110, 220));
         Grid.SetColumnSpan(SearchHost, compact || BatchTools.Visibility == Visibility.Collapsed ? 2 : 1);
         Grid.SetRow(BatchTools, compact ? 1 : 0);

@@ -283,7 +283,7 @@ public sealed partial class BrowserResourcePicker : UserControl
     private void Panel_SizeChanged(object sender, SizeChangedEventArgs args)
     {
         _compact = args.NewSize.Height < 380;
-        bool singleToolbar = _compact && args.NewSize.Width >= 420;
+        bool singleToolbar = _compact && WorkspaceTypography.Available(args.NewSize.Width) >= 420;
         Grid.SetRow(SearchTools, singleToolbar ? 0 : 1);
         Grid.SetColumn(SearchTools, singleToolbar ? 1 : 0);
         Grid.SetColumnSpan(SearchTools, singleToolbar ? 1 : 3);

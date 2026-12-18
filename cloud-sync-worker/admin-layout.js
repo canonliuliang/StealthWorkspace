@@ -1,4 +1,4 @@
-import { icon,mark,sprite } from "./account-layout.js";
+import { icon,signature,sprite } from "./account-layout.js";
 
 const contour=Array.from({length:18},(_,i)=>
   '<path d="M'+(15+i*5)+' 210 C'+(80+i*4)+' 120 '+(150-i*3)+' 155 190 '+(90-i*6)+' S240 '+(i*6)+' 281 -28"/>'
@@ -19,26 +19,16 @@ export const adminMarkup=`<!doctype html>
 <body class="signed admin">
 ${sprite}
 <header class="top">
-  <div class="brand">${mark}Stealth<span>管理后台</span></div>
+  <div class="brand">${signature}<span>管理后台</span></div>
 </header>
 <section id="gate" aria-labelledby="loginTitle">
   <div class="gate-box">
     <div class="gate-art" aria-hidden="true">
       <svg viewBox="0 0 400 136" fill="none">
-        <defs>
-          <linearGradient id="metal" x2="1" y2="1"><stop stop-color="#94eee3"/><stop offset=".46" stop-color="#28baa3"/><stop offset="1" stop-color="#046354"/></linearGradient>
-          <linearGradient id="face" x2=".85" y2="1"><stop stop-color="#3ec5a7"/><stop offset="1" stop-color="#00695d"/></linearGradient>
-          <linearGradient id="side" x2="1" y2="0"><stop stop-color="#006358"/><stop offset="1" stop-color="#088070"/></linearGradient>
-          <linearGradient id="ribbon"><stop stop-color="#58aeec" stop-opacity="0"/><stop offset=".5" stop-color="#2fbc9f"/><stop offset="1" stop-color="#32a5ab" stop-opacity="0"/></linearGradient>
-        </defs>
-        <g stroke="url(#ribbon)" opacity=".38">${Array.from({length:17},(_,i)=>'<path d="M0 '+(26+i*3)+'C115 '+(127+i*2)+' 242 '+(81-i*4)+' 400 '+(34+i*4)+'"/>').join("")}</g>
-        <g class="lock-art">
-          <path d="M174 70V47a26 26 0 0 1 52 0v23" stroke="url(#metal)" stroke-width="12" stroke-linecap="round"/>
-          <path d="M170 55v-8a30 30 0 0 1 52-20" stroke="#fff" stroke-opacity=".58" stroke-width="1.8"/>
-          <rect x="160" y="54" width="82" height="65" rx="17" fill="url(#side)"/>
-          <rect x="158" y="52" width="80" height="64" rx="16" fill="url(#face)" stroke="#81e6d3" stroke-width="1.5"/>
-          <path d="M159 68q0-15 16-15h46q14 0 16 14c-27-2-45 20-78 13z" fill="white" fill-opacity=".13"/>
-          <path d="M194 85a8.5 8.5 0 1 1 8 0l2 10q0 3-3 3h-6q-3 0-3-3z" fill="#edfffa"/>
+        <g stroke="currentColor" stroke-width="4" stroke-linejoin="round">
+          <path d="M178 64V48a22 22 0 0 1 44 0v16"/>
+          <rect x="164" y="59" width="72" height="52" rx="12" fill="var(--tint)"/>
+          <path d="m190 84 7 7 14-15" stroke-linecap="round"/>
         </g>
       </svg>
     </div>
@@ -132,12 +122,11 @@ body.admin { background:radial-gradient(ellipse 66% 60% at 8% -10%,var(--mist),t
 .admin .top,.admin main { width:min(100% - 72px,1080px); overflow:visible }
 .admin .brand span { font-size:15px; letter-spacing:0; color:var(--muted); font-weight:500; border-left:1px solid var(--stroke); padding-left:16px; margin-left:8px }
 #gate { width:min(calc(100% - 32px),408px); margin:auto; padding:24px 0 clamp(28px,9vh,96px) }
-.gate-box { overflow:hidden; border-radius:28px; border:1px solid var(--line); background:var(--surface); box-shadow:0 20px 60px #1649400e,0 3px 10px #0d474908 }
-.gate-art { background:radial-gradient(ellipse at 49% 2%,var(--mist),transparent 72%),linear-gradient(180deg,var(--soft),transparent); padding-top:15px }
+.gate-box { overflow:hidden; border-radius:18px; border:1px solid var(--line); background:var(--surface); box-shadow:var(--shadow) }
+.gate-art { background:var(--surface); color:var(--green); padding-top:10px }
 .gate-art svg { width:100%; height:auto; display:block }
-.lock-art { filter:drop-shadow(0 8px 8px #00564926) }
 .gate-inner { padding:0 clamp(20px,7.6vw,38px) 32px }
-.gate-inner h1 { text-align:center; font-size:25px; margin:8px 0 20px; letter-spacing:.015em }
+.gate-inner h1 { text-align:center; font-size:28px; margin:0 0 20px }
 .step-track,.step-label,.gate-note { display:flex; align-items:center }
 .step-track { gap:5px; margin:0 auto 24px; width:54px }
 .step-track i { height:4px; border-radius:4px; background:var(--stroke); flex:1 }
@@ -173,22 +162,22 @@ body.admin { background:radial-gradient(ellipse 66% 60% at 8% -10%,var(--mist),t
 .metrics>div:last-child { border-left:1px solid var(--line) }
 .metrics h2 { color:var(--muted); font-size:15px; font-weight:500; gap:7px }
 .metrics .icon { color:var(--green) }
-.metrics strong { display:block; font-size:clamp(28px,3vw,38px); letter-spacing:-.03em; font-weight:650; line-height:1.2; margin:10px 0 12px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+.metrics strong { display:block; font-size:clamp(28px,3vw,38px); font-family:var(--mono); font-weight:600; line-height:1.2; margin:10px 0 12px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
 .metrics p,.metrics .link { font-size:13px; min-height:32px; display:flex; align-items:center; gap:5px }
 .metrics p { color:var(--muted) }
 #explain .icon { width:16px }
-.metrics .policy { position:relative; isolation:isolate; background:linear-gradient(118deg,#004d46,#037367 75%,#0a9081); color:white; padding:22px 26px; overflow:hidden; border-radius:17px }
+.metrics .policy { position:relative; isolation:isolate; background:#183732; color:#E4FBF5; padding:22px 26px; overflow:hidden; border-radius:17px }
 .policy h2 { color:#defaf4 }
-.policy>svg { position:absolute; right:-3%; bottom:0; height:104%; opacity:.25; color:#92ffe0; z-index:-1 }
-#editDefault { border-radius:10px; padding:0 12px; min-height:35px; gap:6px; font-size:13px; font-weight:550; background:#ffffff24; border:1px solid #ffffff2e }
+.policy>svg { position:absolute; right:-3%; bottom:0; height:104%; opacity:.25; color:#91E5CD; z-index:-1 }
+#editDefault { border-radius:10px; padding:0 12px; min-height:35px; gap:6px; font-size:13px; font-weight:600; background:#ffffff24; border:1px solid #ffffff2e }
 #editDefault:focus-visible { outline-color:white }
 #editDefault .icon { width:16px; color:inherit }
 .directory { margin-top:22px }
 .row-controls { padding:21px 24px }
 .filters { gap:3px; padding:4px; background:var(--soft); border-radius:13px }
 .filters button { min-height:35px; font-size:14px; padding:0 14px; color:var(--muted); font-weight:500; border-radius:10px; white-space:nowrap }
-.filters button[aria-pressed=true] { color:var(--green); font-weight:650; background:var(--surface); box-shadow:0 1px 5px #183e4817 }
-.filters span { font-size:12px; font-variant-numeric:tabular-nums }
+.filters button[aria-pressed=true] { color:var(--green); font-weight:600; background:var(--surface); box-shadow:0 1px 5px #183e4817 }
+.filters span { font-size:13px; font-variant-numeric:tabular-nums }
 #search { gap:1px; height:43px; padding:0 4px 0 13px; max-width:288px; border-radius:13px }
 #query { font-size:15px }
 #query::-webkit-search-cancel-button { display:none }
@@ -198,8 +187,8 @@ body.admin { background:radial-gradient(ellipse 66% 60% at 8% -10%,var(--mist),t
 .name,.name>div,.name strong,.amount { min-width:0 }
 .name .tile { font-weight:600; color:var(--green); background:var(--tint); width:40px; height:40px; border-radius:50% }
 .name strong { display:block; font-weight:600; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:15px; unicode-bidi:plaintext }
-.entry small { display:block; font-size:12px; color:var(--muted); margin-top:4px }
-.name small { letter-spacing:.01em; font-variant-numeric:tabular-nums }
+.entry small { display:block; font-size:13px; color:var(--muted); margin-top:4px }
+.name small { font-family:var(--mono); font-variant-numeric:tabular-nums }
 .name .badge { margin-left:6px; padding:2px 6px; border-radius:5px }
 .pct { font-size:13px; gap:4px; flex-wrap:wrap; font-variant-numeric:tabular-nums }
 .pct span+span { color:var(--muted) }
@@ -209,7 +198,7 @@ body.admin { background:radial-gradient(ellipse 66% 60% at 8% -10%,var(--mist),t
 .amount progress::-moz-progress-bar { background:var(--accent) }
 .amount.full { --accent:var(--error); color:var(--error) }
 .source { color:var(--muted); font-size:13px }
-.custom { color:var(--green); font-weight:550 }
+.custom { color:var(--green); font-weight:600 }
 .modify { background:var(--soft); color:var(--green); border-radius:10px; font-weight:600; min-height:38px; font-size:14px }
 .pagination,.foot { min-height:58px; padding:4px 26px; font-size:13px; color:var(--muted) }
 .foot { padding:8px 6px 24px; overflow-wrap:anywhere; flex-wrap:wrap }
@@ -232,7 +221,7 @@ body.admin { background:radial-gradient(ellipse 66% 60% at 8% -10%,var(--mist),t
 .audit { padding:14px 0; font-size:14px; flex-wrap:wrap }
 .audit+.audit { border-top:1px solid var(--line) }
 .audit small { display:block; color:var(--muted); margin-top:4px }
-.audit strong { font-weight:550; font-size:14px; color:var(--green) }
+.audit strong { font-weight:600; font-size:14px; color:var(--green) }
 @media (hover:hover) {
   #editDefault:hover { background:#ffffff36 }
   .modify:hover,.presets button:hover,#search button:hover,.quiet:hover { background:var(--tint); color:var(--green) }
@@ -249,7 +238,7 @@ body.admin { background:radial-gradient(ellipse 66% 60% at 8% -10%,var(--mist),t
 @media (max-width:759px) {
   .admin .top,.admin main { width:calc(100% - 32px) }
   .admin .top { padding:16px 0 }
-  .admin .brand { font-size:20px }
+  .admin .brand { gap:10px }
   .admin .brand span { padding-left:10px; margin-left:2px; font-size:13px }
   .admin .quiet { font-size:13px; gap:4px; padding:0 4px }
   .bar { margin:12px 0 16px }
@@ -263,7 +252,7 @@ body.admin { background:radial-gradient(ellipse 66% 60% at 8% -10%,var(--mist),t
   .metrics .policy { grid-column:1/-1; padding:18px 20px; display:grid; grid-template-columns:1fr auto; column-gap:7px; align-items:center }
   .policy strong { font-size:30px }
   #editDefault { grid-area:1/2/3/3; min-height:40px; padding-inline:10px }
-  .metrics p,.metrics .link { font-size:12px; min-height:34px }
+  .metrics p,.metrics .link { font-size:13px; min-height:34px }
   .directory { margin-top:15px }
   .row-controls { flex-direction:column-reverse; padding:15px; align-items:stretch }
   #search { max-width:none }
@@ -277,9 +266,9 @@ body.admin { background:radial-gradient(ellipse 66% 60% at 8% -10%,var(--mist),t
   .entry small { font-size:11px }
   .modify { grid-area:1/2; padding:0 15px; min-height:40px }
   .amount { grid-area:3/1/4/3 }
-  .activity-state { font-size:12px; color:var(--muted) }
-  .activity-state small { display:inline; margin-left:8px; font-size:12px }
-  .source { text-align:right; font-size:12px }
+  .activity-state { font-size:13px; color:var(--muted) }
+  .activity-state small { display:inline; margin-left:8px; font-size:13px }
+  .source { text-align:right; font-size:13px }
   .pagination { border-top:1px solid var(--line); padding:3px 18px; min-height:48px }
   #nav button { padding-inline:8px }
 }
@@ -287,13 +276,13 @@ body.admin { background:radial-gradient(ellipse 66% 60% at 8% -10%,var(--mist),t
   .admin .top,.admin main { width:calc(100% - 24px) }
   .bar h1 { font-size:21px }
   #history .icon,.name .tile { display:none }
-  .filters button { font-size:12px; gap:4px; padding:0 4px }
+  .filters button { font-size:13px; gap:4px; padding:0 4px }
   .row-controls { padding:12px }
   .metrics>div { padding-inline:10px }
   .metrics>div:not(.policy) strong { font-size:clamp(19px,5.9vw,23px) }
   .metrics .policy { padding-inline:14px }
   .policy strong { font-size:26px }
-  #editDefault { font-size:12px }
+  #editDefault { font-size:13px }
   .entry { padding:16px 13px; gap:12px 9px }
   .modify { padding-inline:12px }
 }

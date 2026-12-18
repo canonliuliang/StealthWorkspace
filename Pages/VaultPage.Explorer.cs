@@ -53,7 +53,7 @@ public sealed partial class VaultPage
 
     private void ExplorerToolbar_SizeChanged(object sender, SizeChangedEventArgs args)
     {
-        ExplorerCommands.DefaultLabelPosition = args.NewSize.Width < 640
+        ExplorerCommands.DefaultLabelPosition = WorkspaceTypography.Available(args.NewSize.Width) < 640
             ? CommandBarDefaultLabelPosition.Collapsed : CommandBarDefaultLabelPosition.Right;
         ExplorerCommands.MaxWidth = Math.Max(56, args.NewSize.Width * 0.62);
     }

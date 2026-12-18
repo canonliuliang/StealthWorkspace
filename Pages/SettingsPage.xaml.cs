@@ -361,7 +361,7 @@ public sealed partial class SettingsPage : Page
         {
             Text = "修改后会用新密码重新加密全部真实媒体，过程中请勿锁定或关闭应用。",
             TextWrapping = TextWrapping.Wrap,
-            FontSize = 12
+            Style = (Style)Application.Current.Resources["StealthCaptionStyle"]
         });
         panel.Children.Add(current);
         panel.Children.Add(newPwd);
@@ -462,7 +462,7 @@ public sealed partial class SettingsPage : Page
                 ? "修改诱饵密码需要先验证当前诱饵密码，随后重新加密诱饵空间内的媒体。若已忘记旧诱饵密码，请先移除诱饵空间再重新创建。"
                 : "设置诱饵密码后，在锁屏界面输入它即可进入一个独立的无害空间。",
             TextWrapping = TextWrapping.Wrap,
-            FontSize = 12
+            Style = (Style)Application.Current.Resources["StealthCaptionStyle"]
         });
 
         if (hasDecoy)

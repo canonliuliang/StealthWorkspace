@@ -17,7 +17,7 @@ public sealed partial class VaultPage
 
     private void LibraryTools_SizeChanged(object sender, SizeChangedEventArgs args)
     {
-        double width = args.NewSize.Width;
+        double width = WorkspaceTypography.Available(args.NewSize.Width);
         bool singleRow = width >= 800;
         bool separateCommands = width < 384;
         Grid.SetColumnSpan(SearchBox, singleRow ? 1 : 3);
@@ -38,8 +38,9 @@ public sealed partial class VaultPage
     private void LibraryHeader_SizeChanged(object sender, SizeChangedEventArgs args)
     {
         // Use actual content width so an open navigation pane and high DPI are accounted for.
-        bool stacked = args.NewSize.Width < 400;
-        int row = stacked ? 2 : args.NewSize.Width < 720 ? 1 : 0;
+        double available = WorkspaceTypography.Available(args.NewSize.Width);
+        bool stacked = available < 400;
+        int row = stacked ? 2 : available < 720 ? 1 : 0;
         Grid.SetColumnSpan(LibraryHeading, stacked ? 3 : 1);
         Grid.SetRow(LibraryHeaderActions, stacked ? 1 : 0);
         Grid.SetColumn(LibraryHeaderActions, stacked ? 0 : 2);
