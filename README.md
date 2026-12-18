@@ -1,8 +1,14 @@
-# Stealth 私密浏览器
+# Stealth — Windows 11 私密浏览器 + 加密媒体库
 
-Stealth 是一款 Windows 11 浏览器。看到喜欢的图片时，可以在网页旁挑选、预览，直接保存到本机加密收藏集。关闭主空间时，本次浏览记录会清理，网站允许保留的登录下次还能接着用。
+[English](README.en.md)
 
-**[下载 Windows 版](https://canonliuliang.github.io/StealthWorkspace/#download)** · [看 40 秒实机演示](https://canonliuliang.github.io/StealthWorkspace/#film) · [安装与升级](docs/INSTALL.md)
+右键保存一张网页图片，或批量勾选多张，直接加密存进本机保险箱。锁定或正常退出时清理本次浏览记录，主空间保留网站允许延续的登录。还可用老板键隐藏窗口，用独立密码进入诱饵空间。
+
+**[下载 Windows 版](https://github.com/canonliuliang/StealthWorkspace/releases/latest)** · [安装与升级](docs/INSTALL.md) · [隐私与安全边界](docs/PRIVACY.md)
+
+从 RC3.0.0 起，Stealth 原创源码采用 [GNU GPL 第 3 版（GPL-3.0-only）](LICENSE)，附 [Windows 组件链接许可](WINDOWS-LINKING-EXCEPTION.txt)。
+
+<!-- 用新版实机截图替换下方主图。浅色 docs/images/readme-hero-light.webp，深色 docs/images/readme-hero-dark.webp。 -->
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="website/presentation/rc100-preview-dark-detail.webp">
@@ -11,35 +17,61 @@ Stealth 是一款 Windows 11 浏览器。看到喜欢的图片时，可以在网
   <img src="website/presentation/rc100-preview-light.webp" width="1120" alt="Stealth 正在预览海岸亭的网页图片。预览窗显示图片的实际尺寸和将保存的版本，网页旁保留了已选图片。">
 </picture>
 
-*RC1.0.0 实机画面。保存前可以放大检查图片，看清网页实际提供的版本。*
+*早期版本实机画面，新版截图待更新。保存前可以放大预览，检查网页提供的图片尺寸。* [看 40 秒早期实机演示](https://canonliuliang.github.io/StealthWorkspace/#film)
 
-## RC3.0.0 本机版
+## 为什么用 Stealth
 
-新标签页可以把常用站点保存成组，一键打开。媒体库可以在原有展示方式和加密文件夹之间切换。站点盾牌里可调整临时设备权限。本机 Agent 可以读取已解锁空间的全部收藏，包括子文件夹。[网站组用法](docs/WEBSITE-GROUPS.md) · [文件夹管理与回退](docs/MEDIA-FOLDERS.md) · [Agent 接口](docs/AGENT-ACCESS.md) · [设备信息与隐私](docs/PRIVACY.md)
+- **从网页直接加密保存。** 右键保存单张图片，或在「选择网页资源」中按名称、尺寸、格式筛选，批量存入媒体库。
+- **清理记录，保留登录。** 锁定、结束浏览会话或正常退出时，清理本地浏览记录、下载记录和网页缓存。主空间保留可跨会话使用的登录，网站决定有效期。
+- **诱饵空间。** 设置第二个密码，解锁时用它进入独立空间。这里的收藏夹与主空间分开，临时书签和网站数据在锁定后清除。
+- **老板键。** 默认按 `Ctrl+Alt+B` 隐藏工作区并锁定保险箱，返回时需要重新输入对应空间的密码。快捷键被占用时可在设置中查看提示。
+- **本机加密媒体库。** 媒体文件分块加密，查看或播放时按需解密。可以按收藏集或文件夹浏览，也可以让图片自动轮播。
+- **可选云同步。** 从 RC4.0.0 起，首次启动可选「仅在本机使用」或「登录 Stealth」。使用新版账号服务时，先确认要同步的收藏夹与网站组、加密媒体库，资料在本机加密后再上传。
 
-## 把网页图片收进保险箱
+以上介绍当前源码的功能。下载版的具体变化见[发行说明](https://github.com/canonliuliang/StealthWorkspace/releases/latest)。
 
-1. **挑图。** 右键一张图片，选「加密保存到媒体库」。想收整组时，从地址栏打开「选择网页资源」，按名称、尺寸或格式筛选，再勾选几张或全选。
-2. **保存。** Stealth 优先尝试网页声明且当前会话可访问的原图。回执会列出新存、已有和失败的项目，失败项可以单独重试。重复图片共用一份加密文件。
-3. **找回。** 点「查看这批收藏」，把这批图片命名为收藏集。以后在媒体库中按集合浏览，也能搜索来源网站。清除下载记录后，已命名的收藏集仍然保留。
+## 三步把网页图片收进保险箱
+
+1. **挑图。** 右键图片，选「加密保存到媒体库」。想收整组时，从地址栏旁打开「选择网页资源」，勾选几张或点「全选当前」，再点「加密保存」。
+2. **保存。** Stealth 优先尝试网站提供且当前会话能读取的原图，取不到时再尝试页面显示的版本。保存结果会区分新存、已有和失败的项目。可以单独重试失败项，同一空间里的重复图片共用一份加密文件。
+3. **找回。** 点「查看这批收藏」，给这批图片起个名字。下次在媒体库按收藏集浏览，或按已记录的来源网站搜索。清除下载记录后，已命名的收藏集仍会保留。
+
+<!-- 用新版收藏集或媒体库的实机截图 docs/images/readme-collection.webp 替换下图。 -->
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="website/presentation/rc100-collection-dark.webp">
   <img src="website/presentation/rc100-collection-light.webp" width="800" loading="lazy" alt="加密媒体库中的「潮间图册」收藏集，三张刚保存的图片各自显示文件名、大小和来源网站。">
 </picture>
 
-## 浏览记录、网站登录和文件分别管理
+*早期版本的收藏集。命名后，可以一起查看同一批保存的图片。*
 
-- **下次接着用网站。** 主空间在锁定或正常退出时清理本地浏览与下载记录、网页缓存，并保留网站登录。地址栏的盾牌可以单独清除某个网站的数据。
-- **带上原有书签。** 从 Chrome 等浏览器导入书签 HTML，文件夹层级会保留。阅读时可以在侧栏搜索或整理收藏夹。
-- **在本机看图和播放媒体。** 保险箱里的文件分块加密，查看或播放时按需解密。主密码保护保险箱，设置中可以创建和校验备份。
+<!-- 实机演示待录制。右键保存 docs/images/demo-save-to-vault.gif，批量收藏 docs/images/demo-batch-collection.gif，老板键与诱饵空间 docs/images/demo-boss-key-decoy.gif。 -->
 
-## 安装
+## 下载与安装
 
-Intel 和 AMD 电脑选 **Windows x64**，骁龙等 Windows on Arm 电脑选 **Windows ARM64**。把 ZIP 完整解压到固定目录，再打开 `StealthWorkspace.exe`。升级前先备份并正常退出旧版。浏览器需要 Microsoft Edge WebView2 Runtime。[下载与校验](https://canonliuliang.github.io/StealthWorkspace/#download) · [完整安装指南](docs/INSTALL.md)
+在 [GitHub Releases 最新发行页](https://github.com/canonliuliang/StealthWorkspace/releases/latest) 的附件中选择一个文件，并下载同一版的 `SHA256SUMS.txt`。
+
+| 下载方式 | Windows x64 | Windows ARM64 |
+| --- | --- | --- |
+| **安装包（推荐）** | `Stealth-Setup-<版本>-win-x64.exe` | `Stealth-Setup-<版本>-win-arm64.exe` |
+| 便携版 ZIP | `Stealth-<版本>-win-x64.zip` | `Stealth-<版本>-win-arm64.zip` |
+
+- **安装包**无需管理员权限，默认安装到 `%LOCALAPPDATA%\StealthWorkspace\App`，自动创建开始菜单和桌面快捷方式。桌面快捷方式可在安装时取消。
+- **便携版**请完整解压到固定、可写的目录，再运行 `StealthWorkspace.exe`。
+- **选择架构时**，Intel 或 AMD 电脑选 x64，Windows on Arm 电脑选 ARM64。浏览网页需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
+
+运行前在下载目录打开 PowerShell。以 x64 安装包为例，执行以下命令，将对应文件的 SHA-256 与清单中**同名文件**的值逐位核对。其他包请换成实际文件名。校验不一致时请勿运行。
+
+```powershell
+Get-FileHash .\Stealth-Setup-*-win-x64.exe -Algorithm SHA256
+```
+
+当前预览包未使用受信任的发布者证书签名，Windows 可能显示 SmartScreen 提示。校验值不能代替发布者签名，请保留系统保护。升级前先备份并正常退出旧版。[完整安装、更新与换机指南](docs/INSTALL.md)
 
 <details>
-<summary>发行记录、安装包直链与 SHA-256 校验</summary>
+<summary>发行记录、下载直链与 SHA-256 校验</summary>
+
+这里的记录由发布流程写入，可能晚于实际发行。新安装请以 [GitHub 最新发行页](https://github.com/canonliuliang/StealthWorkspace/releases/latest) 为准。
 
 <!-- public-release:start -->
 **最新公开版本 · [RC1.0.0 (Preview)](https://github.com/canonliuliang/StealthWorkspace/releases/tag/RC1.0.0)**　2026-11-28 UTC
@@ -57,12 +89,29 @@ Intel 和 AMD 电脑选 **Windows x64**，骁龙等 Windows on Arm 电脑选 **W
 
 ## 隐私范围
 
-网页选图可以直接加密入库。网站发起的普通附件在接收期间会有明文暂存，手动导出的文件和书签 HTML 也是明文。主空间的网站登录由本机 WebView2 配置保存。本机备份依赖原 Windows 用户，换机可在支持迁移包的版本中使用独立口令迁移保险箱。Stealth 尚未经过独立安全审计。[隐私与数据说明](docs/PRIVACY.md)
+- **网站登录与浏览记录。** 主空间的登录由本机 WebView2 配置保存，不受媒体保险箱加密保护。用地址栏的盾牌可清除单个网站的数据，或临时允许设备权限。网站仍能记录访问，异常退出后本机可能有残留，下次浏览前会重试清理。
+- **下载与导出。** 普通附件接收期间会有明文暂存。保存在下载文件夹的原件、手动导出的媒体和书签 HTML 都是明文。清理下载记录不会删除这些文件。
+- **备份与换机。** 本机备份 `.swbackup` 依赖原 Windows 用户。换机前可用独立口令创建 `.swtransfer` 迁移包，恢复后仍需原保险箱密码。网站登录不会随备份迁移。
+- **同步范围。** 新版账号可分别开关「收藏夹与网站组」和「加密媒体库」。媒体同步包含已配置的诱饵空间。浏览历史和网站登录不随账号同步，关闭同步后云端已有副本仍保留。
+
+**Stealth 尚未经过独立安全审计。** [隐私与数据说明](docs/PRIVACY.md)介绍了本机数据位置、网络通信和清理限制。
+
+## 常见问题
+
+**这是 Microsoft 官方浏览器吗？** Stealth 是使用 WinUI 3 和 WebView2 构建的独立项目。
+
+**忘记主密码怎么办？** 没有云端找回渠道，邮箱验证码也不能重置主密码。恢复备份、迁移包或云端副本后，仍要用原密码解锁。
+
+**支持 Windows 10 吗？** 目前建议使用 Windows 11。Windows 10 的兼容性尚未完成实机验证。
+
+**原来的书签能带过来吗？** 在 Chrome 等浏览器导出书签 HTML，再从主空间的收藏夹导入，文件夹层级会保留。阅读时可以在侧栏搜索和整理收藏，也可以把常用站点存为网站组，一键打开。[网站组与收藏](docs/WEBSITE-GROUPS.md) · [媒体文件夹与回退](docs/MEDIA-FOLDERS.md)
 
 ## 开发与支持
 
-项目使用 C#、WinUI 3 和 WebView2。在 Windows 上按 `global.json` 安装 .NET SDK，运行 `dotnet build` 和 `dotnet run`。从 RC3.0.0 起，Stealth 原创源码采用 GNU GPL 第 3 版，附 Windows 组件链接许可。二进制包包含许可证、第三方声明和对应源码说明。[GPL-3.0-only](LICENSE) · [Windows 链接许可](WINDOWS-LINKING-EXCEPTION.txt) · [依赖与分发审查](docs/LICENSING.md)
+项目使用 C#、WinUI 3 和 WebView2。在 Windows 上按 [global.json](global.json) 安装 .NET SDK，运行 `dotnet build` 和 `dotnet run`。[开发说明](docs/DEVELOPMENT.md) · [构建与验证](docs/VALIDATION.md) · [参与开发](CONTRIBUTING.md)
 
-RC2.1.0 起，读屏器和本机 Agent 可通过 Windows UI Automation 解锁、打开网页和整理收藏。PowerShell 工具随程序提供。[接入示例和接口参考](docs/AGENT-ACCESS.md)
+从 RC2.1.0 起，读屏器和本机 Agent 可以通过 Windows UI Automation 操作解锁界面、打开网页和整理收藏。解锁后，本机 Agent 可以读取当前空间所有收藏，包括子文件夹。程序随附 PowerShell 工具。[Agent 接入示例与接口参考](docs/AGENT-ACCESS.md)
 
-[开发说明](docs/DEVELOPMENT.md) · [构建与验证](docs/VALIDATION.md) · [更新记录](CHANGELOG.md) · [故障排查](docs/TROUBLESHOOTING.md) · [问题反馈](https://github.com/canonliuliang/StealthWorkspace/issues) · [安全报告](SECURITY.md)
+二进制包包含 [GPL-3.0-only](LICENSE)、[Windows 组件链接许可](WINDOWS-LINKING-EXCEPTION.txt)、[第三方声明](THIRD-PARTY-NOTICES.md)和对应源码说明。[依赖与分发审查](docs/LICENSING.md)
+
+[更新记录](CHANGELOG.md) · [故障排查](docs/TROUBLESHOOTING.md) · [报告问题或建议](https://github.com/canonliuliang/StealthWorkspace/issues/new/choose) · [私密安全报告](SECURITY.md)

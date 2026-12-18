@@ -1,3 +1,5 @@
+> 历史发布说明，当前发布说明以 [GitHub Releases](https://github.com/canonliuliang/StealthWorkspace/releases/latest) 为准。
+
 # Stealth R16.1 右侧收藏夹
 
 版本 `2026.11.21-r16.1-preview.2.2`，适用于 Windows 11 x64 和 ARM64。

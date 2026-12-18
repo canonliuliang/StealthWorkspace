@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 安全问题私密报告
+    url: https://github.com/canonliuliang/StealthWorkspace/security/advisories/new
+    about: 请勿在公开 Issue 中报告安全漏洞

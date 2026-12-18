@@ -1,0 +1,36 @@
+name: 功能建议
+description: 描述你想在 Stealth 中完成的事，以及目前遇到的困难
+title: '[建议] '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请用虚构示例描述场景，省略个人邮箱和私密网址。不要上传密码、保险箱、Cookie 或原始日志。
+
+        发现安全漏洞时，请改用[私密安全报告](https://github.com/canonliuliang/StealthWorkspace/security/advisories/new)。
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景
+      description: 你想做什么？在哪一步遇到了困难？
+      placeholder: 例如，每周整理收藏夹时，我想找出存放在不同文件夹里的重复链接。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 希望实现的功能
+      description: 希望怎样操作？完成后应该看到什么结果？
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: 目前的替代做法（可选）
+      description: 你现在如何完成这件事？还有哪些不方便的地方？
+  - type: checkboxes
+    id: testing
+    attributes:
+      label: 是否愿意协助测试（可选）
+      options:
+        - label: 我愿意用测试数据试用此功能，并在这个 Issue 中反馈结果。
