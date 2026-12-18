@@ -74,15 +74,14 @@ Get-FileHash .\Stealth-Setup-*-win-x64.exe -Algorithm SHA256
 这里的记录由发布流程写入，可能晚于实际发行。新安装请以 [GitHub 最新发行页](https://github.com/canonliuliang/StealthWorkspace/releases/latest) 为准。
 
 <!-- public-release:start -->
-**最新公开版本 · [RC1.0.0 (Preview)](https://github.com/canonliuliang/StealthWorkspace/releases/tag/RC1.0.0)**　2026-11-28 UTC
+**最新公开版本 · [RC4.4.1 (Preview)](https://github.com/canonliuliang/StealthWorkspace/releases/tag/RC4.4.1)**　2026-12-18 UTC
 
-[Windows x64 ZIP](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC1.0.0/Stealth-RC1.0.0-win-x64.zip) · [Windows ARM64 ZIP](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC1.0.0/Stealth-RC1.0.0-win-arm64.zip) · [SHA-256](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC1.0.0/SHA256SUMS.txt)
+[Windows x64 ZIP](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC4.4.1/Stealth-RC4.4.1-win-x64.zip) · [Windows ARM64 ZIP](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC4.4.1/Stealth-RC4.4.1-win-arm64.zip) · [SHA-256](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC4.4.1/SHA256SUMS.txt)
 
-- 设置和锁页加入「关于 Stealth」。可以查看当前版本、真实构建时间、发布状态、最后公开版本、源码提交、许可声明和本次变化，并复制构建诊断信息。
-- 产品编号、构建身份和发布渠道分别记录。每个完成版本对应一个本地 Git 标签，公开发行沿用已核验的代码提交。
-- 修正开发构建会沿用公开 Preview 标识、官网检查跟随本地而非公开版本的问题。原有 R 系列和早期 Preview 版本保留在历史记录中。
-- 构建包与测试缓存按用途管理，保留可核验的本地构建和最近三次公开发行的双架构下载；加密数据、网站登录资料和进行中的其他任务单独保护。
-- 批量网页收藏遇到 Windows 短暂占用加密目录时会重试原子提交，取消和锁库时回滚。关闭浏览器时，为已完成浏览记录清除后的磁盘缓存清理保留独立的限时等待。
+- 收藏夹侧栏分为「快捷访问」和「文件夹」。固定入口与个人目录分开，层级缩进保留完整名称提示，目录数量按当前层级的条目计算。
+- 收藏页把搜索和添加放在顶部，筛选、排序与全选放到列表标题旁。窄窗口通过标题旁的文件夹按钮打开目录，选完自动收起。
+- 点击文件夹右侧的箭头即可进入。多选时行首图标原位切换为勾选标记，保留批量操作、右键菜单和键盘导航。
+- 浏览器侧栏和独立窗口的收藏管理同步调整。小窗口可用下拉框切换目录，给列表留出阅读空间。
 <!-- public-release:end -->
 
 </details>
