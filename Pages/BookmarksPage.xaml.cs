@@ -171,9 +171,16 @@ public sealed partial class BookmarksPage : Page
 
     private void FolderDrawer_Click(object sender, RoutedEventArgs e)
     {
-        // Let the pane complete its native entrance before moving focus into the directory.
+        // Closing the batch bar changes the SplitView bounds. Opening before that
+        // layout pass finishes lets the native overlay dismiss itself on resize.
+        if (!SessionActive || SplitRoot.DisplayMode != SplitViewDisplayMode.Overlay) return;
         FolderDrawerButton.Focus(FocusState.Programmatic);
-        SplitRoot.IsPaneOpen = true;
+        UpdateLayout();
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (SessionActive && SplitRoot.DisplayMode == SplitViewDisplayMode.Overlay)
+                SplitRoot.IsPaneOpen = true;
+        });
     }
 
     private void DismissDrawer_Click(object sender, RoutedEventArgs e)
