@@ -48,8 +48,17 @@ jobs:
             if ($reviewed -notmatch '^[a-f0-9]{40}$' -or (git rev-parse "refs/tags/$($policy.productVersion)^{commit}") -cne $reviewed) { throw 'Published tag and ledger differ.' }
             git merge-base --is-ancestor $reviewed HEAD
             if ($LASTEXITCODE) { throw 'Published source is not an ancestor of this checkout.' }
-            $changes = git diff --name-only --no-renames $reviewed HEAD
-            $product = $changes | Where-Object { $_ -cnotmatch '^(version\.json|CHANGELOG\.md|README\.md|website/.*|docs/releases/.*|\.github/workflows/(build|pages|publish)\.yml)$' }
+            $changes = git diff --name-only --no-renames $reviewed HEAD --
+            if ($LASTEXITCODE) { throw 'Cannot compare the checkout to the reviewed release.' }
+            # Publication work runs on main. Both Windows packages still build from the exact tag below.
+            $publication = @(
+              'version\.json', 'CHANGELOG\.md', 'README(?:\.en)?\.md', 'website/.*', 'docs/releases/.*',
+              'docs/INSTALL\.md', 'docs/images/(?:\.gitattributes|README\.md|[\w.-]+\.(?:gif|mp4|jpg|svg|vtt|webp))',
+              '\.github/ISSUE_TEMPLATE/bug\.yml', '\.github/workflows/(?:build|pages|publish|site-check)\.yml',
+              'tools/(?:site|publication|publication\.test)\.mjs', 'tools/(?:Publish-Assets|Publish-Update|Test-UpdatePublication)\.ps1'
+            )
+            $pattern = '^(?:' + ($publication -join '|') + ')$'
+            $product = $changes | Where-Object { $_ -cnotmatch $pattern }
             if ($product) { throw "Prepare a new local version for product changes: $product" }
             $build.VersionFile = Join-Path $env:RUNNER_TEMP 'public-ledger.json'
             Copy-Item -LiteralPath version.json -Destination $build.VersionFile
