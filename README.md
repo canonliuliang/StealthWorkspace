@@ -76,14 +76,15 @@ Get-FileHash .\Stealth-Setup-*-win-x64.exe -Algorithm SHA256
 这里的记录由发布流程写入，可能晚于实际发行。GitHub 的 Latest 页面可能仍显示较早的版本，预览版请核对下方标签和[发行记录](https://github.com/canonliuliang/StealthWorkspace/releases)。
 
 <!-- public-release:start -->
-**最新公开版本 · [RC4.4.1 (Preview)](https://github.com/canonliuliang/StealthWorkspace/releases/tag/RC4.4.1)**　2026-12-18 UTC
+**最新公开版本 · [RC4.4.2 (Preview)](https://github.com/canonliuliang/StealthWorkspace/releases/tag/RC4.4.2)**　2026-12-19 UTC
 
-[Windows x64 ZIP](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC4.4.1/Stealth-RC4.4.1-win-x64.zip) · [Windows ARM64 ZIP](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC4.4.1/Stealth-RC4.4.1-win-arm64.zip) · [SHA-256](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC4.4.1/SHA256SUMS.txt)
+[Windows x64 ZIP](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC4.4.2/Stealth-RC4.4.2-win-x64.zip) · [Windows ARM64 ZIP](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC4.4.2/Stealth-RC4.4.2-win-arm64.zip) · [SHA-256](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC4.4.2/SHA256SUMS.txt)
 
-- 收藏夹侧栏分为「快捷访问」和「文件夹」。固定入口与个人目录分开，层级缩进保留完整名称提示，目录数量按当前层级的条目计算。
-- 收藏页把搜索和添加放在顶部，筛选、排序与全选放到列表标题旁。窄窗口通过标题旁的文件夹按钮打开目录，选完自动收起。
-- 点击文件夹右侧的箭头即可进入。多选时行首图标原位切换为勾选标记，保留批量操作、右键菜单和键盘导航。
-- 浏览器侧栏和独立窗口的收藏管理同步调整。小窗口可用下拉框切换目录，给列表留出阅读空间。
+- 桌面版从 updates.stealthworkspace.win 检查更新和下载程序。账号登录、云端同步和旧账号连接保持原样，检查更新无需登录。
+- 更新服务暂时不可用时，预览版会在 GitHub 上查找两个架构均已上传并带校验清单的最新公开 RC，跳过草稿和仍在打包的版本。
+- 下载后仍需独立核对 GitHub 发行摘要。GitHub API 限流时，改从同一版本的官方附件取得校验清单。校验失败不会安装。
+- 从 RC4.4.1 或更早的旧更新地址切换时，请先手动安装一次本版或后续版本。选择与现有安装相同的架构和目录，保留本机数据。
+- 已在隔离目录验证更新地址限制、下载回退、校验失败时停止安装，以及启动、锁定和「关于」页面。
 <!-- public-release:end -->
 
 </details>
