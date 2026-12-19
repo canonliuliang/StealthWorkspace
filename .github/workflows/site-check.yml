@@ -6,6 +6,9 @@ on:
       - 'version.json'
       - 'CHANGELOG.md'
       - 'README.md'
+      - 'README.en.md'
+      - 'docs/images/**'
+      - 'docs/INSTALL.md'
       - 'tools/site.mjs'
       - 'tools/public-pages*'
       - 'tools/publication*'
@@ -18,6 +21,9 @@ on:
       - 'version.json'
       - 'CHANGELOG.md'
       - 'README.md'
+      - 'README.en.md'
+      - 'docs/images/**'
+      - 'docs/INSTALL.md'
       - 'tools/site.mjs'
       - 'tools/public-pages*'
       - 'tools/publication*'
@@ -34,6 +40,6 @@ jobs:
         with:
           persist-credentials: false
       - run: node tools/site.mjs check
-      - run: node --test tools/release-readiness.test.mjs tools/public-pages.test.mjs tools/publication.test.mjs
+      - run: node --test tools/release-readiness.test.mjs tools/public-pages.test.mjs tools/publication.test.mjs website/presentation/media.test.mjs
       - name: Build the public site locally
         run: node tools/site.mjs build --dist "$RUNNER_TEMP/checked-site"

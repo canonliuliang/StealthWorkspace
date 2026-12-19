@@ -1,0 +1,6 @@
+*.svg text eol=lf
+*.vtt text eol=lf
+*.webp binary
+*.gif binary
+*.jpg binary
+*.mp4 binary

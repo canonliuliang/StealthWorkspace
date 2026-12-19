@@ -16,8 +16,10 @@ $built = (Resolve-Path -LiteralPath $BuiltDirectory).Path
 $run = Join-Path ([IO.Path]::GetTempPath()) ('stealth-public-assets-' + [guid]::NewGuid().ToString('N'))
 $null = [IO.Directory]::CreateDirectory($run)
 try {
-    $available = gh release view $Version --repo $repo --json assets,isDraft,isPrerelease,tagName | ConvertFrom-Json
-    if ($LASTEXITCODE -or !$available -or $available.isDraft -or !$available.isPrerelease -or $available.tagName -cne $Version) { throw 'The approved public release record is unavailable.' }
+    $available = gh release view $Version --repo $repo --json assets,isDraft,isPrerelease,tagName,name,body | ConvertFrom-Json
+    if ($LASTEXITCODE -or !$available -or $available.isDraft -or $available.tagName -cne $Version -or
+        $available.isPrerelease -isnot [bool] -or !$available.body -or !$available.body.Contains("<!-- reviewed-source: $Commit -->") -or
+        (!$available.isPrerelease -and $available.name -cne "Stealth $Version (Preview)")) { throw 'The approved public release record is unavailable.' }
     $sums = @()
     $missing = @()
     foreach ($rid in 'win-arm64','win-x64') {
@@ -40,6 +42,7 @@ try {
         if ($LASTEXITCODE) { throw 'Could not retrieve published checksums.' }
         if (Compare-Object $sums @(Get-Content -LiteralPath $checksum) -CaseSensitive) { throw 'Published checksum disagreement. Existing downloads have been preserved.' }
     } else { $sums | Set-Content -LiteralPath $checksum -Encoding ascii; $missing += 'SHA256SUMS.txt' }
+    if (!$available.isPrerelease -and $missing.Count) { throw 'Do not add or replace desktop archives after promotion.' }
     & "$PSScriptRoot/Test-ReleaseAssetFixtures.ps1" -Directory $run -Version $Version -ExpectedCommit $Commit
     $publicName = Get-PublicProductName $Version $Commit
     foreach ($name in $missing) {

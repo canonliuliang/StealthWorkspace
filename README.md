@@ -1,62 +1,92 @@
-# Stealth — Windows 11 私密浏览器 + 加密媒体库
+# Stealth · Windows 11 私密浏览器与加密媒体库
 
-[English](README.en.md)
+在网页上右键一张图，直接加密存入本机保险箱。离开时一键锁定工作区，清理本次浏览记录。
 
-右键保存一张网页图片，或批量勾选多张，直接加密存进本机保险箱。锁定或正常退出时清理本次浏览记录，主空间保留网站允许延续的登录。还可用老板键隐藏窗口，用独立密码进入诱饵空间。
+**[访问官网](https://canonliuliang.github.io/StealthWorkspace/)　·　[看 40 秒实机演示](https://canonliuliang.github.io/StealthWorkspace/#film)　·　[下载 Windows 版](https://canonliuliang.github.io/StealthWorkspace/#download)**　·　[English](README.en.md)
 
-**[下载 Windows 版](https://github.com/canonliuliang/StealthWorkspace/releases/latest)** · [安装与升级](docs/INSTALL.md) · [隐私与安全边界](docs/PRIVACY.md)
+<p><a href="https://canonliuliang.github.io/StealthWorkspace/#film"><picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/readme-hero-light.webp">
+  <img src="docs/images/demo-save-to-vault.gif" width="1008" alt="右键海湾图片，选择「加密保存到媒体库」，软件确认这张图片已存入本机。点击观看完整演示。">
+</picture></a></p>
 
-使用预览版请看[全部发行记录](https://github.com/canonliuliang/StealthWorkspace/releases)。RC4.4.2 起使用独立更新域名，旧版用户请先[手动升级一次](docs/INSTALL.md#更新与卸载)。
+*RC4.4.2 实机演示，使用隔离测试库与示例网页。* [高清影片与字幕](https://canonliuliang.github.io/StealthWorkspace/#film) · [安装与升级](docs/INSTALL.md) · [隐私边界](docs/PRIVACY.md)
 
-从 RC3.0.0 起，Stealth 原创源码采用 [GNU GPL 第 3 版（GPL-3.0-only）](LICENSE)，附 [Windows 组件链接许可](WINDOWS-LINKING-EXCEPTION.txt)。
+## 一次挑图，一起找回
 
-<!-- 用新版实机截图替换下方主图。浅色 docs/images/readme-hero-light.webp，深色 docs/images/readme-hero-dark.webp。 -->
+<p><a href="https://canonliuliang.github.io/StealthWorkspace/#gallery"><picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/readme-detail-dark.webp">
+  <source media="(max-width: 600px)" srcset="docs/images/readme-detail-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-hero-dark.webp">
+  <img src="docs/images/readme-hero-light.webp" width="984" alt="浏览器右侧列出当前网页的三张图片，勾选后可直接加密保存。">
+</picture></a></p>
 
-<picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="website/presentation/rc100-preview-dark-detail.webp">
-  <source media="(max-width: 600px)" srcset="website/presentation/rc100-preview-light-detail.webp">
-  <source media="(prefers-color-scheme: dark)" srcset="website/presentation/rc100-preview-dark.webp">
-  <img src="website/presentation/rc100-preview-light.webp" width="1120" alt="Stealth 正在预览海岸亭的网页图片。预览窗显示图片的实际尺寸和将保存的版本，网页旁保留了已选图片。">
-</picture>
+1. 在地址栏旁打开「选择网页资源」，按名称、格式或尺寸筛选。用放大镜确认细节，再勾选想留下的图。
+2. 点「加密保存」。有权限读取原图时会优先尝试原图，也可能保存网页提供的显示版本。相同内容只存一份，失败项可以重试。
+3. 点「查看这批收藏」，把三张图存为「海岸来信」。下次可以直接打开这个收藏集，也能按已记录的来源网站搜索。
 
-*早期版本实机画面，新版截图待更新。保存前可以放大预览，检查网页提供的图片尺寸。* [看 40 秒早期实机演示](https://canonliuliang.github.io/StealthWorkspace/#film)
+<details>
+<summary>看动图 · 从多选、预览到命名收藏集</summary>
 
-## 为什么用 Stealth
+<p><a href="https://canonliuliang.github.io/StealthWorkspace/#film"><picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/readme-preview-light.webp">
+  <img src="docs/images/demo-batch-collection.gif" width="832" alt="逐张选择三幅作品，放大预览，批量保存并命名。">
+</picture></a></p>
 
-- **从网页直接加密保存。** 右键保存单张图片，或在「选择网页资源」中按名称、尺寸、格式筛选，批量存入媒体库。
-- **清理记录，保留登录。** 锁定、结束浏览会话或正常退出时，清理本地浏览记录、下载记录和网页缓存。主空间保留可跨会话使用的登录，网站决定有效期。
-- **诱饵空间。** 设置第二个密码，解锁时用它进入独立空间。这里的收藏夹与主空间分开，临时书签和网站数据在锁定后清除。
-- **老板键。** 默认按 `Ctrl+Alt+B` 隐藏工作区并锁定保险箱，返回时需要重新输入对应空间的密码。快捷键被占用时可在设置中查看提示。
-- **本机加密媒体库。** 媒体文件分块加密，查看或播放时按需解密。可以按收藏集或文件夹浏览，也可以让图片自动轮播。
-- **可选云同步。** 从 RC4.0.0 起，首次启动可选「仅在本机使用」或「登录 Stealth」。使用新版账号服务时，先确认要同步的收藏夹与网站组、加密媒体库，资料在本机加密后再上传。
+</details>
 
-以上介绍当前源码的功能。下载版的具体变化见[发行说明](https://github.com/canonliuliang/StealthWorkspace/releases/latest)。
+<p><a href="https://canonliuliang.github.io/StealthWorkspace/#gallery"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-collection-dark.webp">
+  <img src="docs/images/readme-collection.webp" width="700" alt="名为「海岸来信」的加密收藏集，三张图片都能按文件名和来源找到。">
+</picture></a></p>
 
-## 三步把网页图片收进保险箱
+## 记住常用网站，清理本次浏览记录
 
-1. **挑图。** 右键图片，选「加密保存到媒体库」。想收整组时，从地址栏旁打开「选择网页资源」，勾选几张或点「全选当前」，再点「加密保存」。
-2. **保存。** Stealth 优先尝试网站提供且当前会话能读取的原图，取不到时再尝试页面显示的版本。保存结果会区分新存、已有和失败的项目。可以单独重试失败项，同一空间里的重复图片共用一份加密文件。
-3. **找回。** 点「查看这批收藏」，给这批图片起个名字。下次在媒体库按收藏集浏览，或按已记录的来源网站搜索。清除下载记录后，已命名的收藏集仍会保留。
+把常去的网站编为一组，从新标签页一次打开。收藏夹侧栏可以搜索、整理和编辑链接，无需离开当前网页。
 
-<!-- 用新版收藏集或媒体库的实机截图 docs/images/readme-collection.webp 替换下图。 -->
+<p><a href="https://canonliuliang.github.io/StealthWorkspace/#gallery"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-bookmarks-dark.webp">
+  <img src="docs/images/readme-bookmarks-light.webp" width="984" alt="收藏夹侧栏包含「海岸灵感集」网站组和三条网页收藏。">
+</picture></a></p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="website/presentation/rc100-collection-dark.webp">
-  <img src="website/presentation/rc100-collection-light.webp" width="800" loading="lazy" alt="加密媒体库中的「潮间图册」收藏集，三张刚保存的图片各自显示文件名、大小和来源网站。">
-</picture>
+锁定、结束会话或正常退出时，Stealth 清理本地浏览记录、下载记录和网页缓存。主空间保留网站允许延续的登录，是否过期由网站决定。
 
-*早期版本的收藏集。命名后，可以一起查看同一批保存的图片。*
+## 离开电脑时，锁住工作区
 
-<!-- 实机演示待录制。右键保存 docs/images/demo-save-to-vault.gif，批量收藏 docs/images/demo-batch-collection.gif，老板键与诱饵空间 docs/images/demo-boss-key-decoy.gif。 -->
+默认按 `Ctrl+Alt+B` 隐藏工作区并锁定保险箱。返回后需要重新验证。设置独立诱饵密码后，在锁屏输入它会进入另一个空间，临时收藏和网站数据在锁定后清除。
+
+<details>
+<summary>看动图 · 快捷锁定、返回锁屏与独立解锁</summary>
+
+演示选用了「锁定并显示系统更新画面」的伪装模式。进入诱饵空间需要另一个密码。
+
+<p><a href="https://canonliuliang.github.io/StealthWorkspace/#film"><picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/readme-lock-light.webp">
+  <img src="docs/images/demo-boss-key-decoy.gif" width="832" alt="老板键锁定工作区并显示伪装画面，返回后用独立密码解锁诱饵空间。">
+</picture></a></p>
+
+</details>
+
+## 本机可用，云同步可选
+
+首次打开可选「仅在本机使用」。登录 Stealth 后，先确认要同步的收藏夹与网站组、加密媒体库，资料在本机加密后再上传。换机解密已有资料仍需原保险箱主密码。
+
+<p><a href="https://canonliuliang.github.io/StealthWorkspace/#gallery"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-cloud-dark.webp">
+  <img src="docs/images/readme-cloud-light.webp" width="720" alt="账号页提供可选登录，以及本机保险箱密码、备份和换机入口。">
+</picture></a></p>
+
+[查看全部实机截图](https://canonliuliang.github.io/StealthWorkspace/#gallery) · [发行说明](https://github.com/canonliuliang/StealthWorkspace/releases) · [素材来源](docs/images/README.md)
 
 ## 下载与安装
 
-在 [GitHub Releases 最新发行页](https://github.com/canonliuliang/StealthWorkspace/releases/latest)或[全部发行记录](https://github.com/canonliuliang/StealthWorkspace/releases)中选择一个文件，并下载同一版的校验清单。安装包优先使用 `SHA256SUMS-ALL.txt`，ZIP 可使用 `SHA256SUMS.txt`。
+[官网下载区](https://canonliuliang.github.io/StealthWorkspace/#download)提供最新公开预览版。RC4.4.2 起启用独立更新域名，旧版用户请先[手动升级一次](docs/INSTALL.md#更新与卸载)。
+
+下载对应架构的文件，运行前核对[安装包和 ZIP 的 SHA-256](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC4.4.2/SHA256SUMS-ALL.txt)。
 
 | 下载方式 | Windows x64 | Windows ARM64 |
 | --- | --- | --- |
-| **安装包（推荐）** | `Stealth-Setup-<版本>-win-x64.exe` | `Stealth-Setup-<版本>-win-arm64.exe` |
-| 便携版 ZIP | `Stealth-<版本>-win-x64.zip` | `Stealth-<版本>-win-arm64.zip` |
+| **安装包（推荐）** | [x64 安装包](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC4.4.2/Stealth-Setup-RC4.4.2-win-x64.exe) | [ARM64 安装包](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC4.4.2/Stealth-Setup-RC4.4.2-win-arm64.exe) |
+| 便携版 ZIP | [x64 ZIP](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC4.4.2/Stealth-RC4.4.2-win-x64.zip) | [ARM64 ZIP](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC4.4.2/Stealth-RC4.4.2-win-arm64.zip) |
 
 - **安装包**无需管理员权限，默认安装到 `%LOCALAPPDATA%\StealthWorkspace\App`，自动创建开始菜单和桌面快捷方式。桌面快捷方式可在安装时取消。
 - **便携版**请完整解压到固定、可写的目录，再运行 `StealthWorkspace.exe`。
@@ -73,7 +103,7 @@ Get-FileHash .\Stealth-Setup-*-win-x64.exe -Algorithm SHA256
 <details>
 <summary>发行记录、下载直链与 SHA-256 校验</summary>
 
-这里的记录由发布流程写入，可能晚于实际发行。GitHub 的 Latest 页面可能仍显示较早的版本，预览版请核对下方标签和[发行记录](https://github.com/canonliuliang/StealthWorkspace/releases)。
+如需旧版本，可查阅[完整发行记录](https://github.com/canonliuliang/StealthWorkspace/releases)。
 
 <!-- public-release:start -->
 **最新公开版本 · [RC4.4.2 (Preview)](https://github.com/canonliuliang/StealthWorkspace/releases/tag/RC4.4.2)**　2026-12-19 UTC
@@ -117,3 +147,5 @@ Get-FileHash .\Stealth-Setup-*-win-x64.exe -Algorithm SHA256
 二进制包包含 [GPL-3.0-only](LICENSE)、[Windows 组件链接许可](WINDOWS-LINKING-EXCEPTION.txt)、[第三方声明](THIRD-PARTY-NOTICES.md)和对应源码说明。[依赖与分发审查](docs/LICENSING.md)
 
 [更新记录](CHANGELOG.md) · [故障排查](docs/TROUBLESHOOTING.md) · [报告问题或建议](https://github.com/canonliuliang/StealthWorkspace/issues/new/choose) · [私密安全报告](SECURITY.md)
+
+从 RC3.0.0 起，Stealth 原创源码采用 [GNU GPL 第 3 版（GPL-3.0-only）](LICENSE)，附 [Windows 组件链接许可](WINDOWS-LINKING-EXCEPTION.txt)。

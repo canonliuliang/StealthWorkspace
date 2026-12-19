@@ -1,62 +1,92 @@
-# Stealth — A private browser and encrypted media library for Windows 11
+# Stealth · A private browser and encrypted media library for Windows 11
 
-[简体中文](README.md)
+Right-click an image to save it to your encrypted local vault. Lock your workspace to clear the local browsing history for this session.
 
-Save a single image from a web page or select several at once and encrypt them in a local vault (保险箱). Stealth clears local browsing history when you lock it or quit normally, while keeping site logins that can persist. It also includes a decoy space (诱饵空间) and a boss key (老板键).
+**[Visit the website](https://canonliuliang.github.io/StealthWorkspace/)　·　[Watch the 40-second demo](https://canonliuliang.github.io/StealthWorkspace/#film)　·　[Download for Windows](https://canonliuliang.github.io/StealthWorkspace/#download)**　·　[简体中文](README.md)
 
-**[Download for Windows](https://github.com/canonliuliang/StealthWorkspace/releases/latest)** · [Installation and upgrades](docs/INSTALL.md) · [Privacy and security limits](docs/PRIVACY.md)
+<p><a href="https://canonliuliang.github.io/StealthWorkspace/#film"><picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/readme-hero-light.webp">
+  <img src="docs/images/demo-save-to-vault.gif" width="1008" alt="Right-click the cove illustration and choose 加密保存到媒体库. A notification confirms the save. Open the full film.">
+</picture></a></p>
 
-For previews, open [all releases](https://github.com/canonliuliang/StealthWorkspace/releases). RC4.4.2 introduces a dedicated update domain. If you use an older build, [upgrade manually once](docs/INSTALL.md#更新与卸载).
+*Recorded in RC4.4.2 with an isolated demo vault and sample pages.* [HD video and subtitles](https://canonliuliang.github.io/StealthWorkspace/#film) · [Installation and upgrades](docs/INSTALL.md) · [Privacy limits](docs/PRIVACY.md)
 
-Since RC3.0.0, original Stealth source code has been licensed under [GNU GPL version 3 only (GPL-3.0-only)](LICENSE) with [additional linking permission for Windows components](WINDOWS-LINKING-EXCEPTION.txt).
+## Pick a set and find it again
 
-<!-- Replace with captures from a new build. Light docs/images/readme-hero-light.webp and dark docs/images/readme-hero-dark.webp. -->
+<p><a href="https://canonliuliang.github.io/StealthWorkspace/#gallery"><picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/readme-detail-dark.webp">
+  <source media="(max-width: 600px)" srcset="docs/images/readme-detail-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-hero-dark.webp">
+  <img src="docs/images/readme-hero-light.webp" width="984" alt="The picker beside the page shows dimensions and checkboxes for three images.">
+</picture></a></p>
 
-<picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="website/presentation/rc100-preview-dark-detail.webp">
-  <source media="(max-width: 600px)" srcset="website/presentation/rc100-preview-light-detail.webp">
-  <source media="(prefers-color-scheme: dark)" srcset="website/presentation/rc100-preview-dark.webp">
-  <img src="website/presentation/rc100-preview-light.webp" width="1120" alt="Stealth previews a selected image next to the web page, with its dimensions and the version available to save.">
-</picture>
+1. Open the picker (选择网页资源) beside the address bar. Filter by name, type or size. Check the full preview before selecting.
+2. Choose 加密保存. Stealth tries the original when the site makes it accessible, then the displayed version. Duplicate images share one encrypted file. Failed items can be retried.
+3. Open the batch (查看这批收藏) and name it. Find the collection later by name or search by recorded source site.
 
-*Screenshot from an earlier build. You can zoom in and check the dimensions before saving.* [Watch the 40-second demo of that build](https://canonliuliang.github.io/StealthWorkspace/#film)
+<details>
+<summary>Watch the GIF · Select, preview, save and name the set</summary>
 
-## Why use Stealth?
+<p><a href="https://canonliuliang.github.io/StealthWorkspace/#film"><picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/readme-preview-light.webp">
+  <img src="docs/images/demo-batch-collection.gif" width="832" alt="Choose the illustrations, preview, encrypt and name the collection.">
+</picture></a></p>
 
-- **Save images directly to the vault.** Right-click one image or open the page resource picker (选择网页资源) to filter by name, dimensions or format and save a batch.
-- **Clear history and keep site logins.** Locking, ending a browsing session or quitting normally clears local browsing history, download history and web cache. The main space (主空间) keeps persistent logins for as long as the site allows.
-- **Decoy space.** Set a second password and use it to unlock a separate space. Its bookmarks are separate from the main space. Locking clears the decoy space’s temporary bookmarks and site data.
-- **Boss key.** Press `Ctrl+Alt+B` by default to hide the workspace and lock the vault. Enter the password for your space to return. Settings (设置) shows a warning if another app has claimed the shortcut.
-- **Local media library (媒体库).** Files are encrypted in chunks and decrypted as needed for viewing or playback. Browse by collection (收藏集) or folder, or start a slideshow (轮播).
-- **Optional cloud sync.** Starting with RC4.0.0, choose local use (仅在本机使用) or sign in (登录 Stealth) on first launch. With the new account service, you choose what to sync before uploads start. Stealth encrypts your data locally before sending it.
+</details>
 
-These descriptions cover the current source tree. Check the [release notes](https://github.com/canonliuliang/StealthWorkspace/releases/latest) for the features in the downloadable build.
+<p><a href="https://canonliuliang.github.io/StealthWorkspace/#gallery"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-collection-dark.webp">
+  <img src="docs/images/readme-collection.webp" width="700" alt="The saved collection with all three images, file names, sizes and source sites.">
+</picture></a></p>
 
-## Save images from a web page in three steps
+## Keep your favorite sites while clearing session history
 
-1. **Pick images.** Right-click an image and choose Save to encrypted library (加密保存到媒体库). For a batch, open the resource picker beside the address bar, select individual images or all current results (全选当前), then choose Save encrypted (加密保存).
-2. **Check the results.** Stealth tries to fetch the original if the site provides one and your session can access it. Otherwise it tries the version on the page. The summary separates new saves, duplicates and failures. Retry just the failed items. Identical images in the same space share one encrypted file.
-3. **Find them again.** Choose View this batch (查看这批收藏) and name the collection. Browse it in the library or search by source site if that information was saved. Named collections survive clearing the download history.
+Save related sites as a group and reopen them from a new tab. Search, organize and edit bookmarks alongside the page.
 
-<!-- Replace with an actual collection or library screenshot at docs/images/readme-collection.webp. -->
+<p><a href="https://canonliuliang.github.io/StealthWorkspace/#gallery"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-bookmarks-dark.webp">
+  <img src="docs/images/readme-bookmarks-light.webp" width="984" alt="The bookmarks sidebar shows one website group and three links next to the active page.">
+</picture></a></p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="website/presentation/rc100-collection-dark.webp">
-  <img src="website/presentation/rc100-collection-light.webp" width="800" loading="lazy" alt="The encrypted library shows three saved images in the Tidal Studies collection, with file names, sizes and source sites.">
-</picture>
+Locking, ending the session or quitting normally clears local browsing history, download history and web cache. The main space retains persistent logins as long as the site allows.
 
-*An earlier build showing a named collection of images saved together.*
+## Lock the workspace when you step away
 
-<!-- Record in the app. Single image docs/images/demo-save-to-vault.gif, batch docs/images/demo-batch-collection.gif, boss key and decoy space docs/images/demo-boss-key-decoy.gif. -->
+Press `Ctrl+Alt+B` to hide the workspace and lock the vault. You must unlock it again to return. An optional second password opens a separate decoy space. Its temporary bookmarks and site data are cleared when you lock it.
+
+<details>
+<summary>Watch the GIF · Lock, return and unlock a separate space</summary>
+
+The update screen in this clip is the optional privacy cover. Entering the decoy space requires its own password.
+
+<p><a href="https://canonliuliang.github.io/StealthWorkspace/#film"><picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/readme-lock-light.webp">
+  <img src="docs/images/demo-boss-key-decoy.gif" width="832" alt="The hotkey locks the workspace with a cover. A separate password opens the decoy space.">
+</picture></a></p>
+
+</details>
+
+## Use it locally or opt in to sync
+
+Choose local-only mode at first launch. If you sign in to Stealth, review the sync scope for bookmarks, website groups and media before enabling it. Data is encrypted locally before upload. Restoring a vault on a new PC still requires its original master password.
+
+<p><a href="https://canonliuliang.github.io/StealthWorkspace/#gallery"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-cloud-dark.webp">
+  <img src="docs/images/readme-cloud-light.webp" width="720" alt="The account page offers optional sign-in, password management, backup and transfer.">
+</picture></a></p>
+
+[All screenshots](https://canonliuliang.github.io/StealthWorkspace/#gallery) · [Release notes](https://github.com/canonliuliang/StealthWorkspace/releases) · [Media credits](docs/images/README.md)
 
 ## Download and install
 
-Choose one file from the [latest GitHub release](https://github.com/canonliuliang/StealthWorkspace/releases/latest) or [all releases including previews](https://github.com/canonliuliang/StealthWorkspace/releases). Use the matching checksum list from that release. Look for `SHA256SUMS-ALL.txt` for installers or `SHA256SUMS.txt` for ZIP files.
+Get the current public preview from [Windows downloads](https://canonliuliang.github.io/StealthWorkspace/#download). RC4.4.2 moved to a dedicated update domain. Older builds need [one manual upgrade](docs/INSTALL.md#更新与卸载).
+
+Choose your architecture and check the [SHA-256 manifest for all four downloads](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC4.4.2/SHA256SUMS-ALL.txt) before running the file.
 
 | Package | Windows x64 | Windows ARM64 |
 | --- | --- | --- |
-| **Installer (recommended)** | `Stealth-Setup-<version>-win-x64.exe` | `Stealth-Setup-<version>-win-arm64.exe` |
-| Portable ZIP | `Stealth-<version>-win-x64.zip` | `Stealth-<version>-win-arm64.zip` |
+| **Installer (recommended)** | [x64 installer](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC4.4.2/Stealth-Setup-RC4.4.2-win-x64.exe) | [ARM64 installer](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC4.4.2/Stealth-Setup-RC4.4.2-win-arm64.exe) |
+| Portable ZIP | [x64 ZIP](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC4.4.2/Stealth-RC4.4.2-win-x64.zip) | [ARM64 ZIP](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC4.4.2/Stealth-RC4.4.2-win-arm64.zip) |
 
 - **Installer.** Installs for the current user in `%LOCALAPPDATA%\StealthWorkspace\App` by default, without administrator privileges. It creates Start menu and desktop shortcuts. You can uncheck the desktop shortcut during setup.
 - **Portable ZIP.** Extract the entire archive to a permanent, writable folder and run `StealthWorkspace.exe` there.
@@ -98,3 +128,5 @@ Since RC2.1.0, screen readers and local agents can use Windows UI Automation to 
 Binary packages include the [GPL-3.0-only license](LICENSE), [Windows linking permission](WINDOWS-LINKING-EXCEPTION.txt), [third-party notices](THIRD-PARTY-NOTICES.md) and information on obtaining the corresponding source. [Dependencies and distribution](docs/LICENSING.md)
 
 [Changelog](CHANGELOG.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Report a bug or suggest a feature](https://github.com/canonliuliang/StealthWorkspace/issues/new/choose) · [Report a vulnerability privately](SECURITY.md)
+
+Since RC3.0.0, original Stealth source code has been licensed under [GNU GPL version 3 only (GPL-3.0-only)](LICENSE) with [additional linking permission for Windows components](WINDOWS-LINKING-EXCEPTION.txt).

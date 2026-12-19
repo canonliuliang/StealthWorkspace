@@ -32,7 +32,7 @@ function offline(changed = {}) {
     assert.equal(init.method ?? 'GET', 'GET');
     if (url.includes('/git/ref/tags/')) return Response.json({ref: 'refs/tags/' + version, object: { type: changed.lightweight ? 'commit' : 'tag', sha: 'a'.repeat(40) }});
     if (url.includes('/git/tags/')) return Response.json({tag: version, object: { type:'commit', sha: changed.commit ?? commit }});
-    if (url.startsWith('https://api.github.com')) return Response.json(record);
+    if (url.startsWith('https://api.github.com')) return Response.json({ ...record, ...changed.release });
     if (url === base + 'SHA256SUMS.txt') return new Response(sums);
     if (url.startsWith(base)) return new Response(changed.wrongArchive ? 'different build' : bytes.get(url.slice(base.length)));
     if (url.endsWith('/main/CHANGELOG.md')) return new Response(changed.oldLog ? changelog : publishedChangelog(changelog, version, record.published_at));
@@ -88,5 +88,14 @@ test('the 1.1.0 public name follows only its reviewed RC2 desktop sources', () =
     const release = makePublicRelease(releaseSnapshot(other, commit, record), sourceNotes);
     assert.equal(release.display, other + ' (Preview)');
     assert.equal(release.changes.length, 1);
+  }
+});
+
+test('promoted preview retains its title, source proof and non-draft state', async () => {
+  const latest = { prerelease:false, name:'Stealth ' + published.display };
+  const check = async release => (await observe(version,commit,offline({ release }),changelog)).complete;
+  assert.equal(await check(latest), true);
+  for (const invalid of [{ name:'other' }, { body:'' }, { draft:true }, { prerelease:null }]) {
+    assert.equal(await check({...latest,...invalid}), false);
   }
 });

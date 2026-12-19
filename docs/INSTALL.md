@@ -2,7 +2,7 @@
 
 Stealth 是独立开发的 Windows 桌面应用，建议使用 Windows 11。Windows 10 的兼容性尚未完成实机验证。
 
-从 [GitHub 最新发行页](https://github.com/canonliuliang/StealthWorkspace/releases/latest) 或[预览版发行记录](https://github.com/canonliuliang/StealthWorkspace/releases)下载**一个程序包**和同版校验清单。如果已经在用 Stealth，请先看[更新与卸载](#更新与卸载)，保留原目录和可恢复的备份。
+从 [Stealth 官网下载区](https://canonliuliang.github.io/StealthWorkspace/#download) 或 [GitHub 发行记录](https://github.com/canonliuliang/StealthWorkspace/releases)下载**一个程序包**和同版校验清单。如果已经在用 Stealth，请先看[更新与卸载](#更新与卸载)，保留原目录和可恢复的备份。
 
 ## 安装包（推荐）
 

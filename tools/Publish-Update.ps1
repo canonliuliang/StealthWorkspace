@@ -104,7 +104,9 @@ if ($tag.ref -cne $ref -or $tag.object.type -cne 'tag' -or $tag.object.sha -cne 
 }
 $release = Get-ReleaseRecord "releases/tags/$Version"
 if ($release.tag_name -cne $Version -or $release.html_url -cne $payload.releaseUrl -or
-    $release.draft -ne $false -or $release.prerelease -ne $true -or !$release.published_at) {
+    $release.draft -isnot [bool] -or $release.draft -or $release.prerelease -isnot [bool] -or !$release.published_at -or
+    !$release.body -or !$release.body.Contains("<!-- reviewed-source: $Commit -->") -or
+    (!$release.prerelease -and $release.name -cne "Stealth $Version (Preview)")) {
     throw 'Complete the approved GitHub publication before promoting the update feed.'
 }
 foreach ($name in $assets.Keys) {

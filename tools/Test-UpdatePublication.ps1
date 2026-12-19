@@ -16,7 +16,7 @@ $uriBase = "https://api.github.com/repos/$repo"
 $origin = 'https://updates.stealthworkspace.win'
 $worker = "$origin/v1/updates/latest.json"
 $envCalls = [Collections.Generic.List[string]]::new()
-$fixture = @{ badDigest = $false; tag = $tagObject }
+$fixture = @{ badDigest = $false; tag = $tagObject; promoted = $false; proof = $true }
 function Invoke-RestMethod($Uri, $Method, $Headers, $ContentType, $Body, $MaximumRedirection) {
     $envCalls.Add([string]$Uri)
     if ($null -eq $MaximumRedirection -or $MaximumRedirection -ne 0) { throw 'Unexpected redirect policy.' }
@@ -33,7 +33,8 @@ function Invoke-RestMethod($Uri, $Method, $Headers, $ContentType, $Body, $Maximu
                 @{ name=$name; digest="sha256:$hash"; size=$asset.Size; state='uploaded'
                    browser_download_url="https://github.com/$repo/releases/download/$Version/$name" }
             }
-            return @{ tag_name=$Version; html_url="https://github.com/$repo/releases/tag/$Version"; prerelease=$true
+            return @{ tag_name=$Version; html_url="https://github.com/$repo/releases/tag/$Version"; prerelease=(!$fixture.promoted)
+                      name="Stealth $Version (Preview)"; body=$(if($fixture.proof){"<!-- reviewed-source: $Commit -->"}else{"missing"})
                       draft=$false; published_at='2026-01-02T03:04:05Z'; assets=@($assets) }
         }
         $worker {
@@ -81,6 +82,11 @@ $fixture.badDigest = $true
 Expect-Rejection { & $publish @argsForRelease -Authorization $approval -PublishToken 'fixed-offline-fixture' } 2 'immutable official release asset'
 Expect-Rejection { & $publish @argsForRelease -Authorization $approval -D1From empty } 2 'immutable official release asset'
 $fixture.badDigest = $false
+$envCalls.Clear()
+$fixture.promoted = $true
+$fixture.proof = $false
+Expect-Rejection { & $publish @argsForRelease -Authorization $approval -D1From empty } 2 'Complete the approved GitHub publication'
+$fixture.proof = $true
 $envCalls.Clear()
 $first = & $publish @argsForRelease -Authorization $approval -D1From empty
 if ($envCalls.Count -ne 2 -or $envCalls.Contains($worker) -or $first.mode -cne 'd1' -or

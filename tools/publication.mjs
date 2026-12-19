@@ -109,7 +109,9 @@ async function readPublicRecord(version, commit, send, create, notes) {
   }
   requireTrue(response, 'The approved public release record does not exist.');
   const record = await response.json();
-  requireTrue(record.tag_name === version && record.html_url === releaseUrl(version) && record.draft === false && record.prerelease === true &&
+  requireTrue(record.tag_name === version && record.html_url === releaseUrl(version) && record.draft === false &&
+    (record.prerelease === true || (record.prerelease === false &&
+      record.name === 'Stealth ' + publicDisplayVersion(version, commit))) &&
     typeof record.body === 'string' && record.body.includes(marker) && Number.isFinite(Date.parse(record.published_at)),
     'The release record, reviewed baseline or real publication time is inconsistent.');
   if (publicProductName(version, commit) !== version) {

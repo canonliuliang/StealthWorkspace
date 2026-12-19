@@ -73,17 +73,13 @@ jobs:
           set -eu
           node tools/site.mjs build --snapshot "$RUNNER_TEMP/stealth-site-snapshot.json" --checksums "$RUNNER_TEMP/stealth-site-SHA256SUMS.txt" --dist "$RUNNER_TEMP/stealth-pages"
           node tools/public-pages.mjs --snapshot "$RUNNER_TEMP/stealth-site-snapshot.json" --changelog "$STEALTH_REVIEWED_ROOT/CHANGELOG.md" --checksums "$RUNNER_TEMP/stealth-site-SHA256SUMS.txt" --verify-channel official --page "$RUNNER_TEMP/stealth-pages/index.html"
-      - name: Add the original RC1 film to its public download page
-        if: inputs.version == 'RC1.0.0'
+      - name: Check this version's screenshots, film, Release metadata and download digests
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          output="$RUNNER_TEMP/stealth-pages"
-          name=Stealth-RC1.0.0-Fluent-1080p60.mp4
-          gh release download "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$output"
-          echo "ae00cd545bf117f55d3183035607deaa69d725f600be2126f4ab801760979bc4  $output/$name" | sha256sum --check
+          node website/presentation/media.mjs stage "$RELEASE_VERSION" "$REVIEWED_COMMIT" "$RUNNER_TEMP/stealth-pages"
       - name: Render the responsive download page from the verified release
         shell: bash
         run: |

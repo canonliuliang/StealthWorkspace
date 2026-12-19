@@ -1,0 +1,59 @@
+{
+  "version": "RC4.4.2",
+  "commit": "d442f5fdc5ba59bcc98d854349a51ccd879a17a0",
+  "captured": "2026-12-19",
+  "buildId": "e3ff45c58c7a483bbeef446b39d98541",
+  "platform": "Windows 11 ARM64 · Debug · isolated UI fixture",
+  "film": {
+    "name": "Stealth-RC4.4.2-Demo-1080p60.mp4",
+    "sha256": "2d043b09826e0c453001a8d4c52ac6417320aec6eebaed6e8b41abb477722ed8",
+    "width": 1920,
+    "height": 1080,
+    "fps": 60,
+    "duration": 40
+  },
+  "preview": "demo-rc442-preview.mp4",
+  "poster": "film-rc442-poster.jpg",
+  "social": "stealth-rc442-social.jpg",
+  "captions": {
+    "zh": "demo-rc442-zh.vtt",
+    "en": "demo-rc442-en.vtt"
+  },
+  "files": {
+    "demo-batch-collection.gif": "2ae3e85df7df7f5f4605f5467d493cd053c1a91098054fcac13a2bf745e5d4d6",
+    "demo-boss-key-decoy.gif": "f73c6f1c640b2f584715c40b3d4dbf4e2d29d0c3e076a74a1838d27bc943a97f",
+    "demo-rc442-en.vtt": "1a517a2eea2552b91006a329714a9f0e184a7c8636124f7619314cab8434b232",
+    "demo-rc442-preview.mp4": "1d9f3605a87a1630c50ff1341655d48bb9781adf486cb6fd04bc10bccf780a20",
+    "demo-rc442-zh.vtt": "30fbd6a32543f3d4951f1c3390a3e52ad48c934397019a612b5d3c1fa5a5d969",
+    "demo-save-to-vault.gif": "f3e83a661dfe0d3c3a0391edd899654650bc6500dbaf7fb9a353fa55f7db4a00",
+    "film-rc442-poster.jpg": "0e368e09d2a8f0e73496e2a81879ae3d38c40d7f4bc5f71c4811d5484ac81710",
+    "readme-bookmarks-dark.webp": "dab1a076d1aa47037fce0613ada34a78421aa8eead40a6739471ec0b4bcde3d1",
+    "readme-bookmarks-light.webp": "5f5d60e23e2fcd24ac71899410e22725160e9acdc2333f2996ddf91f8ae635c8",
+    "readme-cloud-dark.webp": "cec1db842710a8559fbb917216e436e31f52d442d66834eb7af2aba9f83668dc",
+    "readme-cloud-light.webp": "60ee77fd8ded498fb90abc27f02ff7faa96953c4b062b71c0483526f7316f0bd",
+    "readme-collection-dark.webp": "959e151c618143db8bbf26fdddf1be3b41602a40728a3d1c72d4f55114388c58",
+    "readme-collection.webp": "1c1e7459b04a7205f057ebae23e60b037e046d4669a6eb5520abaadb60c34315",
+    "readme-detail-dark.webp": "7e8bdfb4696624f662de4226720e6fac9fbbffb87f2fed0348f021fc71e497a3",
+    "readme-detail-light.webp": "732b5fbe342a2e68d04dc6600f9a83c751875f1b3c50b80920303842793b3992",
+    "readme-hero-dark.webp": "d01af315e51b5f89fa18d12310faf794f6c14e7b895d49eb2696c65e5e323c34",
+    "readme-hero-light.webp": "f1db9db14f2d3648eae6b1fdffb193ac838a60c23d17047427f4d5d174616d9a",
+    "readme-lock-dark.webp": "343807b77b3f69c3d130819883f377cca630db909592ad210904980e17a0e742",
+    "readme-lock-light.webp": "28857c21d957dd32bb369a904c5727992e13d9965754db04a8c50aea85202f02",
+    "readme-preview-dark.webp": "5e22e861e01841f73a12779876990c0c964125f2f087884b2a0715c6142e9a8a",
+    "readme-preview-light.webp": "a4678af83131483d6c66468da78aed3d626dc4137a445988a5a0eba3c0a79790",
+    "readme-privacy-dark.webp": "d614989822281f8f63056de69462b16c2d0d5162b4efd30c88dd04966a1a2682",
+    "readme-privacy-light.webp": "b8d1a37ae6908724395d3f012a0cf76c44bb5f6395533d06cde4303ac97ec850",
+    "stealth-dark.svg": "7546ef9e62f91035b5aef0de45af66d1209812d7e47d20e40a1b0f4e58d67f6a",
+    "stealth-light.svg": "0a63a8cbcfc1157787c6b315d9b2342c7e887265a4c0423d71482e6956348ef4",
+    "stealth-mark.svg": "7c90b877186a1bf54fff93390f7ccbc210b4cb7c3e76cdb52684115aeb92a6b3",
+    "stealth-rc442-social.jpg": "8d7bd48e3be6ef6fb396c9838fd189543cdb1006ab33b122a7db535eff7c04da"
+  },
+  "packages": {
+    "SHA256SUMS-ALL.txt": "ad97ea95fd694a2f22b18cce9a47ab33c8aacf60df48cb94c7e8391569bef772",
+    "SHA256SUMS.txt": "a3d26cc341b56d1bb17efbea4c46b29975c51f22630a71595db7b8273de136d7",
+    "Stealth-RC4.4.2-win-arm64.zip": "7ed8377464c53cd8dff3bc1e319d6ac181e873323ad48a77c0282646e0b44f6a",
+    "Stealth-RC4.4.2-win-x64.zip": "b18505daeeb6cf0748adf8b246cafe75fc104e518af6caf946aa0a6449318138",
+    "Stealth-Setup-RC4.4.2-win-arm64.exe": "2f6fce388b1cbcb6fb309fa8d12ff7f3f0cebb9231ab680f7ac80f0dcb54e4b6",
+    "Stealth-Setup-RC4.4.2-win-x64.exe": "56aeed4ae7f03f7251a3c1457cee3a3390cf6c6e71f7d51bb9573e3d4b2a7f29"
+  }
+}

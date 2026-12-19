@@ -33,6 +33,7 @@ jobs:
         run: |
           test "$(git -C "$STEALTH_REVIEWED_ROOT" rev-parse HEAD)" = "$REVIEWED"
           git merge-base --is-ancestor "$REVIEWED" origin/main
+          node website/presentation/media.mjs check "$RELEASE_PRODUCT_VERSION" "$REVIEWED"
           node tools/publication.mjs plan --version "$RELEASE_PRODUCT_VERSION" --commit "$REVIEWED"
           node --test tools/publication.test.mjs tools/public-pages.test.mjs tools/release-readiness.test.mjs
   open:
