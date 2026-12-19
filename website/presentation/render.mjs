@@ -1,4 +1,5 @@
 import { mkdir, copyFile, readFile, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makePublicRelease, verifyChannel, sourceLinks } from '../../tools/public-pages.mjs';
@@ -34,7 +35,16 @@ export async function renderShowcase(r, m, dist, filmPath) {
     if (resolve(movie) !== resolve(filmPath)) await copyFile(filmPath,movie);
   }
   await checkLocal(m, dir);
-  for (const file of ['showcase.js','showcase.css']) await copyFile(join(source, file), join(dir, file));
+  // The same reviewed desktop tag can receive later website fixes. Refresh cached scripts
+  // and styles on those deploys without changing the product or its release URLs.
+  const assets = {};
+  for (const kind of ['js','css']) {
+    const file = 'showcase.' + kind;
+    const contents = (await readFile(join(source,file),'utf8')).replaceAll('\r\n','\n');
+    const revision = createHash('sha256').update(contents).digest('hex').slice(0,12);
+    await writeFile(join(dir,file),contents);
+    assets[kind] = file + '?v=' + revision;
+  }
 
   const scenes = [
     ['bookmarks','私密浏览','常用的网页，一组打开。','把常去的站点存为网站组，一次打开三个标签。收藏夹在网页旁展开，整理链接时仍看得到原来的页面。','三个标签和收藏夹侧栏中的「海岸灵感集」网站组'],
@@ -50,7 +60,7 @@ export async function renderShowcase(r, m, dist, filmPath) {
       <figcaption><h3>${title}</h3><p>${text}</p></figcaption>
       <a class="shot" href="${base + picture(name)}" aria-label="放大查看${label}截图">
         <picture><source media="(prefers-color-scheme: dark)" srcset="${base + picture(name,true)}">
-          <img loading="lazy" data-light="${base + picture(name)}" data-dark="${base + picture(name,true)}" src="${base + picture(name)}" alt="${alt}">
+          <img loading="lazy" fetchpriority="low" data-light="${base + picture(name)}" data-dark="${base + picture(name,true)}" src="${base + picture(name)}" alt="${alt}">
         </picture><span class="zoom" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></span>
       </a>
     </figure>`).join('');
@@ -70,10 +80,11 @@ export async function renderShowcase(r, m, dist, filmPath) {
   const hashes = Object.entries(m.packages).filter(([name]) => /\.(zip|exe)$/.test(name))
     .map(([name,sha])=>`<dt>${name}</dt><dd><code>${sha}</code></dd>`).join('');
   const values = {
-    base, project, packages, hashes, gallery, nav, sourceLinks:sourceLinks(r), official:r.urls.official,
+    base, project, packages, hashes, gallery, nav, js:assets.js, css:assets.css, sourceLinks:sourceLinks(r), official:r.urls.official,
     version:esc(r.display), date:r.dateLabel, dateTime:r.publishedAtUtc, release:r.urls.github,
     checksums:r.checksumsUrl, allSums:download+'SHA256SUMS-ALL.txt', playerSource:(filmPath ? '' : r.urls.official) + base + m.film.name, mp4:download + m.film.name,
     poster:m.poster, social:m.social, preview:m.preview, zh:m.captions.zh, en:m.captions.en,
+    heroLight:m.inline.light, heroDark:m.inline.dark, cover:m.inline.poster, stream:m.inline.stream,
     changes:r.changes.map(note=>'<li>'+esc(note)+'</li>').join(''),
   };
   const html = (await readFile(join(source, 'showcase.html'),'utf8')).replace(/\{\{(\w+)\}\}/g, (_,key) => {
@@ -83,11 +94,11 @@ export async function renderShowcase(r, m, dist, filmPath) {
   verifyChannel('official', html, r);
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
   if (ids.length !== new Set(ids).size) throw Error('Duplicate section');
-  for (const [,href] of html.matchAll(/(?:href|src|poster|srcset|data-src|data-light|data-dark)="([^"]+)"/g)) {
+  for (const [,href] of html.matchAll(/(?:href|src|poster|srcset|data-src|data-light|data-dark|data-stream)="([^"]+)"/g)) {
     if (href.startsWith('#') && !ids.includes(href.slice(1))) throw Error('Broken anchor ' + href);
     if (/^(https:|#)/.test(href)) continue;
     if (!href.startsWith(base) && href !== 'history.html') throw Error('Unversioned resource ' + href);
-    await readFile(join(dist,href));
+    await readFile(join(dist,href.replace(/\?v=[a-f0-9]{12}$/, '')));
   }
   await writeFile(join(dist,'index.html'),html);
 }

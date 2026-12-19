@@ -16,8 +16,8 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="canonical" href="{{official}}">
   <link rel="icon" type="image/svg+xml" href="{{base}}stealth-mark.svg">
-  <link rel="stylesheet" href="{{base}}showcase.css">
-  <script defer src="{{base}}showcase.js"></script>
+  <link rel="stylesheet" href="{{base}}{{css}}">
+  <script defer src="{{base}}{{js}}"></script>
 </head>
 <body id="top">
   <a class="skip" href="#main">跳到主要内容</a>
@@ -44,8 +44,8 @@
           <picture>
             <source media="(max-width: 620px) and (prefers-color-scheme: dark)" srcset="{{base}}readme-detail-dark.webp">
             <source media="(max-width: 620px)" srcset="{{base}}readme-detail-light.webp">
-            <source media="(prefers-color-scheme: dark)" srcset="{{base}}readme-hero-dark.webp">
-            <img fetchpriority="high" width="2304" height="1296" src="{{base}}readme-hero-light.webp" alt="Stealth 浏览器在海岸来信网页上挑选三张图，右下方可以直接加密保存">
+            <source media="(prefers-color-scheme: dark)" srcset="{{base}}{{heroDark}}">
+            <img fetchpriority="high" width="1440" height="810" src="{{base}}{{heroLight}}" alt="Stealth 浏览器在海岸来信网页上挑选三张图，右下方可以直接加密保存">
           </picture>
           <video id="preview" muted playsinline loop preload="none" data-src="{{base}}{{preview}}" aria-hidden="true"></video>
         </a>
@@ -63,7 +63,7 @@
         </div>
         <div class="theater">
           <div class="player">
-            <video id="movie" width="1920" height="1080" controls playsinline preload="none" poster="{{base}}{{poster}}" aria-labelledby="film-heading" src="{{playerSource}}">
+            <video id="movie" width="1920" height="1080" controls playsinline preload="none" poster="{{base}}{{cover}}" aria-labelledby="film-heading" src="{{playerSource}}" data-stream="{{base}}{{stream}}">
               <track kind="subtitles" src="{{base}}{{zh}}" srclang="zh-CN" label="简体中文">
               <track kind="subtitles" src="{{base}}{{en}}" srclang="en" label="English">
               <a href="{{mp4}}">下载实机演示</a>
@@ -80,7 +80,7 @@
         </div>
         <div class="footnote">
           <span>{{version}} · 1080p / 60 fps · 使用独立测试库与示例网页拍摄</span>
-          <div><a href="{{mp4}}">下载影片</a><a href="{{base}}{{zh}}" download>中文字幕</a><a href="{{base}}{{en}}" download lang="en">English subtitles</a></div>
+          <div><button id="quality" type="button" aria-pressed="false" hidden>省流播放</button><a href="{{mp4}}">下载原片</a><a href="{{base}}{{poster}}" download>高清封面</a><a href="{{base}}{{zh}}" download>中文字幕</a><a href="{{base}}{{en}}" download lang="en">English subtitles</a></div>
         </div>
         <p id="video-status" role="status"></p>
         <details class="transcript">

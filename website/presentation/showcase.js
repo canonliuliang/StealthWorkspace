@@ -8,14 +8,21 @@ const statusLine = $('#video-status');
 const chapters = all('[data-at]');
 const preview = $('#preview');
 const toggle = $('#preview-toggle');
+const quality = $('#quality');
+const original = movie.getAttribute('src');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const network = navigator.connection;
 let visible = false;
 let posterReady = false;
-let slowLoad = false;
 let manual;
 let waiting;
 let pendingSeek;
+let playbackRequested = false;
+
+function slowConnection() {
+  return network?.saveData || /^(slow-)?2g$/.test(network?.effectiveType) ||
+    (network?.downlink > 0 && network.downlink < .8);
+}
 
 function renderToggle() {
   toggle.querySelector('span').textContent = preview.paused ? '播放预览' : '暂停预览';
@@ -23,7 +30,7 @@ function renderToggle() {
 }
 
 function previewAllowed() {
-  return manual ?? !(reduced.matches || slowLoad || network?.saveData || /^(slow-)?2g$/.test(network?.effectiveType));
+  return manual ?? !(reduced.matches || slowConnection());
 }
 
 function syncPreview() {
@@ -62,7 +69,6 @@ const poster = $('.screen img');
 function posterLoaded() {
   if (posterReady) return;
   posterReady = true;
-  slowLoad = performance.now() > 1900;
   syncPreview();
 }
 if (poster.complete) posterLoaded();
@@ -100,14 +106,16 @@ function videoNotice(message) {
   statusLine.textContent = message;
 }
 function start(at) {
+  playbackRequested = true;
+  const requestedSource = movie.getAttribute('src');
   if (at !== undefined) {
     if (movie.readyState >= 1) movie.currentTime = at;
     else pendingSeek = at;
   }
   movie.play().catch(error => {
-    if (error.name !== 'AbortError') {
+    if (error.name !== 'AbortError' && movie.getAttribute('src') === requestedSource) {
       play.hidden = false;
-      videoNotice('未能播放，请用播放器重试，或选择「下载影片」。');
+      videoNotice('未能播放，请用播放器重试，或选择「下载原片」。');
     }
   });
 }
@@ -115,7 +123,29 @@ movie.addEventListener('loadedmetadata', () => {
   if (pendingSeek !== undefined) movie.currentTime = pendingSeek;
   pendingSeek = undefined;
 });
+// Only pick a source before playback or on an explicit change. A fluctuating link
+// must not reset the viewer's position or keep switching streams mid-chapter.
+function setStream(compact, resume = !movie.paused && !movie.ended) {
+  const position = movie.ended ? 0 : pendingSeek ?? movie.currentTime;
+  const modes = Array.from(movie.textTracks, track => track.mode);
+  quality.setAttribute('aria-pressed',String(compact));
+  movie.src = compact ? movie.dataset.stream : original;
+  pendingSeek = position > 0 ? position : undefined;
+  for (const [i, mode] of modes.entries()) movie.textTracks[i].mode = mode;
+  if (resume) start();
+  else if (position > 0) {
+    movie.preload = 'metadata';
+    play.hidden = false;
+  }
+}
+if (movie.dataset.stream) {
+  quality.hidden = false;
+  if (location.protocol !== 'file:' && (slowConnection() || network?.effectiveType === '3g' ||
+    (network?.downlink > 0 && network.downlink < 2.5))) setStream(true);
+  quality.addEventListener('click', () => setStream(quality.getAttribute('aria-pressed') !== 'true'));
+}
 movie.addEventListener('play', () => {
+  playbackRequested = true;
   play.hidden = true;
   preview.pause();
 });
@@ -124,8 +154,16 @@ movie.addEventListener('waiting', () => {
   waiting = setTimeout(() => videoNotice('正在缓冲，可以先阅读下方的演示内容。'),2200);
 });
 movie.addEventListener('playing', () => videoNotice(''));
-movie.addEventListener('error', () => videoNotice('影片暂时无法加载。可以下载影片，或阅读下方的演示内容。'));
+movie.addEventListener('error', () => {
+  if (quality.getAttribute('aria-pressed') === 'true') {
+    quality.hidden = true;
+    setStream(false, playbackRequested);
+    return;
+  }
+  videoNotice('影片暂时无法加载。可以下载原片，或阅读下方的演示内容。');
+});
 movie.addEventListener('pause', () => {
+  if (movie.paused && !movie.error) playbackRequested = false;
   clearTimeout(waiting);
   syncPreview();
 });

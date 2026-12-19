@@ -79,6 +79,14 @@ a:hover,button:hover { color:var(--pine) }
 .footnote { flex-wrap:wrap; gap:.8rem; margin:1.6rem 0; color:var(--muted) }
 .footnote div,.links { flex-wrap:wrap; gap:.8rem 1.4rem }
 .footnote a { color:#e4fbf5 }
+#quality { color:#e4fbf5; display:inline-flex; align-items:center; gap:.48rem; min-height:2.4rem }
+#quality::before { content:""; width:1.7rem; height:1rem; border:1px solid currentColor; border-radius:1rem; background:radial-gradient(circle at .49rem 50%,currentColor .29rem,transparent .32rem) }
+#quality[aria-pressed="true"] { color:var(--jade) }
+#quality[aria-pressed="true"]::before { background:radial-gradient(circle at 1.09rem 50%,#152622 .29rem,transparent .32rem) var(--jade) }
+@media (forced-colors:active) {
+  #quality::before { content:'○'; width:auto; height:auto; background:none; border:none }
+  #quality[aria-pressed="true"]::before { content:'●'; background:none }
+}
 #video-status:empty { display:none }
 #video-status { margin-bottom:.75rem }
 summary { cursor:pointer; font-weight:600; padding:1rem .15rem; color:var(--strong) }

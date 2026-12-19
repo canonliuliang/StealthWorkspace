@@ -9,6 +9,7 @@
 | 主图、预览、收藏集、收藏夹、隐私设置、锁屏与同步 | 本版实机的浅色与深色截屏。手机优先展示网页收藏面板的局部。图中网页、密码及收藏为隔离演示资料。 |
 | [右键保存](demo-save-to-vault.gif)、[批量收藏](demo-batch-collection.gif)、[锁定与诱饵空间](demo-boss-key-decoy.gif) | 从本次原速屏幕录制选段，缩放、裁切并调色板量化。保留原生交互、鼠标轨迹和结果。 |
 | [完整版](https://github.com/canonliuliang/StealthWorkspace/releases/download/RC4.4.2/Stealth-RC4.4.2-Demo-1080p60.mp4) · [静音片段](demo-rc442-preview.mp4) · [封面](film-rc442-poster.jpg) · [分享图](stealth-rc442-social.jpg) | 40 秒完整版按原速剪辑，1920 × 1080，60 fps。首页片段 8 秒，无音轨。封面和分享图取自本版实机素材。 |
+| [省流影片](demo-rc442-stream.mp4) · [轻量封面](film-rc442-poster.webp) · [浅色首屏](hero-rc442-light.webp) · [深色首屏](hero-rc442-dark.webp) | 官网用同版原片转码生成的 1080p60 省流版本保留 2400 帧、原时长、声音和两种字幕。轻量图片来自上面的原始实机截图与封面。播放器可切换码率，下载入口始终提供原片。 |
 | [简体中文](demo-rc442-zh.vtt) · [English](demo-rc442-en.vtt) | 原创字幕，每种语言 10 条。影片有底部中文题注，另提供可开启的中英文字幕轨。 |
 | 图标和字标 | 使用[品牌源文件](../design/brand/identity.js)中的原始路径。品牌、软件画面及本片用于 Stealth 项目、发布页和作者作品展示。 |
 | 网页道具 | 《海岸来信》三幅插画、潮纹和演示网页为项目制作。虚构建筑图来自项目早期宣传素材中使用 ImageGen 生成的海岸亭图像，沿用原项目的使用范围。没有使用旧版软件界面。 |

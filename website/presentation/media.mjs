@@ -33,14 +33,17 @@ export function validate(m, version, commit) {
   ensure(/^[0-9a-f]{32}$/.test(m.buildId) && /^\d{4}-\d\d-\d\d$/.test(m.captured), 'Missing capture evidence');
   ensure(m.film.name === 'Stealth-' + version + '-Demo-1080p60.mp4' && /^[a-f0-9]{64}$/.test(m.film.sha256) &&
     m.film.width === 1920 && m.film.height === 1080 && m.film.fps === 60 && m.film.duration === 40, 'Invalid film identity');
-  const required = [m.preview, m.poster, m.social, m.captions.zh, m.captions.en,
+  const slug = version.replaceAll('.', '').toLowerCase();
+  ensure(m.inline?.light === 'hero-' + slug + '-light.webp' && m.inline.dark === 'hero-' + slug + '-dark.webp' &&
+    m.inline.poster === 'film-' + slug + '-poster.webp' && m.inline.stream === 'demo-' + slug + '-stream.mp4',
+    'Missing or stale page-optimized media');
+  const required = [m.preview, m.poster, m.social, m.captions.zh, m.captions.en, ...Object.values(m.inline),
     ...capture.flatMap(key => [picture(key), picture(key, true)]),
     'stealth-light.svg', 'stealth-dark.svg', 'stealth-mark.svg',
     'demo-save-to-vault.gif', 'demo-batch-collection.gif', 'demo-boss-key-decoy.gif'];
   ensure(new Set(required).size === required.length && required.length === Object.keys(m.files).length &&
     required.every(file => /^[a-z0-9-]+\.(jpg|svg|webp|gif|mp4|vtt)$/.test(file) && /^[a-f0-9]{64}$/.test(m.files[file])),
     'Missing, conflicting or unsafe capture filename');
-  const slug = version.replaceAll('.', '').toLowerCase();
   ensure(m.preview === 'demo-' + slug + '-preview.mp4' && m.poster === 'film-' + slug + '-poster.jpg' &&
     m.social === 'stealth-' + slug + '-social.jpg' && ['zh','en'].every(lang => m.captions[lang] === 'demo-' + slug + '-' + lang + '.vtt'), 'Stale media version');
   const names = ['SHA256SUMS.txt', 'SHA256SUMS-ALL.txt', ...['x64','arm64'].flatMap(arch =>

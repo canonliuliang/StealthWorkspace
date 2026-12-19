@@ -46,6 +46,15 @@ test('each download has its visible label, architecture and exact file in the re
   await writeFile(join(dir,'history.html'),archive(await readFile(new URL('../index.html',import.meta.url),'utf8')));
   await renderShowcase({...r,assets},m,dir);
   const html = await readFile(join(dir,'index.html'),'utf8');
+  for (const name of Object.values(m.inline)) assert.ok(html.includes('release/' + version + '/' + name));
+  for (const kind of ['js','css']) {
+    const asset = 'release/' + version + '/showcase.' + kind;
+    const sha = createHash('sha256').update(await readFile(join(dir,asset))).digest('hex');
+    assert.ok(html.includes(asset + '?v=' + sha.slice(0,12)));
+  }
+  assert.ok(html.includes('data-stream="release/' + version + '/' + m.inline.stream + '"'));
+  assert.ok(html.includes('preload="none" poster="release/' + version + '/' + m.inline.poster + '"'));
+  assert.ok(html.includes('id="quality" type="button" aria-pressed="false" hidden'));
   const links = [...html.matchAll(/<a class="(install|portable)" href="([^"]+)" aria-label="([^"]+)">([\s\S]*?)<\/a>/g)];
   assert.equal(links.length,4);
   assert.equal(new Set(links.map(link=>link[3])).size,4);
@@ -71,7 +80,7 @@ test('an unrecorded new release, a different source or a stale poster cannot pas
   bad.poster='film-rc100-poster.jpg';
   bad.files[bad.poster]=m.files[m.poster];
   assert.throws(()=>validate(bad,version,commit));
-  for (const file of ['readme-bookmarks-dark.webp','demo-batch-collection.gif',m.captions.en]) {
+  for (const file of ['readme-bookmarks-dark.webp','demo-batch-collection.gif',m.captions.en,...Object.values(m.inline)]) {
     const partial=structuredClone(m);
     delete partial.files[file];
     assert.throws(()=>validate(partial,version,commit));

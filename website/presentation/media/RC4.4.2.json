@@ -46,7 +46,11 @@
     "stealth-dark.svg": "7546ef9e62f91035b5aef0de45af66d1209812d7e47d20e40a1b0f4e58d67f6a",
     "stealth-light.svg": "0a63a8cbcfc1157787c6b315d9b2342c7e887265a4c0423d71482e6956348ef4",
     "stealth-mark.svg": "7c90b877186a1bf54fff93390f7ccbc210b4cb7c3e76cdb52684115aeb92a6b3",
-    "stealth-rc442-social.jpg": "8d7bd48e3be6ef6fb396c9838fd189543cdb1006ab33b122a7db535eff7c04da"
+    "stealth-rc442-social.jpg": "8d7bd48e3be6ef6fb396c9838fd189543cdb1006ab33b122a7db535eff7c04da",
+    "hero-rc442-light.webp": "f6fd5af98922f593972cb0dc5386c6ed6288b44fbcadabaac4ab441f98b1cf8b",
+    "hero-rc442-dark.webp": "937ca67b54f0f2f97bfdfb25b6775fbd0d34afd84cef79bca329c6a5c337de93",
+    "film-rc442-poster.webp": "81e10cfc119982b1580662c1eda5c5a5dbc089167d06f48694dc5c75c4408153",
+    "demo-rc442-stream.mp4": "4bd0c6d9b89ba5fe6848f84b0d6ed93037d6c20f53ba32802ffbfc726518bd26"
   },
   "packages": {
     "SHA256SUMS-ALL.txt": "ad97ea95fd694a2f22b18cce9a47ab33c8aacf60df48cb94c7e8391569bef772",
@@ -55,5 +59,11 @@
     "Stealth-RC4.4.2-win-x64.zip": "b18505daeeb6cf0748adf8b246cafe75fc104e518af6caf946aa0a6449318138",
     "Stealth-Setup-RC4.4.2-win-arm64.exe": "2f6fce388b1cbcb6fb309fa8d12ff7f3f0cebb9231ab680f7ac80f0dcb54e4b6",
     "Stealth-Setup-RC4.4.2-win-x64.exe": "56aeed4ae7f03f7251a3c1457cee3a3390cf6c6e71f7d51bb9573e3d4b2a7f29"
+  },
+  "inline": {
+    "light": "hero-rc442-light.webp",
+    "dark": "hero-rc442-dark.webp",
+    "poster": "film-rc442-poster.webp",
+    "stream": "demo-rc442-stream.mp4"
   }
 }
