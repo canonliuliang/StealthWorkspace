@@ -1,16 +1,16 @@
 {
   "schemaVersion": 1,
   "productVersion": "RC4.4.2",
-  "releaseStatus": "local",
+  "releaseStatus": "published",
   "latestPublicRelease": {
-    "productVersion": "RC4.4.1",
-    "tag": "RC4.4.1",
-    "publishedAtUtc": "2026-12-18T18:49:09Z",
-    "baselineCommit": "09b20f4b162ed9abccc82197249270ef17fef9e8",
+    "productVersion": "RC4.4.2",
+    "tag": "RC4.4.2",
+    "publishedAtUtc": "2026-12-19T01:39:49Z",
+    "baselineCommit": "d442f5fdc5ba59bcc98d854349a51ccd879a17a0",
     "channels": {
       "github": {
         "status": "verified",
-        "url": "https://github.com/canonliuliang/StealthWorkspace/releases/tag/RC4.4.1"
+        "url": "https://github.com/canonliuliang/StealthWorkspace/releases/tag/RC4.4.2"
       },
       "official": {
         "status": "verified",
