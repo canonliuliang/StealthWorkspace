@@ -13,7 +13,6 @@ const original = movie.getAttribute('src');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const network = navigator.connection;
 let visible = false;
-let posterReady = false;
 let manual;
 let waiting;
 let pendingSeek;
@@ -34,7 +33,7 @@ function previewAllowed() {
 }
 
 function syncPreview() {
-  if ((!posterReady && !manual) || !visible || document.hidden || !movie.paused || !previewAllowed()) {
+  if (!visible || document.hidden || !movie.paused || !previewAllowed()) {
     preview.pause();
     if (!previewAllowed() && manual !== false) preview.classList.remove('ready');
     return;
@@ -65,17 +64,7 @@ preview.addEventListener('error', () => {
   preview.classList.remove('ready');
   toggle.hidden = true;
 });
-const poster = $('.screen img');
-function posterLoaded() {
-  if (posterReady) return;
-  posterReady = true;
-  syncPreview();
-}
-if (poster.complete) posterLoaded();
-else {
-  poster.addEventListener('load',posterLoaded,{once:true});
-  poster.addEventListener('error',posterLoaded,{once:true});
-}
+preview.addEventListener('play', renderToggle);
 function positionTeaser(time) {
   preview.classList.toggle('panel', time >= 5.7);
 }
@@ -86,10 +75,11 @@ if ('requestVideoFrameCallback' in preview) {
   };
   preview.requestVideoFrameCallback(crop);
 } else preview.addEventListener('timeupdate', () => positionTeaser(preview.currentTime));
-for (const pref of [reduced,network]) pref?.addEventListener?.('change', () => {
-  manual = undefined;
+reduced.addEventListener('change', () => {
+  if (manual !== false) manual = undefined;
   syncPreview();
 });
+network?.addEventListener?.('change', syncPreview);
 document.addEventListener('visibilitychange',syncPreview);
 if ('IntersectionObserver' in window) {
   new IntersectionObserver(([entry]) => {
@@ -211,7 +201,15 @@ function fillViewer() {
   photo.src = img.src;
   magnify(false);
 }
-function show(n) {
+function loadShot(slide, mode) {
+  const template = slide.querySelector('template');
+  const img = template ? template.content.querySelector('img') : slide.querySelector('img');
+  const path = img.dataset[mode];
+  if (img.getAttribute('src') !== path) img.src = path;
+  if (template) template.replaceWith(img);
+  slide.querySelector('a').href = path;
+}
+function show(n, load = true) {
   selected = (n + slides.length) % slides.length;
   const mode = theme || (system.matches ? 'dark' : 'light');
   for (const btn of modes) btn.setAttribute('aria-pressed',String(btn.dataset.mode === mode));
@@ -222,11 +220,7 @@ function show(n) {
       return;
     }
     index[i].setAttribute('aria-current','true');
-    slide.querySelector('source')?.remove();
-    const img = slide.querySelector('img');
-    const path = img.dataset[mode];
-    if (img.getAttribute('src') !== path) img.src = path;
-    slide.querySelector('a').href = path;
+    if (load) loadShot(slide, mode);
   });
   if (viewer.open) fillViewer();
 }
@@ -238,7 +232,7 @@ function hashScene() {
   }
 }
 $('.mode').hidden = false;
-system.addEventListener('change', () => show(selected));
+system.addEventListener('change', () => show(selected, !!slides[selected].querySelector('img')));
 for (const btn of modes) btn.addEventListener('click', () => {
   theme = btn.dataset.mode;
   show(selected);
@@ -253,6 +247,7 @@ if (viewer.showModal) {
   for (const link of all('.shot')) link.addEventListener('click', e => {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
+    show(selected);
     fillViewer();
     viewer.showModal();
   });
@@ -274,6 +269,15 @@ if (viewer.showModal) {
   for (const button of all('[data-step]')) button.addEventListener('click', () => show(selected+Number(button.dataset.step)));
   for (const button of [photo,actual]) button.addEventListener('click', () => magnify(!full.classList.contains('actual')));
 }
-show(0);
+// Native lazy loading may still fetch a 2K screenshot over a screen ahead.
+// Leave the connection free for the hero. Deep links and keyboard input load immediately.
+show(0, !('IntersectionObserver' in window));
+if ('IntersectionObserver' in window) {
+  new IntersectionObserver(([entry], observer) => {
+    if (!entry.isIntersecting) return;
+    observer.disconnect();
+    if (slides[selected].querySelector('template')) show(selected);
+  }, {rootMargin:'360px 0px'}).observe($('.slides'));
+}
 hashScene();
 window.addEventListener('hashchange',hashScene);

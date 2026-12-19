@@ -55,6 +55,15 @@ test('each download has its visible label, architecture and exact file in the re
   assert.ok(html.includes('data-stream="release/' + version + '/' + m.inline.stream + '"'));
   assert.ok(html.includes('preload="none" poster="release/' + version + '/' + m.inline.poster + '"'));
   assert.ok(html.includes('id="quality" type="button" aria-pressed="false" hidden'));
+  const slides = [...html.matchAll(/<figure id="shot-[^"]+"[\s\S]*?<\/figure>/g)];
+  assert.equal(slides.length,7);
+  for (const [slide] of slides) {
+    const [,light,dark] = slide.match(/<template><img data-light="([^"]+)" data-dark="([^"]+)"/) ?? [];
+    assert.ok(light && dark && light !== dark);
+    const accessible = slide.match(/<noscript>([\s\S]+?)<\/noscript>/)?.[1];
+    assert.ok(accessible?.includes('srcset="' + dark + '"') && accessible.includes('src="' + light + '"'));
+    assert.doesNotMatch(slide.replace(/<(template|noscript)>[\s\S]*?<\/\1>/g,''), /<(?:img|source)\b/);
+  }
   const links = [...html.matchAll(/<a class="(install|portable)" href="([^"]+)" aria-label="([^"]+)">([\s\S]*?)<\/a>/g)];
   assert.equal(links.length,4);
   assert.equal(new Set(links.map(link=>link[3])).size,4);
@@ -119,7 +128,7 @@ test('public checks detect an old Latest, stale pages, damaged media and a separ
   for (const name of ['README.md','README.en.md']) {
     documents.set(name,await readFile(new URL('../../' + name,import.meta.url),'utf8'));
   }
-  const get = stale => async (address, init) => {
+  const get = (stale, fault) => async (address, init) => {
     assert.equal(init.method ?? 'GET','GET');
     const {hostname,pathname} = new URL(address);
     const name = pathname.split('/').at(-1);
@@ -145,12 +154,27 @@ test('public checks detect an old Latest, stale pages, damaged media and a separ
       const prefix = (personal ? '/stealth/' : 'release/') + version + '/';
       const urls = Object.keys(m.packages).map(n=>base+n);
       const linked = [...Object.keys(m.files),m.film.name].map(n=>prefix+n);
+      if (personal) {
+        const stream = 'https://canonliuliang.github.io/StealthWorkspace/release/' + version + '/' + m.inline.stream;
+        linked.push('<video><source src="' + (fault === 'source' ? 'old.mp4' : stream) +
+          '"><source src="' + prefix + m.film.name + '"></video>');
+      }
       return new Response(stale && personal ? 'Old page' : [...urls,...linked].join(' '));
+    }
+    if (init.headers.Range && fault !== 'range') {
+      assert.ok(name.endsWith('.mp4') && hostname === 'canonliuliang.github.io');
+      const range = (name.length-8) + '-' + (name.length-1);
+      assert.equal(init.headers.Range,'bytes=' + range);
+      return new Response(fault === 'tail' ? 'abcdefgh' : name.slice(-8), {status:206,
+        headers:{'Content-Range':'bytes ' + range + '/' + name.length,'Content-Type':'video/mp4'}});
     }
     return new Response(stale && name===m.preview ? 'truncated' : name);
   };
   const good = await checkLive(fixture,get(false));
   for (const result of Object.values(good)) assert.equal(result.status,'verified',result.error);
+  assert.match((await checkLive(fixture,get(false,'range'))).official.error,/seeking unavailable/);
+  assert.match((await checkLive(fixture,get(false,'tail'))).official.error,/Incorrect video range/);
+  assert.match((await checkLive(fixture,get(false,'source'))).personal.error,/portfolio video/);
   const stale = await checkLive(fixture,get(true));
   assert.equal(stale.updates.status,'verified');
   assert.match(stale.latest.error,/RC3\.10\.0/);

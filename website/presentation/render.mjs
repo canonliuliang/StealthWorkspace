@@ -59,9 +59,10 @@ export async function renderShowcase(r, m, dist, filmPath) {
     <figure id="shot-${name}" data-scene="${name}">
       <figcaption><h3>${title}</h3><p>${text}</p></figcaption>
       <a class="shot" href="${base + picture(name)}" aria-label="放大查看${label}截图">
-        <picture><source media="(prefers-color-scheme: dark)" srcset="${base + picture(name,true)}">
-          <img loading="lazy" fetchpriority="low" data-light="${base + picture(name)}" data-dark="${base + picture(name,true)}" src="${base + picture(name)}" alt="${alt}">
-        </picture><span class="zoom" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></span>
+        <template><img data-light="${base + picture(name)}" data-dark="${base + picture(name,true)}" src="${base + picture(name)}" alt="${alt}"></template>
+        <noscript><picture><source media="(prefers-color-scheme: dark)" srcset="${base + picture(name,true)}">
+          <img loading="lazy" fetchpriority="low" src="${base + picture(name)}" alt="${alt}">
+        </picture></noscript><span class="zoom" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></span>
       </a>
     </figure>`).join('');
   const nav = scenes.map(([name, label], i) =>

@@ -13,11 +13,28 @@ function check(ok, reason) {
   if (!ok) throw new Error(reason);
 }
 
-async function file(get, url, expected) {
+async function file(get, url, expected, seek = false) {
   const response = await get(url);
   const sha = createHash('sha256');
-  for await (const bytes of response.body) sha.update(bytes);
+  let size = 0, tail = Buffer.alloc(0);
+  for await (const bytes of response.body) {
+    sha.update(bytes);
+    if (seek) {
+      size += bytes.length;
+      tail = Buffer.concat([tail, bytes.subarray(-8)]).subarray(-8);
+    }
+  }
   check(sha.digest('hex') === expected, 'Unexpected public file at ' + url);
+  if (!seek) return;
+  // A host can serve the complete, correct MP4 but silently ignore Range and break seeking.
+  const range = (size - tail.length) + '-' + (size - 1);
+  const part = await get(url, { Range:'bytes=' + range });
+  if (part.status !== 206 || part.headers.get('Content-Range') !== 'bytes ' + range + '/' + size ||
+      part.headers.get('Content-Type')?.split(';')[0] !== 'video/mp4') {
+    await part.body?.cancel();
+    throw new Error('Video seeking unavailable at ' + url);
+  }
+  check(tail.equals(new Uint8Array(await part.arrayBuffer())), 'Incorrect video range at ' + url);
 }
 
 function checkDownloads(text, m) {
@@ -68,13 +85,20 @@ async function checkSite(m, get, portfolio) {
   const prefix = (portfolio ? '/stealth/' : 'release/') + m.version + '/';
   const html = await (await get(site)).text();
   checkDownloads(html,m);
+  if (portfolio) {
+    const stream = official + 'release/' + m.version + '/' + m.inline.stream;
+    const video = html.match(/<video\b[^>]*>[\s\S]*?<\/video>/)?.[0] || '';
+    const sources = [...video.matchAll(/<source\b[^>]*\bsrc="([^"]+)"/g)].map(v=>v[1]);
+    check(sources[0] === stream && sources[1] === prefix + m.film.name, 'Unexpected portfolio video sources');
+  }
   const names = portfolio ? [m.poster, m.captions.zh, m.captions.en,
     ...['hero','detail','bookmarks','collection'].flatMap(id=>[picture(id),picture(id,true)])]
     : Object.keys(m.files).filter(n=>!n.endsWith('.gif'));
   for (const name of [m.film.name,...names]) {
     const path = prefix + name;
     check(html.includes(path),'Site does not reference ' + path);
-    await file(get,new URL(path,site).href,name === m.film.name ? m.film.sha256 : m.files[name]);
+    await file(get,new URL(path,site).href,name === m.film.name ? m.film.sha256 : m.files[name],
+      !portfolio && name.endsWith('.mp4'));
   }
 }
 
@@ -95,7 +119,7 @@ export function checkFeed(m, feed, base = current) {
 
 // All requests use fixed service origins. Never follow a URL supplied by an update manifest.
 export async function checkLive(m, send) {
-  const get = url => send(url, { headers: { 'Cache-Control': 'no-cache' } });
+  const get = (url,headers) => send(url, { headers: { 'Cache-Control': 'no-cache', ...headers } });
   const feed = async origin => checkFeed(m,await (await get(origin + 'latest.json')).json(),origin);
   const checks = {
     latest: () => checkDefault(m,get),

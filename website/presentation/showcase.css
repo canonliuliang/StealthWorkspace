@@ -110,6 +110,7 @@ figure { display:grid; grid-template-columns:.72fr 1.65fr; align-items:center; g
 figure p,.choose>div>p:not(.eyebrow) { margin-top:1.25rem; max-width:28em; line-height:1.97 }
 .shot { position:relative; aspect-ratio:1.76; display:grid; place-items:center; overflow:hidden; border-radius:.8rem; cursor:zoom-in; padding:.4rem; min-width:0 }
 .shot img,.shot picture { max-height:100%; min-height:0; height:100%; width:100%; object-fit:contain; border-radius:.6rem }
+@media (scripting: none) { .shot noscript { display:contents } }
 .shot img { filter:drop-shadow(0 2px 4px #1332281f) }
 .zoom { position:absolute; right:1rem; bottom:1rem; padding:.55rem; border-radius:50%; color:#fff; background:#142c29dc; box-shadow:0 2px 5px #13282036 }
 .fine { text-align:right; margin-top:.3rem }
