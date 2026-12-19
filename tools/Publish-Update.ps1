@@ -4,9 +4,11 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}\z')][string]$Commit,
     [string]$Authorization,
     [string]$PackageRoot,
-    [ValidateSet('https://stealth-cloud-sync.stealth-sync-liu.workers.dev')][string]$WorkerBaseUrl = 'https://stealth-cloud-sync.stealth-sync-liu.workers.dev',
+    [ValidateSet('https://updates.stealthworkspace.win',IgnoreCase=$false)][string]$WorkerBaseUrl = 'https://updates.stealthworkspace.win',
     [ValidateSet('canonliuliang/StealthWorkspace')][string]$RepoSlug = 'canonliuliang/StealthWorkspace',
     [string]$PublishToken,
+    [ValidateNotNullOrEmpty()][string]$D1From,
+    [switch]$UseGitHubCli,
     [switch]$Plan,
     [switch]$SkipGitHubUpload,
     [switch]$Prerelease,
@@ -15,6 +17,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Version.Common.ps1')
 $numbers = Get-ProductNumbers $Version
+if ($D1From -and ($Plan -or $PublishToken)) { throw 'D1 promotion cannot use offline mode or a Worker token.' }
 if (!$Plan -and $Authorization -cne "PUBLISH $Version@$Commit") {
     throw 'The update feed requires explicit authorization for this version and commit.'
 }
@@ -59,6 +62,7 @@ foreach ($rid in 'win-x64','win-arm64') {
         $entry.installerUrl = "$WorkerBaseUrl/v1/updates/installer/$rid"
         $entry.installerUpstreamUrl = "$releaseUrl/download/$Version/$setupName"
         $entry.installerSha256 = $assets[$setupName].Hash
+        $entry.installerSizeBytes = $assets[$setupName].Size
     }
     $packages[$rid] = $entry
 }
@@ -78,7 +82,7 @@ foreach ($line in $changelog.Lines) {
 }
 if (!$inSection) { throw 'The reviewed changelog has no section for this release.' }
 $payload = [ordered]@{
-    version = $Version; numericVersion = $numbers.NumericVersion; notes = $notes.ToArray()
+    schemaVersion = 1; version = $Version; numericVersion = $numbers.NumericVersion; notes = $notes.ToArray()
     releaseUrl = "$releaseUrl/tag/$Version"; packages = $packages
 }
 if ($Plan) {
@@ -87,11 +91,18 @@ if ($Plan) {
 }
 
 $api = "https://api.github.com/repos/$RepoSlug"
-$tag = Invoke-RestMethod -Uri "$api/git/ref/tags/$Version" -MaximumRedirection 0
+function Get-ReleaseRecord([string]$Path) {
+    if (!$UseGitHubCli) { return Invoke-RestMethod -Uri "$api/$Path" -MaximumRedirection 0 }
+    # Ask the official CLI for public metadata only. Never expose its credentials to the Worker.
+    $raw = & gh api --hostname github.com "repos/$RepoSlug/$Path"
+    if ($LASTEXITCODE -ne 0) { throw 'GitHub release verification failed.' }
+    return ConvertFrom-VersionJson ($raw -join [Environment]::NewLine)
+}
+$tag = Get-ReleaseRecord "git/ref/tags/$Version"
 if ($tag.ref -cne $ref -or $tag.object.type -cne 'tag' -or $tag.object.sha -cne $tagId.Lines[0]) {
     throw 'The official GitHub tag differs from the reviewed annotated tag.'
 }
-$release = Invoke-RestMethod -Uri "$api/releases/tags/$Version" -MaximumRedirection 0
+$release = Get-ReleaseRecord "releases/tags/$Version"
 if ($release.tag_name -cne $Version -or $release.html_url -cne $payload.releaseUrl -or
     $release.draft -ne $false -or $release.prerelease -ne $true -or !$release.published_at) {
     throw 'Complete the approved GitHub publication before promoting the update feed.'
@@ -105,10 +116,33 @@ foreach ($name in $assets.Keys) {
     }
 }
 $payload.publishedAtUtc = ([DateTimeOffset]($release.published_at)).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-# Resolve the credential only after local and public provenance checks. Never send it on redirects.
-if ([string]::IsNullOrWhiteSpace($PublishToken)) { $PublishToken = $env:STEALTH_UPDATE_PUBLISH_TOKEN }
+$manifest = $payload | ConvertTo-Json -Depth 8 -Compress
+if ([Text.Encoding]::UTF8.GetByteCount($manifest) -gt 65536) { throw 'Update manifest exceeds 64 KiB.' }
+if ($D1From) {
+    # Emit a single compare-and-set for the authenticated D1 console, never account tables.
+    # The input is either the first setup ("empty") or the unmodified GET response of the previous release.
+    $value = $manifest.Replace("'", "''")
+    if ($D1From -ceq 'empty') {
+        $sql = "INSERT INTO app_releases(channel,version,manifest_json,updated_at) VALUES('latest','$Version','$value',unixepoch()) ON CONFLICT(channel) DO NOTHING"
+    } else {
+        $previous = (Get-Content -Raw -Encoding utf8 -LiteralPath $D1From).Trim()
+        $last = ConvertFrom-VersionJson $previous
+        $lastVersion = [string]$last.version
+        if ((Get-ProductNumbers $lastVersion).Version -ge $numbers.Version) { throw 'D1 promotion requires a newer version.' }
+        foreach ($rid in 'win-arm64','win-x64') {
+            if ($last.packages.$rid.url -cne "$WorkerBaseUrl/v1/updates/download/$rid" -or
+                $last.packages.$rid.sha256 -cnotmatch '^[0-9a-f]{64}\z') { throw 'Unexpected previous update origin or hash.' }
+        }
+        $comparison = $previous.Replace("'", "''")
+        $sql = "UPDATE app_releases SET version='$Version',manifest_json='$value',updated_at=unixepoch() WHERE channel='latest' AND version='$lastVersion' AND manifest_json='$comparison'"
+    }
+    [pscustomobject]@{ version=$Version; commit=$Commit; mode='d1'; feed=$payload; sql="$sql RETURNING channel,version,updated_at;" }
+    return
+}
+# Never reuse a credential associated with the previous workers.dev origin.
+if ([string]::IsNullOrWhiteSpace($PublishToken)) { $PublishToken = $env:STEALTH_UPDATES_WIN_PUBLISH_TOKEN }
 if ([string]::IsNullOrWhiteSpace($PublishToken)) {
-    $tokenPath = Join-Path $env:LOCALAPPDATA 'StealthWorkspace\update-publish-token.dpapi'
+    $tokenPath = Join-Path $env:LOCALAPPDATA 'StealthWorkspace\update-publish-token.updates.stealthworkspace.win.dpapi'
     if (Test-Path -LiteralPath $tokenPath -PathType Leaf) {
         $plain = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($tokenPath), $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)
         try { $PublishToken = [Text.Encoding]::UTF8.GetString($plain).Trim() }
@@ -116,7 +150,7 @@ if ([string]::IsNullOrWhiteSpace($PublishToken)) {
     }
 }
 if ([string]::IsNullOrWhiteSpace($PublishToken)) { throw 'The official update feed publish credential is unavailable.' }
-$body = [Text.Encoding]::UTF8.GetBytes(($payload | ConvertTo-Json -Depth 8))
+$body = [Text.Encoding]::UTF8.GetBytes($manifest)
 try {
     $response = Invoke-RestMethod -Method Put -Uri "$WorkerBaseUrl/v1/updates/latest.json" -MaximumRedirection 0 -Headers @{ Authorization = "Bearer $PublishToken" } -ContentType 'application/json; charset=utf-8' -Body $body
 } finally { $PublishToken = $null }

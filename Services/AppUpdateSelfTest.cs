@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using StealthWorkspace.Services.CloudSync;
 
 namespace StealthWorkspace.Services;
 
@@ -37,6 +38,17 @@ internal static class AppUpdateSelfTest
         report(rejectedRemoteHttp && rejectedCreds && rejectedLoopbackInProd && allowedHttps && allowedLoopbackInTest,
             "AppUpdateService enforces HTTPS and rejects embedded credentials or non-HTTPS remote URLs",
             string.Empty);
+        const string origin = "https://updates.stealthworkspace.win";
+        report(AppUpdateService.ValidateUpdateUrl(AppUpdateService.DefaultFeedUrl).AbsoluteUri == origin + "/v1/updates/latest.json" &&
+               AppUpdateService.ValidateUpdateUrl(origin + "/v1/updates/download/win-arm64").Host == "updates.stealthworkspace.win" &&
+               AppUpdateService.ValidateUpdateUrl(origin + "/v1/updates/installer/win-x64").Host == "updates.stealthworkspace.win" &&
+               ThrowsInvalidData(() => AppUpdateService.ValidateUpdateUrl(CloudSyncConfig.LegacyServerUrl + "/v1/updates/latest.json")) &&
+               ThrowsInvalidData(() => AppUpdateService.ValidateUpdateUrl(CloudSyncConfig.DefaultServerUrl + "/v1/updates/latest.json")) &&
+               ThrowsInvalidData(() => AppUpdateService.ValidateUpdateUrl(origin + ".invalid/v1/updates/latest.json")) &&
+               ThrowsInvalidData(() => AppUpdateService.ValidateUpdateUrl(origin + "/v1/updates/download/win-x86")) &&
+               ThrowsInvalidData(() => AppUpdateService.ValidateUpdateUrl(origin + "/v1/updates/latest.json?redirect=1")) &&
+               ThrowsInvalidData(() => AppUpdateService.ValidateUpdateUrl(origin + "/v2/auth/code")),
+            "Only the dedicated update origin and known feed, ZIP and installer paths are accepted", string.Empty);
 
         // 3. SHA256SUMS parsing
         string fakeHash = new string('a', 64);
@@ -44,7 +56,9 @@ internal static class AppUpdateSelfTest
         report(
             AppUpdateService.ExtractSha256FromSums(sums, "Stealth-RC3.5.0-win-arm64.zip") == fakeHash &&
             AppUpdateService.ExtractSha256FromSums(sums, "Stealth-RC3.5.0-win-x64.zip") == new string('b', 64) &&
-            AppUpdateService.ExtractSha256FromSums(sums, "other.zip") == null,
+            AppUpdateService.ExtractSha256FromSums(sums, "other.zip") == null &&
+            AppUpdateService.ExtractSha256FromSums(sums + sums, "Stealth-RC3.5.0-win-arm64.zip") == null &&
+            AppUpdateService.ExtractSha256FromSums(fakeHash + "  dir/other.zip", "other.zip") == null,
             "AppUpdateService parses standard and binary-marked SHA256SUMS entries",
             string.Empty);
 
@@ -64,6 +78,7 @@ internal static class AppUpdateSelfTest
             ["build-manifest.json"] = Encoding.UTF8.GetBytes("{\"productVersion\":\"RC3.5.0\",\"runtimeIdentifier\":\"win-arm64\"}")
         });
         string goodSha = Convert.ToHexString(SHA256.HashData(goodZip)).ToLowerInvariant();
+        await CheckOfficialOriginsAsync(updateWork, goodZip, goodSha, report);
 
         string unsignedIdentityFixture = Path.Combine(updateWork, "missing-identity.zip");
         File.WriteAllBytes(unsignedIdentityFixture, goodZip);
@@ -399,6 +414,85 @@ internal static class AppUpdateSelfTest
             try { listener.Stop(); } catch { }
             try { await serverTask.WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
         }
+    }
+
+    // Exercise the production URI policy without any outbound connections or real user data.
+    private sealed class FixtureHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+            => Task.FromResult(respond(request));
+    }
+
+    private static async Task CheckOfficialOriginsAsync(string root, byte[] zip, string digest, Action<bool, string, string> report)
+    {
+        const string download = AboutInfo.Repository + "/releases/download/RC3.5.0/";
+        const string name = "Stealth-RC3.5.0-win-arm64.zip";
+        const string proxy = "https://updates.stealthworkspace.win/v1/updates/download/win-arm64";
+        const string tagApi = "https://api.github.com/repos/canonliuliang/StealthWorkspace/releases/tags/RC3.5.0";
+        bool cloudAvailable = false, quota = false, badDigest = false;
+        int independentChecks = 0;
+        object Release(string tag, bool draft = false, bool uploading = false)
+        {
+            object Asset(string file, bool pending = false) => new
+            {
+                name = file, state = pending ? "starter" : "uploaded",
+                browser_download_url = $"{AboutInfo.Repository}/releases/download/{tag}/{file}",
+                digest = "sha256:" + (badDigest ? new string('0', 64) : digest), size = zip.Length
+            };
+            return new
+            {
+                tag_name = tag, html_url = $"{AboutInfo.Repository}/releases/tag/{tag}", draft, prerelease = true,
+                published_at = "2026-12-19T00:00:00Z",
+                assets = new[] { Asset($"Stealth-{tag}-win-arm64.zip"), Asset($"Stealth-{tag}-win-x64.zip"), Asset("SHA256SUMS.txt", uploading) }
+            };
+        }
+        static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK)
+            { Content = new StringContent(JsonSerializer.Serialize(value), Encoding.UTF8, "application/json") };
+        using var http = new HttpClient(new FixtureHandler(request =>
+        {
+            if (request.Headers.Authorization != null || request.Headers.Contains("Cookie"))
+                throw new InvalidOperationException("Update requests must use public data only.");
+            switch (request.RequestUri!.AbsoluteUri)
+            {
+                case AppUpdateService.DefaultFeedUrl:
+                    return cloudAvailable ? Json(new
+                    {
+                        version = "RC3.5.0", releaseUrl = AboutInfo.Repository + "/releases/tag/RC3.5.0",
+                        packages = new Dictionary<string, object> { ["win-arm64"] = new
+                            { url = proxy, directUrl = download + name, sha256 = digest, sizeBytes = zip.Length } }
+                    }) : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+                case AppUpdateService.PreviewReleasesUrl:
+                    return Json(new[] { Release("RC3.7.0", draft: true), Release("RC3.6.0", uploading: true),
+                        Release("RC3.3.0"), Release("RC3.5.0"), Release("RC3.4.0") });
+                case proxy:
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(zip) };
+                case tagApi:
+                    if (!quota) return Json(Release("RC3.5.0"));
+                    var exhausted = new HttpResponseMessage(HttpStatusCode.Forbidden);
+                    exhausted.Headers.Add("X-RateLimit-Remaining", "0");
+                    return exhausted;
+                case download + "SHA256SUMS.txt":
+                    independentChecks++;
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($"{digest}  {name}\n") };
+                default: throw new InvalidOperationException("Unexpected outbound update request.");
+            }
+        }));
+        AppUpdateService Service(string folder) => new(http, AppUpdateService.DefaultFeedUrl, AppUpdateService.GitHubLatestReleaseUrl,
+            "RC3.4.0", "win-arm64", Path.Combine(root, folder), allowLoopbackHttp: false);
+        var fallback = await Service("release-list").CheckForUpdatesAsync();
+        report(fallback.UpdateAvailable && fallback.Latest?.Version == "RC3.5.0" && fallback.Latest.PackageUrl == download + name,
+            "Preview fallback skips drafts and incomplete releases and selects the newest complete build", string.Empty);
+        cloudAvailable = badDigest = true;
+        var mismatch = Service("mismatch");
+        bool rejected = false;
+        try { await mismatch.OneClickUpdateAsync(); } catch (InvalidDataException) { rejected = true; }
+        report(rejected && independentChecks == 0 && mismatch.StagedUpdate == null,
+            "An official asset mismatch cannot fall through to a second checksum source", string.Empty);
+        badDigest = false;
+        quota = true;
+        var verified = await Service("limited").OneClickUpdateAsync();
+        report(verified.Status == OneClickUpdateStatus.ReadyToApply && verified.Latest?.PackageUrl == proxy && independentChecks == 1,
+            "New origin still requires an independent official checksum when the GitHub API is rate limited", string.Empty);
     }
 
     private static bool ThrowsInvalidData(Action action)

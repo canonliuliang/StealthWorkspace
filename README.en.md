@@ -6,6 +6,8 @@ Save a single image from a web page or select several at once and encrypt them i
 
 **[Download for Windows](https://github.com/canonliuliang/StealthWorkspace/releases/latest)** · [Installation and upgrades](docs/INSTALL.md) · [Privacy and security limits](docs/PRIVACY.md)
 
+For previews, open [all releases](https://github.com/canonliuliang/StealthWorkspace/releases). RC4.4.2 introduces a dedicated update domain. If you use an older build, [upgrade manually once](docs/INSTALL.md#更新与卸载).
+
 Since RC3.0.0, original Stealth source code has been licensed under [GNU GPL version 3 only (GPL-3.0-only)](LICENSE) with [additional linking permission for Windows components](WINDOWS-LINKING-EXCEPTION.txt).
 
 <!-- Replace with captures from a new build. Light docs/images/readme-hero-light.webp and dark docs/images/readme-hero-dark.webp. -->
@@ -49,7 +51,7 @@ These descriptions cover the current source tree. Check the [release notes](http
 
 ## Download and install
 
-Choose one file from the assets on the [latest GitHub release](https://github.com/canonliuliang/StealthWorkspace/releases/latest) and download `SHA256SUMS.txt` from the same release.
+Choose one file from the [latest GitHub release](https://github.com/canonliuliang/StealthWorkspace/releases/latest) or [all releases including previews](https://github.com/canonliuliang/StealthWorkspace/releases). Use the matching checksum list from that release. Look for `SHA256SUMS-ALL.txt` for installers or `SHA256SUMS.txt` for ZIP files.
 
 | Package | Windows x64 | Windows ARM64 |
 | --- | --- | --- |

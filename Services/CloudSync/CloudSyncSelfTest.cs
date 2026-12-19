@@ -86,8 +86,9 @@ internal static class CloudSyncSelfTest
         Check(new CloudSyncConfig().EffectiveServerUrl == "https://sync.stealthworkspace.win" &&
             CloudSyncConfig.IsOfficialService(CloudSyncConfig.AccountCenterUrl) &&
             !CloudSyncConfig.IsOfficialService("https://sync.stealthworkspace.win.example.invalid") &&
-            AppUpdateService.DefaultFeedUrl == "https://stealth-cloud-sync.stealth-sync-liu.workers.dev/v1/updates/latest.json",
-            "new accounts use the verified sync domain without redirecting software updates");
+            !CloudSyncConfig.IsOfficialService("https://updates.stealthworkspace.win") &&
+            AppUpdateService.DefaultFeedUrl == "https://updates.stealthworkspace.win/v1/updates/latest.json",
+            "account tokens and sync endpoints remain isolated from the dedicated desktop update domain");
         foreach (string server in new[] {CloudSyncConfig.LegacyServerUrl,"https://test.example.invalid/prefix"})
         {
             var saved = new CloudSyncConfig { ServerUrl=server, Email="test@example.invalid", AccessToken="synthetic" };

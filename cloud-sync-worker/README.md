@@ -45,7 +45,27 @@ RC4.1.0 起，在浏览器访问服务根地址或 `/account` 即可进入账号
 
 新登录使用 `https://sync.stealthworkspace.win`，网页账号中心位于 `https://id.stealthworkspace.win/`。两者指向同一套新版服务。桌面端只打开固定网页地址，不传递登录令牌。网页版单独验证邮箱。
 
-旧版服务和新版使用独立数据库。已保存的旧地址和自建地址原样保留，缺少服务器地址的登录记录需要重新验证。旧用户可在登录窗口选择「旧版账号」。原软件更新渠道保持不变。下文的就地升级只适用于使用同一个原账号库的服务。
+旧版服务和新版使用独立数据库。已保存的旧地址和自建地址原样保留，缺少服务器地址的登录记录需要重新验证。旧用户可在登录窗口选择「旧版账号」。下文的就地升级只适用于使用同一个原账号库的服务。
+
+## 桌面更新
+
+RC4.4.2 起，桌面版固定访问 `https://updates.stealthworkspace.win/v1/updates/latest.json`。现有安装用户需手动更新一次。账号迁移与版本发布相互独立，旧服务的账号、令牌和更新清单均保留。
+
+新版服务使用独立的 HTTPS 路由 `https://updates.stealthworkspace.win/v1/updates/*`，指向已绑定 `SYNC_DB` 的生产 Worker。仅在全新且未占用的主机名上添加代理占位记录。保持故障关闭，避免将账号或管理路径挂载到更新域。清单位于 `app_releases` 的 `latest` 行。现有 Worker 负责转发 GitHub 上的指定 ZIP 和安装包。
+
+公布客户端前按 [版本规约](../VERSIONING.md)取得完整版本和提交的批准。确认 GitHub 附件已齐备，在项目目录用 PowerShell 7 生成发布语句。
+
+```powershell
+$feed = 'https://updates.stealthworkspace.win/v1/updates/latest.json'
+$before = Join-Path $PWD "artifacts/before-$target.json"
+Invoke-WebRequest -Uri $feed -MaximumRedirection 0 -OutFile $before
+$promotion = ./tools/Publish-Update.ps1 -Version $target -Commit $sha -Authorization "PUBLISH $target@$sha" -UseGitHubCli -D1From $before
+$promotion.sql
+```
+
+先核对目标数据库、版本、两个架构的 URL、文件大小和 SHA-256，再在已登录的 D1 控制台执行返回的单条语句。第一次初始化须先确认该行不存在，此时把 `-D1From $before` 换成 `-D1From empty`。没有返回行时重新核查最新清单，避免覆盖并行发布。完成后从公网回读版本，逐一核对两种架构的下载和安装包。
+
+如使用 Worker 的 PUT 接口，单独配置新域的发布令牌，客户端和仓库不保存令牌。脚本可读取 `STEALTH_UPDATES_WIN_PUBLISH_TOKEN`，不读取旧域名的凭据。使用 D1 控制台发布无需配置此令牌。
 
 ## 现有服务升级
 

@@ -6,6 +6,8 @@
 
 **[下载 Windows 版](https://github.com/canonliuliang/StealthWorkspace/releases/latest)** · [安装与升级](docs/INSTALL.md) · [隐私与安全边界](docs/PRIVACY.md)
 
+使用预览版请看[全部发行记录](https://github.com/canonliuliang/StealthWorkspace/releases)。RC4.4.2 起使用独立更新域名，旧版用户请先[手动升级一次](docs/INSTALL.md#更新与卸载)。
+
 从 RC3.0.0 起，Stealth 原创源码采用 [GNU GPL 第 3 版（GPL-3.0-only）](LICENSE)，附 [Windows 组件链接许可](WINDOWS-LINKING-EXCEPTION.txt)。
 
 <!-- 用新版实机截图替换下方主图。浅色 docs/images/readme-hero-light.webp，深色 docs/images/readme-hero-dark.webp。 -->
@@ -49,7 +51,7 @@
 
 ## 下载与安装
 
-在 [GitHub Releases 最新发行页](https://github.com/canonliuliang/StealthWorkspace/releases/latest) 的附件中选择一个文件，并下载同一版的 `SHA256SUMS.txt`。
+在 [GitHub Releases 最新发行页](https://github.com/canonliuliang/StealthWorkspace/releases/latest)或[全部发行记录](https://github.com/canonliuliang/StealthWorkspace/releases)中选择一个文件，并下载同一版的校验清单。安装包优先使用 `SHA256SUMS-ALL.txt`，ZIP 可使用 `SHA256SUMS.txt`。
 
 | 下载方式 | Windows x64 | Windows ARM64 |
 | --- | --- | --- |
@@ -71,7 +73,7 @@ Get-FileHash .\Stealth-Setup-*-win-x64.exe -Algorithm SHA256
 <details>
 <summary>发行记录、下载直链与 SHA-256 校验</summary>
 
-这里的记录由发布流程写入，可能晚于实际发行。新安装请以 [GitHub 最新发行页](https://github.com/canonliuliang/StealthWorkspace/releases/latest) 为准。
+这里的记录由发布流程写入，可能晚于实际发行。GitHub 的 Latest 页面可能仍显示较早的版本，预览版请核对下方标签和[发行记录](https://github.com/canonliuliang/StealthWorkspace/releases)。
 
 <!-- public-release:start -->
 **最新公开版本 · [RC4.4.1 (Preview)](https://github.com/canonliuliang/StealthWorkspace/releases/tag/RC4.4.1)**　2026-12-18 UTC

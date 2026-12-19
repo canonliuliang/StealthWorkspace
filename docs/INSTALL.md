@@ -2,7 +2,7 @@
 
 Stealth 是独立开发的 Windows 桌面应用，建议使用 Windows 11。Windows 10 的兼容性尚未完成实机验证。
 
-从 [GitHub 最新发行页](https://github.com/canonliuliang/StealthWorkspace/releases/latest) 的附件中下载**一个程序包**和同一版的 `SHA256SUMS.txt`。如果已经在用 Stealth，请先看[更新与卸载](#更新与卸载)，保留原目录和可恢复的备份。
+从 [GitHub 最新发行页](https://github.com/canonliuliang/StealthWorkspace/releases/latest) 或[预览版发行记录](https://github.com/canonliuliang/StealthWorkspace/releases)下载**一个程序包**和同版校验清单。如果已经在用 Stealth，请先看[更新与卸载](#更新与卸载)，保留原目录和可恢复的备份。
 
 ## 安装包（推荐）
 
@@ -37,7 +37,7 @@ Get-FileHash .\Stealth-Setup-*-win-x64.exe -Algorithm SHA256
 Get-FileHash .\Stealth-*-win-arm64.zip -Algorithm SHA256
 ```
 
-在同一 Release 的 `SHA256SUMS.txt` 中找到**完整文件名相同**的一行。核对版本、架构和扩展名，再逐位比较该行的 64 位十六进制值和命令输出的 `Hash`。如果缺少对应记录或结果不同，请勿运行。
+在同一 Release 的校验清单中找到**完整文件名相同**的一行。安装包优先使用 `SHA256SUMS-ALL.txt`，ZIP 可使用 `SHA256SUMS.txt`。旧版本可能把安装包和 ZIP 列在同一份清单里。核对版本、架构和扩展名，再逐位比较该行的 64 位十六进制值和命令输出的 `Hash`。如果缺少对应记录或结果不同，请勿运行。
 
 当前预览包未使用受信任的发布者证书签名，Windows 可能显示 SmartScreen 提示。校验值只能确认文件与清单一致，不能代替发布者签名。请先判断是否信任来源，保留系统保护。[Microsoft 应用声誉说明](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)
 
@@ -93,6 +93,8 @@ Get-FileHash .\Stealth-*-win-arm64.zip -Algorithm SHA256
 ## 更新与卸载
 
 在锁页或设置中的「关于 Stealth」查看版本、构建时间和发布状态。[查看发行记录](https://github.com/canonliuliang/StealthWorkspace/releases)
+
+**从旧更新地址迁移。** RC4.4.2 起，桌面版使用 `updates.stealthworkspace.win`。如果旧版检查不到更新，请在[全部发行记录](https://github.com/canonliuliang/StealthWorkspace/releases)中选择最新的完整公开 RC，按下面的手动更新步骤升级一次。预览版可能不会出现在 GitHub 的 Latest 页面。不需要更改账号、同步地址或主密码。
 
 **更新前先备份并检查。** 首次保存媒体文件夹层级会升级加密索引。若需用 RC2.1.1 打开旧数据，应恢复升级前的备份，并另存新版数据。[文件夹管理与回退](MEDIA-FOLDERS.md)
 

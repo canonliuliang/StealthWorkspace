@@ -147,9 +147,12 @@ public static class AppUpdateVersion
 
 public sealed class AppUpdateService
 {
-    // The public update feed is maintained independently of the account service.
-    public const string DefaultFeedUrl = "https://stealth-cloud-sync.stealth-sync-liu.workers.dev/v1/updates/latest.json";
-    public const string GitHubLatestReleaseUrl = "https://api.github.com/repos/canonliuliang/StealthWorkspace/releases/latest";
+    // Update requests never inherit account endpoints, tokens or user-configured sync hosts.
+    private const string UpdateOrigin = "https://updates.stealthworkspace.win";
+    public const string DefaultFeedUrl = UpdateOrigin + "/v1/updates/latest.json";
+    private const string ReleaseApi = "https://api.github.com/repos/canonliuliang/StealthWorkspace/releases";
+    public const string GitHubLatestReleaseUrl = ReleaseApi + "/latest";
+    internal const string PreviewReleasesUrl = ReleaseApi + "?per_page=10";
 
     private const long MaxPackageBytes = 600L * 1024 * 1024; // 600 MiB safety ceiling
     private const long MaxExtractedBytes = 1536L * 1024 * 1024; // 1.5 GiB safety ceiling
@@ -216,6 +219,7 @@ public sealed class AppUpdateService
     {
         var handler = new SocketsHttpHandler
         {
+            UseCookies = false,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
             PooledConnectionLifetime = TimeSpan.FromMinutes(2),
             AllowAutoRedirect = true,
@@ -282,11 +286,12 @@ public sealed class AppUpdateService
         if (!string.IsNullOrEmpty(uri.UserInfo))
             throw new InvalidDataException("更新地址不允许包含账号凭据。");
         if (uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) && uri.IsDefaultPort &&
-            (uri.GetLeftPart(UriPartial.Authority) == new Uri(DefaultFeedUrl).GetLeftPart(UriPartial.Authority) &&
-             uri.AbsolutePath.StartsWith("/v1/updates/", StringComparison.Ordinal) ||
+            (uri.GetLeftPart(UriPartial.Authority) == UpdateOrigin && uri.Query.Length == 0 && uri.Fragment.Length == 0 &&
+             uri.AbsolutePath is "/v1/updates/latest.json" or "/v1/updates/download/win-x64" or "/v1/updates/download/win-arm64"
+                 or "/v1/updates/installer/win-x64" or "/v1/updates/installer/win-arm64" ||
              uri.Host == "github.com" && (uri.AbsolutePath == "/canonliuliang/StealthWorkspace/releases" ||
              uri.AbsolutePath.StartsWith("/canonliuliang/StealthWorkspace/releases/", StringComparison.Ordinal)) ||
-             uri.GetLeftPart(UriPartial.Path) == GitHubLatestReleaseUrl ||
+             uri.AbsoluteUri is GitHubLatestReleaseUrl or PreviewReleasesUrl ||
              uri.Host == "api.github.com" && uri.AbsolutePath.StartsWith("/repos/canonliuliang/StealthWorkspace/releases/tags/", StringComparison.Ordinal)))
             return uri;
         if (allowLoopbackHttp && uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) && uri.IsLoopback)
@@ -340,7 +345,9 @@ public sealed class AppUpdateService
 
             try
             {
-                latest = await FetchCustomFeedAsync(_primaryFeedUrl, checkTimeout.Token);
+                using var primaryTimeout = CancellationTokenSource.CreateLinkedTokenSource(checkTimeout.Token);
+                primaryTimeout.CancelAfter(TimeSpan.FromSeconds(10));
+                latest = await FetchCustomFeedAsync(_primaryFeedUrl, primaryTimeout.Token);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -352,7 +359,12 @@ public sealed class AppUpdateService
             {
                 try
                 {
-                    latest = await FetchGitHubReleaseAsync(_fallbackGitHubUrl, checkTimeout.Token);
+                    // GitHub's /latest omits prereleases. Keep tag verification and stable clients independent.
+                    string fallback = _fallbackGitHubUrl == GitHubLatestReleaseUrl &&
+                        _currentVersion.StartsWith("RC", StringComparison.OrdinalIgnoreCase)
+                        ? PreviewReleasesUrl : _fallbackGitHubUrl;
+                    latest = await FetchGitHubReleaseAsync(fallback, checkTimeout.Token);
+                    if (latest == null) throw new InvalidDataException("备用更新源没有可核实的版本。");
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
@@ -511,9 +523,8 @@ public sealed class AppUpdateService
             if (string.IsNullOrEmpty(_fallbackGitHubUrl) || !Regex.IsMatch(info.Version, @"\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z"))
                 throw new InvalidDataException("无法确认此版本的官方发行记录。");
             var releaseApi = new Uri(new Uri(_fallbackGitHubUrl), "tags/" + info.Version);
-            var official = await FetchGitHubReleaseAsync(releaseApi.AbsoluteUri, ct);
-            if (official?.Version != info.Version ||
-                !string.Equals(official.PackageSha256, expectedSha, StringComparison.OrdinalIgnoreCase))
+            string? officialSha = await GetOfficialDigestAsync(releaseApi, info.Version, ct);
+            if (!string.Equals(officialSha, expectedSha, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("下载摘要与该版本的 GitHub 官方发行资产不一致，更新未安装。");
 
             ReportProgress(progress, "官方发行摘要已核对，正在解压更新包…", 0, null, 0.86);
@@ -782,17 +793,73 @@ public sealed class AppUpdateService
             DirectPackageUrl: directPkgUrl);
     }
 
+    private async Task<string?> GetOfficialDigestAsync(Uri releaseApi, string version, CancellationToken ct)
+    {
+        try
+        {
+            var release = await FetchGitHubReleaseAsync(releaseApi.AbsoluteUri, ct);
+            return release?.Version == version ? release.PackageSha256 : null;
+        }
+        catch (HttpRequestException error) when (
+            error.StatusCode == HttpStatusCode.TooManyRequests &&
+            releaseApi.AbsoluteUri == $"{ReleaseApi}/tags/{version}")
+        {
+            // Keep the second check independent of the Worker even when the shared GitHub API quota runs out.
+            // Never use this alternate source for a missing, conflicting or malformed digest.
+            var sums = ValidateUpdateUrl($"{AboutInfo.Repository}/releases/download/{version}/SHA256SUMS.txt");
+            using var response = await _http.GetAsync(sums, ct);
+            response.EnsureSuccessStatusCode();
+            return ExtractSha256FromSums(await response.Content.ReadAsStringAsync(ct), $"Stealth-{version}-{_runtimeIdentifier}.zip");
+        }
+    }
+
+    private static JsonElement SelectPublicPreview(JsonElement releases)
+    {
+        if (releases.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("备用更新源返回的版本列表无效。");
+        string? best = null;
+        JsonElement selected = default;
+        foreach (var item in releases.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object ||
+                !item.TryGetProperty("draft", out var draft) || draft.ValueKind != JsonValueKind.False ||
+                GetString(item, "tag_name") is not { } tag ||
+                !Regex.IsMatch(tag, @"\ARC[0-9]+\.[0-9]+\.[0-9]+\z") || !AppUpdateVersion.TryParse(tag, out _) ||
+                (best != null && !AppUpdateVersion.IsNewer(tag, best)) ||
+                TryGetDateTimeOffset(item, "published_at") == null ||
+                GetString(item, "html_url") != $"{AboutInfo.Repository}/releases/tag/{tag}" ||
+                !item.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
+                continue;
+
+            // Publication creates a release before the native builds finish. The checksum list arrives last.
+            bool Uploaded(string name) => assets.EnumerateArray().Count(asset =>
+                asset.ValueKind == JsonValueKind.Object && GetString(asset, "name") == name &&
+                GetString(asset, "state") == "uploaded" &&
+                GetString(asset, "browser_download_url") == $"{AboutInfo.Repository}/releases/download/{tag}/{name}") == 1;
+            if (!Uploaded("SHA256SUMS.txt") || !Uploaded($"Stealth-{tag}-win-arm64.zip") ||
+                !Uploaded($"Stealth-{tag}-win-x64.zip")) continue;
+            selected = item;
+            best = tag;
+        }
+        if (best == null) throw new InvalidDataException("备用更新源暂无完整的公开预览版。");
+        return selected;
+    }
+
     private async Task<AppUpdateInfo?> FetchGitHubReleaseAsync(string apiUrl, CancellationToken ct)
     {
         Uri uri = ValidateUpdateUrl(apiUrl, _allowLoopbackHttp);
         using var resp = await _http.GetAsync(uri, ct);
         if (resp.StatusCode == HttpStatusCode.NotFound) return null;
+        if (resp.StatusCode == HttpStatusCode.TooManyRequests ||
+            (resp.StatusCode == HttpStatusCode.Forbidden &&
+             resp.Headers.TryGetValues("X-RateLimit-Remaining", out var remaining) && remaining.Contains("0")))
+            throw new HttpRequestException("GitHub API 暂时限流。", null, HttpStatusCode.TooManyRequests);
         if (!resp.IsSuccessStatusCode)
             throw new HttpRequestException($"GitHub API HTTP {(int)resp.StatusCode}");
 
         string json = await resp.Content.ReadAsStringAsync(ct);
         using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
+        var root = apiUrl == PreviewReleasesUrl ? SelectPublicPreview(doc.RootElement) : doc.RootElement;
 
         string? tag = GetString(root, "tag_name");
         if (string.IsNullOrWhiteSpace(tag)) return null;
@@ -856,7 +923,7 @@ public sealed class AppUpdateService
                     if (zipSha == null && zipName != null) zipSha = ExtractSha256FromSums(text, zipName);
                     if (installerSha == null && installerName != null) installerSha = ExtractSha256FromSums(text, installerName);
                 }
-                catch { }
+                catch (HttpRequestException) { }
             }
         }
 
@@ -882,6 +949,7 @@ public sealed class AppUpdateService
     {
         if (string.IsNullOrWhiteSpace(content) || string.IsNullOrWhiteSpace(fileName)) return null;
         using var reader = new StringReader(content);
+        string? match = null;
         while (reader.ReadLine() is { } line)
         {
             string trimmed = line.Trim();
@@ -890,11 +958,12 @@ public sealed class AppUpdateService
             if (parts.Length == 2 && IsValidSha256Hex(parts[0]))
             {
                 string target = parts[1].TrimStart('*').Trim();
-                if (string.Equals(Path.GetFileName(target), fileName, StringComparison.OrdinalIgnoreCase))
-                    return parts[0].ToLowerInvariant();
+                if (!string.Equals(target, fileName, StringComparison.OrdinalIgnoreCase)) continue;
+                if (match != null) return null;
+                match = parts[0].ToLowerInvariant();
             }
         }
-        return null;
+        return match;
     }
 
     private static IReadOnlyList<string> ParseNotes(JsonElement root)
