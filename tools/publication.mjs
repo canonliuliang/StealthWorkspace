@@ -6,6 +6,8 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { releaseIsReady } from './release-readiness.mjs';
+import { archived, manifest } from '../website/presentation/media.mjs';
+import { checkLive } from '../website/presentation/live.mjs';
 import { makePublicRelease, preparePublicPages, publicDisplayVersion, publicProductName, releaseChanges, verifyChannel } from './public-pages.mjs';
 
 const root = resolve(process.env.STEALTH_REVIEWED_ROOT ?? resolve(dirname(fileURLToPath(import.meta.url)), '..'));
@@ -217,6 +219,23 @@ export async function observe(version, commit, send = request, changelog) {
       verifyChannel(key, content, published);
       state.channels[key] = { status: 'verified', url };
     } catch (error) { state.channels[key] = { status: 'pending', url, error: error.message }; }
+  }
+  if (!archived(version)) {
+    try {
+      state.presentation = await checkLive(await manifest(version,commit),send);
+      // The old Worker is an independent migration path. Show its status even when the
+      // current client and every current public endpoint have passed verification.
+      const owners = {latest:'github',readmes:'github',updates:'github',official:'official',personal:'personal'};
+      for (const [key,channel] of Object.entries(owners)) {
+        const result = state.presentation[key];
+        if (result.status === 'verified') continue;
+        const target = state.channels[channel];
+        target.status = 'pending';
+        target.error = [target.error, key + ' — ' + result.error].filter(Boolean).join(' / ');
+      }
+    } catch (error) {
+      state.channels.github = {status:'pending',url:releaseUrl(version),error:error.message};
+    }
   }
   state.complete = Object.values(state.channels).every(channel => channel.status === 'verified');
   return state;

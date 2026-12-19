@@ -21,5 +21,7 @@
 - 网站使用 `website/presentation/media/<RC 编号>.json` 固定拍摄版本、桌面源码提交、构建标识、所有素材及安装包摘要。上述来源和使用范围适用于清单中对应类别的每个文件。历史版本按各自的 Git 提交和 Release 保存。
 - 更新图片与动图后同步更新中英文 README、作品页及校验清单。运行 `node --test website/presentation/media.test.mjs`。新版不得复用旧版拍摄标识。仅在获得对应版本与提交的授权后，才上传影片和发布页面。
 - 完整影片在 GitHub Release 单独托管。官网部署时从对应版本下载，再次校验字节，和字幕一起放在同源的版本目录中。作品页也按版本独立校验。安装包、标签和更新清单不由素材脚本生成或覆盖。
+- 从 RC4.4.2 开始，`node tools/publication.mjs verify --version <版本> --commit <桌面源码完整提交>` 还会读取 GitHub Latest、两种语言的首页、官网、个人站和更新清单。它下载各页面引用的宣传素材，逐个核对摘要。如果默认入口、当前客户端更新清单或宣传页面落后，渠道报告会保留具体错误，发布核验无法通过。
+- 新版默认创建为 GitHub 预发行版。只有所有者批准将这版设为默认入口后，才取消 GitHub 的预发行标记并设为 Latest，保留产品的 Preview 标识。未完成这一步时，核验显示待处理。旧客户端使用独立的更新地址，报告在 `presentation.legacyUpdates` 单列迁移结果。此项不会改变新版渠道状态。旧地址仍返回旧版时，用户可备份后手动安装一次新版。
 
 **English.** Recorded from the RC4.4.2 source on Windows 11 ARM64 using the isolated Debug test mode. All sample browsing and media are staged. Native actions were captured in real time and edited at normal speed. The dark update screen is the configured privacy cover. The artwork, score and sound effects are used for Stealth and its author's portfolio. The [manifest](../../website/presentation/media/RC4.4.2.json) identifies the source commit, capture build, media and package checksums.

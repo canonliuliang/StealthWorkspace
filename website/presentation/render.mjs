@@ -60,10 +60,11 @@ export async function renderShowcase(r, m, dist, filmPath) {
     if (m.packages[name] !== sha256) throw Error('ZIP checksum mismatch for ' + name);
     const setup = 'Stealth-Setup-' + m.version + '-win-' + arch + '.exe';
     const arm = arch === 'arm64';
+    const platform = arm ? 'ARM64' : 'x64';
     return `<div class="package">
-      <div><h3>Windows ${arm ? 'ARM64' : 'x64'}</h3><p>${arm ? '骁龙等 ARM 处理器' : 'Intel 或 AMD 处理器'}</p></div>
-      <a class="install" href="${download + setup}" aria-label="下载 ${arch} 安装程序">安装版 <span>EXE</span></a>
-      <a class="portable" href="${url}" aria-label="下载 ${arch} 便携版">便携版 <span>ZIP</span></a>
+      <div><h3>Windows ${platform}</h3><p>${arm ? '骁龙等 ARM 处理器' : 'Intel 或 AMD 处理器'}</p></div>
+      <a class="install" href="${download + setup}" aria-label="安装版 EXE，下载 Windows ${platform}">安装版 <span>EXE</span></a>
+      <a class="portable" href="${url}" aria-label="便携版 ZIP，下载 Windows ${platform}">便携版 <span>ZIP</span></a>
     </div>`;
   }).join('');
   const hashes = Object.entries(m.packages).filter(([name]) => /\.(zip|exe)$/.test(name))

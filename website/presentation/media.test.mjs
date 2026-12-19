@@ -4,6 +4,10 @@ import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { archived, checkLocal, checkFile, manifest, validate, verifyRemote } from './media.mjs';
+import { archive, makePublicRelease } from '../../tools/public-pages.mjs';
+import { renderShowcase } from './render.mjs';
+import { checkLive } from './live.mjs';
+import { createHash } from 'node:crypto';
 
 const ledger = JSON.parse(await readFile(new URL('../../version.json',import.meta.url)));
 const {tag: version, baselineCommit: commit} = ledger.latestPublicRelease;
@@ -30,6 +34,29 @@ test('both READMEs and every local asset match the latest published version',asy
     const bytes = await readFile(new URL('../../docs/images/'+m.captions[caption],import.meta.url),'utf8');
     assert.match(bytes,/^WEBVTT/);
     assert.ok(bytes.includes(' --> '));
+  }
+});
+test('each download has its visible label, architecture and exact file in the rendered site',async t=>{
+  const dir = await mkdtemp(join(tmpdir(),'stealth-download-links-'));
+  t.after(()=>rm(dir,{recursive:true}));
+  const changelog = await readFile(new URL('../../CHANGELOG.md',import.meta.url),'utf8');
+  const r = makePublicRelease({schemaVersion:ledger.schemaVersion, productVersion:version,
+    releaseStatus:'published',latestPublicRelease:ledger.latestPublicRelease},changelog);
+  const assets = r.assets.map(a=>({...a,sha256:m.packages[a.name]}));
+  await writeFile(join(dir,'history.html'),archive(await readFile(new URL('../index.html',import.meta.url),'utf8')));
+  await renderShowcase({...r,assets},m,dir);
+  const html = await readFile(join(dir,'index.html'),'utf8');
+  const links = [...html.matchAll(/<a class="(install|portable)" href="([^"]+)" aria-label="([^"]+)">([\s\S]*?)<\/a>/g)];
+  assert.equal(links.length,4);
+  assert.equal(new Set(links.map(link=>link[3])).size,4);
+  assert.equal(new Set(links.map(link=>link[2])).size,4);
+  for (const [,type,url,label,content] of links) {
+    const arch = label.includes('ARM64') ? 'arm64' : 'x64';
+    assert.ok(label.includes(arch === 'arm64' ? 'ARM64' : 'x64'));
+    assert.ok(label.startsWith(content.replace(/<[^>]+>/g,'')));
+    const name = type === 'install' ? 'Stealth-Setup-' + version + '-win-' + arch + '.exe'
+      : 'Stealth-' + version + '-win-' + arch + '.zip';
+    assert.equal(url,repo+'/releases/download/'+version+'/'+name);
   }
 });
 test('an unrecorded new release, a different source or a stale poster cannot pass',async()=>{
@@ -67,4 +94,59 @@ test('a truncated or substituted local film is rejected before publishing',async
   t.after(async()=>{await rm(file);await rm(dir,{recursive:true});});
   await writeFile(file,'truncated');
   await assert.rejects(checkFile(file,m.film.sha256),/SHA-256 mismatch/);
+});
+
+test('public checks detect an old Latest, stale pages, damaged media and a separate legacy feed',async()=>{
+  const fixture = structuredClone(m);
+  const hash = name => createHash('sha256').update(name).digest('hex');
+  fixture.film.sha256 = hash(m.film.name);
+  for (const name in fixture.files) fixture.files[name] = hash(name);
+  const latest = structuredClone(release);
+  latest.body = await readFile(new URL('../../docs/releases/' + version + '.md',import.meta.url),'utf8');
+  latest.prerelease = false;
+  latest.assets.at(-1).digest = 'sha256:' + fixture.film.sha256;
+  const base = repo + '/releases/download/' + version + '/';
+  const documents = new Map();
+  for (const name of ['README.md','README.en.md']) {
+    documents.set(name,await readFile(new URL('../../' + name,import.meta.url),'utf8'));
+  }
+  const get = stale => async (address, init) => {
+    assert.equal(init.method ?? 'GET','GET');
+    const {hostname,pathname} = new URL(address);
+    const name = pathname.split('/').at(-1);
+    if (hostname === 'api.github.com') {
+      assert.ok(pathname.endsWith('/releases/latest'));
+      return Response.json(stale ? {...latest,tag_name:'RC3.10.0'} : latest);
+    }
+    if (name === 'latest.json') {
+      const origin = address.slice(0,-name.length);
+      const packages = {};
+      for (const rid of ['win-x64','win-arm64']) {
+        const zip = 'Stealth-' + version + '-' + rid + '.zip';
+        const exe = 'Stealth-Setup-' + version + '-' + rid + '.exe';
+        packages[rid] = {url:origin+'download/'+rid,installerUrl:origin+'installer/'+rid,
+          directUrl:base+zip,installerUpstreamUrl:base+exe,sha256:m.packages[zip],installerSha256:m.packages[exe]};
+      }
+      if (stale && hostname.endsWith('workers.dev')) return Response.json({version:'RC3.10.0'});
+      return Response.json({version,packages,releaseUrl:repo + '/releases/tag/' + version});
+    }
+    if (documents.has(name)) return new Response(stale && name==='README.en.md' ? '' : documents.get(name));
+    if (!name) {
+      const personal = hostname.endsWith('pages.dev');
+      const prefix = (personal ? '/stealth/' : 'release/') + version + '/';
+      const urls = Object.keys(m.packages).map(n=>base+n);
+      const linked = [...Object.keys(m.files),m.film.name].map(n=>prefix+n);
+      return new Response(stale && personal ? 'Old page' : [...urls,...linked].join(' '));
+    }
+    return new Response(stale && name===m.preview ? 'truncated' : name);
+  };
+  const good = await checkLive(fixture,get(false));
+  for (const result of Object.values(good)) assert.equal(result.status,'verified',result.error);
+  const stale = await checkLive(fixture,get(true));
+  assert.equal(stale.updates.status,'verified');
+  assert.match(stale.latest.error,/RC3\.10\.0/);
+  assert.match(stale.legacyUpdates.error,/RC3\.10\.0/);
+  assert.match(stale.official.error,/Unexpected public file/);
+  assert.equal(stale.personal.status,'pending');
+  assert.equal(stale.readmes.status,'pending');
 });
